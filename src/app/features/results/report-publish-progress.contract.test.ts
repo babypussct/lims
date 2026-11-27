@@ -28,6 +28,16 @@ describe('report publication progress integration', () => {
     assert.match(source, /this\.stopPublishElapsedTimer\(\)/);
   });
 
+  it('freezes all chunk payloads before the first request and opens a single result after publishing finishes', () => {
+    const source = read('./result-entry.component.ts');
+    const publish = source.slice(source.indexOf('  async triggerPublishReport('), source.indexOf('  closePreflightModal('));
+    assert.ok(publish.indexOf('this.publishPlan = {') < publish.indexOf('await this.resultService.publishReport('));
+    assert.ok(publish.includes('const plan = savedPlan || this.publishPlan!'));
+    assert.ok(publish.includes('savedPlan.signature !== signature'));
+    assert.ok(publish.includes('JSON.parse(JSON.stringify(payload))'));
+    assert.ok(publish.indexOf('this.isPublishing.set(false);') < publish.indexOf('this.previewPublishedPdf(report.id)'));
+  });
+
   it('tracks GAS request/receipt and applies a finite HTTP response timeout', () => {
     const resultService = read('./services/result.service.ts');
     const reportService = read('../../core/services/report.service.ts');
@@ -36,5 +46,22 @@ describe('report publication progress integration', () => {
     assert.match(resultService, /onProgress\?\.\('received'\)/);
     assert.match(reportService, /timeout\(\{ first: this\.reportResponseTimeoutMs \}\)/);
     assert.match(reportService, /error instanceof TimeoutError/);
+  });
+
+  it('opens the exact selected publication in the shared PDF modal and returns to the chooser', () => {
+    const modal = read('./components/report-publish-progress-modal.component.ts');
+    const source = read('./result-entry.component.ts');
+    const template = read('./result-entry.component.html');
+    const handler = source.slice(source.indexOf('  previewPublishedPdf('), source.indexOf('  onDraftChanged('));
+    assert.match(modal, /preview\.emit\(report\.id\)/);
+    assert.match(modal, /report\.title/);
+    assert.match(modal, /report\.version/);
+    assert.match(template, /\[reports\]="recentPublishedReports\(\)"/);
+    assert.match(template, /\(preview\)="previewPublishedPdf\(\$event\)"/);
+    assert.match(template, /publishProgressOpen\(\).*printService\.isPreviewPdfOpen\(\)/);
+    assert.match(handler, /find\(card => card\.id === reportId\)/);
+    assert.match(handler, /getPublishedReportPdfUrl\(report\)/);
+    assert.match(handler, /this\.printService\.openPdfPreview\(/);
+    assert.doesNotMatch(handler, /activeFilter|isPdfPaneOpen|closePublishProgress/);
   });
 });

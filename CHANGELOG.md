@@ -2,7 +2,27 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.11.18-b02
+## Phiên bản hiện tại: v26.11.27-b01
+
+### v26.11.27-b01
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Tự mở đúng PDF khi xuất thành công một phiếu; nhận diện mã mẻ, SOP, mẫu và phiên bản.
+
+#### ✨ Tính Năng Mới
+
+- Điều hướng phiếu trước/sau và in nhanh các phiếu ngay từ kết quả xuất bản.
+- Theo dõi trạng thái từng phiếu khi xuất nhiều phần.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Cố định danh sách mẫu, cách chia phiếu và payload trong một lượt xuất khi thử lại.
+- Chỉ cho phép in và tải xuống sau khi PDF của phiếu đã chọn tải và kiểm tra thành công.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Chặn liên kết xem và tải PDF có ID Drive khác nhau để tránh in nhầm.
 
 ### v26.11.18-b02
 

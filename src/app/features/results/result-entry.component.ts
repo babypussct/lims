@@ -1,5 +1,5 @@
 import { ReportBulkPrintComponent } from './components/report-bulk-print.component';
-import { ReportCardProjection } from './services/result-reports-projection';
+import { getPublishedReportPdfUrl, ReportCardProjection } from './services/result-reports-projection';
 import { Component, inject, signal, OnInit, OnDestroy, computed, effect, HostListener, ViewChild, ElementRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
@@ -20,6 +20,7 @@ import {
 } from './config/sop-configs';
 import { getSafeGoogleUrl, getSafeGooglePreviewUrl, formatSampleList } from '../../shared/utils/utils';
 import { timestampToDate, timestampToLocalDateKey } from '../../shared/utils/timestamp';
+import { GenerateReportPayload } from '../../core/services/report.service';
 import { PrintService } from '../../core/services/print.service';
 import { BatchWorksheetService } from '../../core/services/batch-worksheet.service';
 import { worksheetReference } from '../../shared/utils/batch-worksheet';
@@ -208,10 +209,8 @@ export class ResultEntryComponent implements OnInit, OnDestroy {
   publishChunkIndex = signal(1);
   publishChunkCount = signal(1);
   publishError = signal('');
-  publishPdf = signal<{
-    url: string; docsUrl?: string; version?: number; publishedBy?: string;
-    publishedAt?: string; prefix?: string;
-  } | null>(null);
+  publishPlanChunks = signal<string[][]>([]);
+  private publishPlan: { requestId: string; signature: string; batchCode: string; sop: string; chunks: { samples: string[]; draft: AnalysisResultDraft; payload: GenerateReportPayload; prefix: string }[] } | null = null;
   private publishRetryChunkIndex = 0;
   private publishStartedAt = 0;
   private publishElapsedTimer: ReturnType<typeof setInterval> | null = null;
@@ -1027,7 +1026,6 @@ export class ResultEntryComponent implements OnInit, OnDestroy {
     this.publishChunkIndex.set(retryFromChunkIndex + 1);
     this.publishChunkCount.set(1);
     this.publishError.set('');
-    this.publishPdf.set(null);
     this.publishElapsedSeconds.set(0);
     this.publishProgressOpen.set(true);
     this.publishStartedAt = Date.now();
@@ -1043,19 +1041,37 @@ export class ResultEntryComponent implements OnInit, OnDestroy {
 
   retryPublishProgress() {
     if (this.isPublishing()) return;
-    void this.triggerPublishReport(true, this.publishRetryChunkIndex);
+    void this.triggerPublishReport(true, this.publishRetryChunkIndex, true);
   }
 
-  previewPublishedPdf() {
-    if (this.isPublishing()) return;
-    const pdf = this.publishPdf();
-    if (!pdf) return;
-    this.closePublishProgress();
-    if (pdf.prefix && pdf.prefix !== '_NO_PREFIX_' && pdf.prefix !== 'ALL' && this.activeFilter() !== pdf.prefix) {
-      this.activeFilter.set(pdf.prefix);
+  previewPublishedPdf(reportId: string) {
+    if (this.isPublishing() || this.publishProgressState() !== 'success') return;
+    const report = this.recentPublishedReports().find(card => card.id === reportId);
+    if (!report) return;
+    const url = getPublishedReportPdfUrl(report);
+    if (!url) {
+      this.toast.show('Không có liên kết PDF hợp lệ cho phiếu đã chọn.', 'error');
+      return;
     }
-    this.pdfPaneInitialTab.set('preview');
-    this.isPdfPaneOpen.set(true);
+    this.printService.openPdfPreview(
+      getSafeGooglePreviewUrl(url),
+      `${report.subtitle} — ${report.title}`,
+      report.version,
+      report.publishedBy || 'Chưa rõ',
+      report.publishedAt ?? null,
+      'iframe',
+      report.docsUrl || undefined,
+      {
+        identity: 'Mẻ ' + (report.batchCode || this.requestId) + ' · SOP ' + (report.sop || '') + ' · ' + (report.publicationId || report.id),
+        position: this.recentPublishedReports().findIndex(card => card.id === reportId) + 1,
+        count: this.recentPublishedReports().length,
+        navigate: delta => {
+          const cards = this.recentPublishedReports();
+          const next = cards[cards.findIndex(card => card.id === reportId) + delta];
+          if (next) this.previewPublishedPdf(next.id);
+        },
+      }
+    );
   }
 
   onDraftChanged(updatedDraft: AnalysisResultDraft) {
@@ -1207,7 +1223,7 @@ export class ResultEntryComponent implements OnInit, OnDestroy {
   /**
    * Xuất bản kết quả -> Tạo tệp PDF
    */
-  async triggerPublishReport(skipPreflight = false, retryFromChunkIndex = 0) {
+  async triggerPublishReport(skipPreflight = false, retryFromChunkIndex = 0, retry = false) {
     if (this.isPublishing()) return;
     
     const currentRun = this.run();
@@ -1219,148 +1235,174 @@ export class ResultEntryComponent implements OnInit, OnDestroy {
       return;
     }
 
-    const preflightConfig = resolvePublishPreflightConfig(this.configKey(), currentDraft, currentConf);
-
-    const preflight = buildPublishPreflightSummary({
-      run: currentRun,
-      draft: currentDraft,
-      config: preflightConfig,
-      configKey: this.configKey(),
-      activeFilter: this.activeFilter(),
-      samplesPerReport: this.samplesPerReport(),
-      unpublishedSamples: this.samplePublishProgress().unpublishedSamples,
-      masterTargets: this.masterTargets()
-    });
-    if (!skipPreflight) {
-      this.preflightSummary.set(preflight);
-      this.showPreflightModal.set(true);
+    const signature = JSON.stringify([currentRun.sampleList, currentDraft.sopId, currentDraft.page1Data, currentDraft.resultData]);
+    const savedPlan = retry ? this.publishPlan : null;
+    if (savedPlan && (savedPlan.requestId !== this.requestId || savedPlan.signature !== signature)) {
+      this.publishError.set('Dữ liệu mẻ đã thay đổi. Hãy tạo lượt xuất mới để tránh ghi đè dữ liệu.');
       return;
     }
+    if (!savedPlan) {
+      const preflightConfig = resolvePublishPreflightConfig(this.configKey(), currentDraft, currentConf);
 
-    if (preflight.blockers.length > 0) {
-      this.preflightSummary.set(preflight);
-      this.showPreflightModal.set(true);
-      this.toast.show('Cần xử lý các lỗi bắt buộc trước khi tạo báo cáo.', 'error');
-      return;
+      const preflight = buildPublishPreflightSummary({
+        run: currentRun,
+        draft: currentDraft,
+        config: preflightConfig,
+        configKey: this.configKey(),
+        activeFilter: this.activeFilter(),
+        samplesPerReport: this.samplesPerReport(),
+        unpublishedSamples: this.samplePublishProgress().unpublishedSamples,
+        masterTargets: this.masterTargets()
+      });
+      if (!skipPreflight) {
+        this.preflightSummary.set(preflight);
+        this.showPreflightModal.set(true);
+        return;
+      }
+
+      if (preflight.blockers.length > 0) {
+        this.preflightSummary.set(preflight);
+        this.showPreflightModal.set(true);
+        this.toast.show('Cần xử lý các lỗi bắt buộc trước khi tạo báo cáo.', 'error');
+        return;
+      }
+
     }
-
+    if (!retry) {
+      this.publishPlan = null;
+      this.publishPlanChunks.set([]);
+      this.recentPublishedReports.set([]);
+      this.recentPublishSamples.set([]);
+      this.recentPublishExpected.set(0);
+    }
     this.isPublishing.set(true);
     this.startPublishProgress(retryFromChunkIndex);
 
     try {
       // Chờ mọi autosave cũ kết thúc và lưu snapshot mới nhất trước khi tạo PDF.
       // Autosave tiếp tục bị tạm dừng cho đến khi publish hoàn tất.
-      const flushed = await this.flushCurrentDraft(false);
+      if (savedPlan) await this.pauseAutoSave();
+      const flushed = savedPlan ? true : await this.flushCurrentDraft(false);
       if (!flushed) {
         throw new Error('Không thể lưu dữ liệu mới nhất. Đã dừng xuất báo cáo để tránh tạo PDF sai.');
       }
 
-      const activeFilter = this.activeFilter();
-      const key = this.configKey();
-      
-      // 1. Get all included samples based on activeFilter
-      const allIncludedSamples = (currentRun.sampleList || []).filter((s: string) => {
-        const resObj = currentDraft.resultData[s] || {};
-        const startsWithLetter = /^[a-zA-Z]/.test(s);
-        const prefix = startsWithLetter ? s.charAt(0).toUpperCase() : '';
-        const isSelected = resObj['selected'] !== false;
-        const matchesFilter = activeFilter === 'ALL' || prefix === activeFilter;
-        return isSelected && matchesFilter;
-      });
+      if (!savedPlan) {
+        const activeFilter = this.activeFilter();
+        const key = this.configKey();
 
-      if (allIncludedSamples.length === 0) {
-        throw new Error('Vui lòng chọn ít nhất một mẫu để tạo báo cáo!');
-      }
+        // 1. Get all included samples based on activeFilter
+        const allIncludedSamples = (currentRun.sampleList || []).filter((s: string) => {
+          const resObj = currentDraft.resultData[s] || {};
+          const startsWithLetter = /^[a-zA-Z]/.test(s);
+          const prefix = startsWithLetter ? s.charAt(0).toUpperCase() : '';
+          const isSelected = resObj['selected'] !== false;
+          const matchesFilter = activeFilter === 'ALL' || prefix === activeFilter;
+          return isSelected && matchesFilter;
+        });
 
-      // 2. Chunking
-      const chunkSize = this.samplesPerReport() || allIncludedSamples.length;
-      const chunks = [];
-      for (let i = 0; i < allIncludedSamples.length; i += chunkSize) {
-        chunks.push(allIncludedSamples.slice(i, i + chunkSize));
+        if (allIncludedSamples.length === 0) {
+          throw new Error('Vui lòng chọn ít nhất một mẫu để tạo báo cáo!');
+        }
+
+        // 2. Chunking
+        const chunkSize = Math.max(1, Math.floor(this.samplesPerReport() || allIncludedSamples.length));
+        const chunks = [];
+        for (let i = 0; i < allIncludedSamples.length; i += chunkSize) {
+          chunks.push(allIncludedSamples.slice(i, i + chunkSize));
+        }
+        this.publishChunkCount.set(chunks.length);
+        this.publishPlanChunks.set(chunks.map(chunk => [...chunk]));
+        this.recentPublishSamples.set([...allIncludedSamples]);
+        this.recentPublishExpected.set(chunks.length);
+
+        const prepared: NonNullable<typeof this.publishPlan>['chunks'] = [];
+
+        // 3. Process each chunk. Khi retry sau lỗi, tiếp tục từ đúng chunk lỗi
+        // để không tạo phiên bản mới cho các PDF đã xuất thành công trước đó.
+        for (const chunk of chunks) {
+          // Clone draft and set selected=false for non-chunk samples
+          const chunkDraft = JSON.parse(JSON.stringify(currentDraft));
+          (currentRun.sampleList || []).forEach((s: string) => {
+            if (!chunk.includes(s)) {
+              if (!chunkDraft.resultData[s]) chunkDraft.resultData[s] = {};
+              chunkDraft.resultData[s].selected = false;
+            }
+          });
+
+          // SOP TBVTV Thực Phẩm: maHoSo = danh sách mẫu trong chunk
+          // Nếu user chưa nhập (trống) → tự động điền; nếu đã nhập → giữ nguyên khi 1 chunk
+          // Khi có nhiều chunk (tách phiếu) → luôn override để đúng với mỗi phiếu
+          if (key === 'tbvtv-thuc-pham-gcmsms' && chunk.length > 0) {
+            if (!chunkDraft.page1Data) chunkDraft.page1Data = {};
+            const currentMaHoSo = chunkDraft.page1Data['maHoSo'] || '';
+            if (chunks.length > 1 || !currentMaHoSo.trim()) {
+              chunkDraft.page1Data['maHoSo'] = chunk.join(', ');
+            }
+          }
+
+
+          let prefixForReport = activeFilter === 'ALL' ? 'ALL' : activeFilter;
+          if (activeFilter === 'ALL' && chunk.length > 0) {
+            const detectedPrefixes = new Set<string>();
+            chunk.forEach((s: string) => {
+              const startsWithLetter = /^[a-zA-Z]/.test(s);
+              detectedPrefixes.add(startsWithLetter ? s.charAt(0).toUpperCase() : '');
+            });
+            if (detectedPrefixes.size === 1) {
+              prefixForReport = Array.from(detectedPrefixes)[0];
+            }
+          }
+
+          let reportPayload = null;
+
+          if (key === 'trifluralin-gcms') {
+            reportPayload = buildTrifluralinPdfPayload(chunkDraft, currentRun, activeFilter, this.formatAnalysisDate.bind(this), this.getRunDate.bind(this));
+          } else if (key === 'tbvtv-thuc-pham-gcmsms') {
+            const isRutGon = chunkDraft.page1Data['printFormType'] === 'formRutGon';
+            if (isRutGon) {
+              const shortConf = { ...ANGULAR_SOP_CONFIG['tbvtv-thuc-pham-gcmsms-rut-gon'], id: 'tbvtv-thuc-pham-gcmsms-rut-gon' };
+              reportPayload = buildFipronilPdfPayload(chunkDraft, currentRun, activeFilter, shortConf, this.formatAnalysisDate.bind(this), this.getRunDate.bind(this), this.masterTargets());
+              reportPayload.sopId = 'tbvtv-thuc-pham-gcmsms-rut-gon';
+              reportPayload.metadata = { ...reportPayload.metadata, printFormType: 'formRutGon', sourceSopId: chunkDraft.sopId || currentRun.sopId, templateDocId: SOP914_TBVTV_THUC_PHAM_TEMPLATE_DOC_IDS.formRutGon, templateDocUrl: SOP914_TBVTV_THUC_PHAM_TEMPLATE_URLS.formRutGon };
+            } else {
+              reportPayload = buildUnifiedType3bPdfPayload(chunkDraft, currentRun, activeFilter, currentConf, this.formatAnalysisDate.bind(this), this.getRunDate.bind(this), this.masterTargets());
+              reportPayload.metadata = { ...reportPayload.metadata, printFormType: 'formDayDu', templateDocId: SOP914_TBVTV_THUC_PHAM_TEMPLATE_DOC_IDS.formDayDu, templateDocUrl: SOP914_TBVTV_THUC_PHAM_TEMPLATE_URLS.formDayDu };
+            }
+          } else if (key === 'lan-huu-co' || key === 'chlor-huu-co' || key === 'nhom-cuc' || key === 'nhom-i' || currentConf.formType === 'type3b') {
+            reportPayload = buildUnifiedType3bPdfPayload(chunkDraft, currentRun, activeFilter, currentConf, this.formatAnalysisDate.bind(this), this.getRunDate.bind(this), this.masterTargets());
+          } else if (key === 'fipronil-chlorpyrifos') {
+            reportPayload = buildFipronilPdfPayload(chunkDraft, currentRun, activeFilter, currentConf, this.formatAnalysisDate.bind(this), this.getRunDate.bind(this), this.masterTargets());
+          } else if (key === 'dichlorvos-gcms') {
+            reportPayload = buildDichlorvosPdfPayload(chunkDraft, currentRun, activeFilter, currentConf, this.formatAnalysisDate.bind(this), this.getRunDate.bind(this));
+          } else if (key === 'chloroform-gcms') {
+            reportPayload = buildChloroformPdfPayload(chunkDraft, currentRun, activeFilter, currentConf, this.formatAnalysisDate.bind(this), this.getRunDate.bind(this));
+          } else {
+            reportPayload = buildDefaultSopPdfPayload(chunkDraft, currentRun, activeFilter, currentConf, this.formatAnalysisDate.bind(this), this.getRunDate.bind(this), this.masterTargets());
+          }
+
+          // Tách dữ liệu dùng để build PDF (chunkDraft, có selected=false cho các mẫu ngoài chunk)
+          // khỏi dữ liệu lưu xuống Firestore (draftForSave, giữ nguyên selected gốc của mọi mẫu).
+          // Chỉ kế thừa page1Data từ chunkDraft (có thể đã sửa maHoSo) để phản ánh đúng tên hồ sơ.
+          const draftForSave = {
+            ...currentDraft,
+            page1Data: { ...(chunkDraft.page1Data || currentDraft.page1Data) }
+          };
+          prepared.push({ samples: [...chunk], draft: JSON.parse(JSON.stringify(draftForSave)), payload: JSON.parse(JSON.stringify(reportPayload)), prefix: prefixForReport });
+        }
+        this.publishPlan = { requestId: this.requestId, signature, batchCode: prepared[0].payload.metadata.batchCode || currentRun.inputs?.batchCode || this.requestId, sop: currentDraft.sopName || currentDraft.sopId, chunks: prepared };
       }
+      const plan = savedPlan || this.publishPlan!;
+      const chunks = plan.chunks;
       this.publishChunkCount.set(chunks.length);
-      if (retryFromChunkIndex === 0) this.recentPublishedReports.set([]);
-      this.recentPublishSamples.set([...allIncludedSamples]);
-      this.recentPublishExpected.set(chunks.length);
-
       let lastResult = null;
-
-      // 3. Process each chunk. Khi retry sau lỗi, tiếp tục từ đúng chunk lỗi
-      // để không tạo phiên bản mới cho các PDF đã xuất thành công trước đó.
       for (let chunkIndex = retryFromChunkIndex; chunkIndex < chunks.length; chunkIndex++) {
         this.publishRetryChunkIndex = chunkIndex;
         this.publishChunkIndex.set(chunkIndex + 1);
         this.publishStepIndex.set(0);
-        const chunk = chunks[chunkIndex];
-        // Clone draft and set selected=false for non-chunk samples
-        const chunkDraft = JSON.parse(JSON.stringify(currentDraft));
-        (currentRun.sampleList || []).forEach((s: string) => {
-          if (!chunk.includes(s)) {
-            if (!chunkDraft.resultData[s]) chunkDraft.resultData[s] = {};
-            chunkDraft.resultData[s].selected = false;
-          }
-        });
-
-        // SOP TBVTV Thực Phẩm: maHoSo = danh sách mẫu trong chunk
-        // Nếu user chưa nhập (trống) → tự động điền; nếu đã nhập → giữ nguyên khi 1 chunk
-        // Khi có nhiều chunk (tách phiếu) → luôn override để đúng với mỗi phiếu
-        if (key === 'tbvtv-thuc-pham-gcmsms' && chunk.length > 0) {
-          if (!chunkDraft.page1Data) chunkDraft.page1Data = {};
-          const currentMaHoSo = chunkDraft.page1Data['maHoSo'] || '';
-          if (chunks.length > 1 || !currentMaHoSo.trim()) {
-            chunkDraft.page1Data['maHoSo'] = chunk.join(', ');
-          }
-        }
-
-
-        let prefixForReport = activeFilter === 'ALL' ? 'ALL' : activeFilter;
-        if (activeFilter === 'ALL' && chunk.length > 0) {
-          const detectedPrefixes = new Set<string>();
-          chunk.forEach((s: string) => {
-            const startsWithLetter = /^[a-zA-Z]/.test(s);
-            detectedPrefixes.add(startsWithLetter ? s.charAt(0).toUpperCase() : '');
-          });
-          if (detectedPrefixes.size === 1) {
-            prefixForReport = Array.from(detectedPrefixes)[0];
-          }
-        }
-
-        let reportPayload = null;
-
-        if (key === 'trifluralin-gcms') {
-          reportPayload = buildTrifluralinPdfPayload(chunkDraft, currentRun, activeFilter, this.formatAnalysisDate.bind(this), this.getRunDate.bind(this));
-        } else if (key === 'tbvtv-thuc-pham-gcmsms') {
-          const isRutGon = chunkDraft.page1Data['printFormType'] === 'formRutGon';
-          if (isRutGon) {
-            const shortConf = { ...ANGULAR_SOP_CONFIG['tbvtv-thuc-pham-gcmsms-rut-gon'], id: 'tbvtv-thuc-pham-gcmsms-rut-gon' };
-            reportPayload = buildFipronilPdfPayload(chunkDraft, currentRun, activeFilter, shortConf, this.formatAnalysisDate.bind(this), this.getRunDate.bind(this), this.masterTargets());
-            reportPayload.sopId = 'tbvtv-thuc-pham-gcmsms-rut-gon';
-            reportPayload.metadata = { ...reportPayload.metadata, printFormType: 'formRutGon', sourceSopId: chunkDraft.sopId || currentRun.sopId, templateDocId: SOP914_TBVTV_THUC_PHAM_TEMPLATE_DOC_IDS.formRutGon, templateDocUrl: SOP914_TBVTV_THUC_PHAM_TEMPLATE_URLS.formRutGon };
-          } else {
-            reportPayload = buildUnifiedType3bPdfPayload(chunkDraft, currentRun, activeFilter, currentConf, this.formatAnalysisDate.bind(this), this.getRunDate.bind(this), this.masterTargets());
-            reportPayload.metadata = { ...reportPayload.metadata, printFormType: 'formDayDu', templateDocId: SOP914_TBVTV_THUC_PHAM_TEMPLATE_DOC_IDS.formDayDu, templateDocUrl: SOP914_TBVTV_THUC_PHAM_TEMPLATE_URLS.formDayDu };
-          }
-        } else if (key === 'lan-huu-co' || key === 'chlor-huu-co' || key === 'nhom-cuc' || key === 'nhom-i' || currentConf.formType === 'type3b') {
-          reportPayload = buildUnifiedType3bPdfPayload(chunkDraft, currentRun, activeFilter, currentConf, this.formatAnalysisDate.bind(this), this.getRunDate.bind(this), this.masterTargets());
-        } else if (key === 'fipronil-chlorpyrifos') {
-          reportPayload = buildFipronilPdfPayload(chunkDraft, currentRun, activeFilter, currentConf, this.formatAnalysisDate.bind(this), this.getRunDate.bind(this), this.masterTargets());
-        } else if (key === 'dichlorvos-gcms') {
-          reportPayload = buildDichlorvosPdfPayload(chunkDraft, currentRun, activeFilter, currentConf, this.formatAnalysisDate.bind(this), this.getRunDate.bind(this));
-        } else if (key === 'chloroform-gcms') {
-          reportPayload = buildChloroformPdfPayload(chunkDraft, currentRun, activeFilter, currentConf, this.formatAnalysisDate.bind(this), this.getRunDate.bind(this));
-        } else {
-          reportPayload = buildDefaultSopPdfPayload(chunkDraft, currentRun, activeFilter, currentConf, this.formatAnalysisDate.bind(this), this.getRunDate.bind(this), this.masterTargets());
-        }
-
-        // Tách dữ liệu dùng để build PDF (chunkDraft, có selected=false cho các mẫu ngoài chunk)
-        // khỏi dữ liệu lưu xuống Firestore (draftForSave, giữ nguyên selected gốc của mọi mẫu).
-        // Chỉ kế thừa page1Data từ chunkDraft (có thể đã sửa maHoSo) để phản ánh đúng tên hồ sơ.
-        const draftForSave = {
-          ...currentDraft,
-          page1Data: { ...(chunkDraft.page1Data || currentDraft.page1Data) }
-        };
+        const { samples: chunk, draft, payload, prefix: prefixForReport } = chunks[chunkIndex];
         const result = await this.resultService.publishReport(
-          this.requestId, draftForSave, reportPayload, prefixForReport, chunk,
+          plan.requestId, draft, JSON.parse(JSON.stringify(payload)), prefixForReport, chunk,
           phase => this.publishStepIndex.set(phase === 'sending' ? 1 : phase === 'waiting' ? 2 : 3)
         );
         lastResult = result;
@@ -1371,8 +1413,9 @@ export class ResultEntryComponent implements OnInit, OnDestroy {
         }
         this.recentPublishedReports.update(cards => [...cards.filter(c => c.id !== 'recent_' + chunkIndex), {
           id: 'recent_' + chunkIndex, kind: 'group', prefix: prefixForReport,
+          batchCode: plan.batchCode, sop: plan.sop, publicationId: result.publicationId,
           title: chunk.join(', '), subtitle: 'Phiếu vừa xuất ' + (chunkIndex + 1), samples: [...chunk],
-          version: result.version || 1, pdfUrl: result.pdfUrl, pdfViewUrl: result.pdfViewUrl,
+          version: result.version || 1, pdfUrl: result.pdfUrl, pdfViewUrl: result.pdfViewUrl, docsUrl: result.docsUrl,
           publishedAt: result.publishedAt, publishedBy: result.publishedBy, status: 'completed', isStale: false,
         }]);
       }
@@ -1387,14 +1430,7 @@ export class ResultEntryComponent implements OnInit, OnDestroy {
         } catch {
           this.toast.show('PDF đã xuất bản nhưng chưa cập nhật được danh sách lịch sử.', 'info');
         }
-        const url = lastResult.pdfViewUrl || lastResult.pdfUrl;
-        if (url) {
-          this.publishPdf.set({
-            url, docsUrl: lastResult.docsUrl, version: lastResult.version,
-            publishedBy: lastResult.publishedBy, publishedAt: lastResult.publishedAt,
-            prefix: lastResult.prefix
-          });
-        } else {
+        if (this.recentPublishedReports().some(report => !getPublishedReportPdfUrl(report))) {
           this.toast.show('PDF đã lưu trên Drive nhưng không nhận được liên kết trực tiếp.', 'info');
         }
         this.publishStepIndex.set(4);
@@ -1408,6 +1444,10 @@ export class ResultEntryComponent implements OnInit, OnDestroy {
       this.stopPublishElapsedTimer();
       this.resumeAutoSave();
       this.isPublishing.set(false);
+      if (this.publishProgressState() === 'success' && this.recentPublishedReports().length === 1) {
+        const report = this.recentPublishedReports()[0];
+        if (getPublishedReportPdfUrl(report)) this.previewPublishedPdf(report.id);
+      }
     }
   }
 

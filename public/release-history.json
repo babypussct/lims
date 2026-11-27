@@ -1,5 +1,25 @@
 [
   {
+    "version": "v26.11.27-b01",
+    "date": "27/11/2026",
+    "title": "An toàn khi xem và in phiếu vừa xuất",
+    "highlights": [
+      "Tự mở đúng PDF khi xuất thành công một phiếu; nhận diện mã mẻ, SOP, mẫu và phiên bản."
+    ],
+    "features": [
+      "Điều hướng phiếu trước/sau và in nhanh các phiếu ngay từ kết quả xuất bản.",
+      "Theo dõi trạng thái từng phiếu khi xuất nhiều phần."
+    ],
+    "improvements": [
+      "Cố định danh sách mẫu, cách chia phiếu và payload trong một lượt xuất khi thử lại.",
+      "Chỉ cho phép in và tải xuống sau khi PDF của phiếu đã chọn tải và kiểm tra thành công."
+    ],
+    "fixes": [
+      "Chặn liên kết xem và tải PDF có ID Drive khác nhau để tránh in nhầm."
+    ],
+    "releaseOrder": 26112700001
+  },
+  {
     "version": "v26.11.18-b02",
     "date": "18/11/2026",
     "title": "In nhanh nhiều phiếu báo cáo trong một lần",

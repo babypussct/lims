@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { GoogleDriveService } from '../../../core/services/google-drive.service';
 import { AppModalShellComponent } from '../../../shared/components/ui/modal-shell/modal-shell.component';
-import { ReportCardProjection } from '../services/result-reports-projection';
+import { getPublishedReportPdfUrl, ReportCardProjection } from '../services/result-reports-projection';
 import { defaultPrintReports, drivePdfId, duplicatePrintSamples, mergeReportPdfs, orderPrintReports } from '../services/report-bulk-print.utils';
 
 @Component({
@@ -110,7 +110,7 @@ export class ReportBulkPrintComponent implements OnDestroy {
     const controller = new AbortController(); this.controller = controller;
     try {
       const result = await mergeReportPdfs(this.chosen(), (card, signal) => {
-        const id = drivePdfId(card.pdfUrl || card.pdfViewUrl || '');
+        const id = drivePdfId(getPublishedReportPdfUrl(card));
         if (!id) throw new Error('Thiếu liên kết PDF Drive hợp lệ');
         return this.drive.downloadFile(id, signal);
       }, controller.signal, done => this.done.set(done));

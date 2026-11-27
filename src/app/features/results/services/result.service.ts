@@ -900,6 +900,7 @@ export class ResultService {
     publishedAt?: string;
     publishedBy?: string;
     prefix?: string;
+    publicationId?: string;
   }> {
     try {
       const ref = this.getDocRef(requestId);
@@ -1197,7 +1198,8 @@ export class ResultService {
         version: nextVersion,
         publishedAt,
         publishedBy,
-        prefix
+        prefix,
+        publicationId: historyDocId
       };
     } catch (e: any) {
       console.error('Error publishing report:', e);

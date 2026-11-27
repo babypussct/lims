@@ -1,6 +1,24 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildBatchReportsProjection } from './result-reports-projection';
+import { buildBatchReportsProjection, getPublishedReportPdfUrl, type ReportCardProjection } from './result-reports-projection';
+
+test('resolves each just-published PDF independently even for the same prefix and version', () => {
+  const first: ReportCardProjection = {
+    id: 'recent_0', kind: 'group', prefix: 'A', title: 'A001', subtitle: 'Phiếu vừa xuất 1',
+    samples: ['A001'], version: 1, isStale: false,
+    pdfViewUrl: 'https://drive.google.com/file/d/firstPdfFile123/preview',
+  };
+  const second: ReportCardProjection = {
+    ...first, id: 'recent_1', title: 'A002', samples: ['A002'],
+    pdfViewUrl: 'https://example.com/not-a-pdf',
+    pdfUrl: 'https://drive.google.com/open?id=secondPdfFile456',
+  };
+  assert.equal(getPublishedReportPdfUrl({ ...first, pdfUrl: 'https://drive.google.com/open?id=otherPdfFile456' }), '');
+  assert.equal(getPublishedReportPdfUrl({ ...first, pdfUrl: 'https://drive.google.com/open?id=firstPdfFile123' }), 'https://drive.google.com/file/d/firstPdfFile123/view');
+  assert.equal(getPublishedReportPdfUrl(first), 'https://drive.google.com/file/d/firstPdfFile123/view');
+  assert.equal(getPublishedReportPdfUrl(second), 'https://drive.google.com/file/d/secondPdfFile456/view');
+  assert.equal(getPublishedReportPdfUrl({ ...second, pdfUrl: undefined, docsUrl: 'https://docs.google.com/document/d/secondDocFile456/edit' }), '');
+});
 
 test('projects real PDF coverage while excluding QC samples and marking stale reports', () => {
   const run = {

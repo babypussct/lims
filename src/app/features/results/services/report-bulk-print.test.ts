@@ -69,7 +69,7 @@ test('publishing records every successful chunk before the next chunk and preser
   const publish = source.slice(source.indexOf('const result = await this.resultService.publishReport('));
   assert.ok(publish.indexOf('if (!result.success)') < publish.indexOf('this.recentPublishedReports.update'));
   assert.ok(publish.indexOf('this.recentPublishedReports.update') < publish.indexOf('if (lastResult && lastResult.success)'));
-  assert.match(source, /if \(retryFromChunkIndex === 0\) this.recentPublishedReports.set\(\[\]\)/);
+  assert.match(source, /if \(!retry\) \{[\s\S]*?this\.recentPublishedReports\.set\(\[\]\)/);
   const template = readFileSync('src/app/features/results/result-entry.component.html', 'utf8');
   assert.match(template, /\[cards\]="recentPublishedReports\(\)"/);
   assert.match(template, /recentPublishedReports\(\).length < recentPublishExpected\(\)/);

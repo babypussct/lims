@@ -1,15 +1,17 @@
 {
-  "title": "In nhanh nhiều phiếu báo cáo trong một lần",
+  "title": "An toàn khi xem và in phiếu vừa xuất",
   "highlights": [
-    "In toàn bộ các phiếu PDF của mẻ qua một bản xem trước chung, không cần mở từng phiếu."
+    "Tự mở đúng PDF khi xuất thành công một phiếu; nhận diện mã mẻ, SOP, mẫu và phiên bản."
   ],
   "features": [
-    "Trung tâm báo cáo PDF và khung Báo cáo & PDF có nút In nhanh tất cả phiếu, Chọn phiếu và Tải PDF gộp.",
-    "Sau khi xuất báo cáo, xem và in đúng các phiếu vừa xuất; hiển thị rõ khi lượt xuất chưa đầy đủ."
+    "Điều hướng phiếu trước/sau và in nhanh các phiếu ngay từ kết quả xuất bản.",
+    "Theo dõi trạng thái từng phiếu khi xuất nhiều phần."
   ],
   "improvements": [
-    "Tự chọn phiếu hiện hành, cảnh báo bộ phiếu thiếu và chặn các lựa chọn trùng mẫu trước khi in.",
-    "Theo dõi tiến trình chuẩn bị PDF, hủy khi cần và thử lại khi một phiếu tải lỗi."
+    "Cố định danh sách mẫu, cách chia phiếu và payload trong một lượt xuất khi thử lại.",
+    "Chỉ cho phép in và tải xuống sau khi PDF của phiếu đã chọn tải và kiểm tra thành công."
   ],
-  "fixes": []
+  "fixes": [
+    "Chặn liên kết xem và tải PDF có ID Drive khác nhau để tránh in nhầm."
+  ]
 }

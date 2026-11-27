@@ -1,4 +1,5 @@
 import { formatSampleList } from '../../../shared/utils/utils';
+import { getSafeGoogleUrl } from '../../../shared/utils/report-url';
 import {
   buildReportCoverage,
   getReportableSamples,
@@ -9,6 +10,9 @@ export type ReportKind = 'all' | 'group';
 
 export interface ReportCardProjection {
   id: string;
+  batchCode?: string;
+  sop?: string;
+  publicationId?: string;
   kind: ReportKind;
   prefix: string;
   title: string;
@@ -32,6 +36,13 @@ export interface BatchReportsProjection {
   hasAnyReport: boolean;
   hasStaleReport: boolean;
   activeCount: number;
+}
+
+/** Resolve only the PDF links returned for the selected publication card. */
+export function getPublishedReportPdfUrl(report: ReportCardProjection): string {
+  const view = getSafeGoogleUrl(report.pdfViewUrl, 'pdf');
+  const download = getSafeGoogleUrl(report.pdfUrl, 'pdf');
+  return view && download && view !== download ? '' : view || download;
 }
 
 function sortSamplesNatural(samples: readonly string[]): string[] {

@@ -23,6 +23,13 @@ export interface PrintJob {
   batchCode?: string;
 }
 
+export interface PublicationPreviewContext {
+  identity: string;
+  position: number;
+  count: number;
+  navigate?: (delta: number) => void;
+}
+
 export interface PrintOptions {
     showHeader: boolean;
     showFooter: boolean;
@@ -66,6 +73,8 @@ export class PrintService {
   pdfAnalyst = signal<string>('Chưa rõ');
   pdfPublishDate = signal<any>(null);
   pdfPreviewType = signal<'iframe' | 'image'>('iframe');
+  publicationPreview = signal<PublicationPreviewContext | null>(null);
+  loadedPdfId = signal<string | null>(null);
 
   // Default options resolve from the global print policy at preview-open time.
   get defaultOptions(): PrintOptions {
@@ -96,11 +105,12 @@ export class PrintService {
   }
 
   // --- 2. ENTRY POINT: OPEN PDF CLOUD PREVIEW ---
-  openPdfPreview(url: string, title: string, version: number, analyst: string, publishDate: any, previewType: 'iframe' | 'image' = 'iframe', docsUrl?: string) {
+  openPdfPreview(url: string, title: string, version: number, analyst: string, publishDate: any, previewType: 'iframe' | 'image' = 'iframe', docsUrl?: string, publication?: PublicationPreviewContext) {
       if (this.isPrinting()) return;
       this.closePreview();
       this.closePdfPreview();
       this.pdfUrl.set(url);
+      this.publicationPreview.set(publication || null);
       const docsPreviewUrl = docsUrl ? getSafeGooglePreviewUrl(docsUrl) : null;
       this.docsUrl.set(docsPreviewUrl);
       this.pdfTitle.set(title);
@@ -138,6 +148,8 @@ export class PrintService {
       this.pdfPrintController?.abort();
       this.isPreviewPdfOpen.set(false);
       this.pdfUrl.set(null);
+      this.loadedPdfId.set(null);
+      this.publicationPreview.set(null);
       
       // Cleanup Blob URL
       const currentBlob = this.pdfBlobUrl();
@@ -166,7 +178,8 @@ export class PrintService {
               pending.analyst || 'Chưa rõ',
               pending.publishDate ?? null,
               pending.previewType === 'image' ? 'image' : 'iframe',
-              pending.docsUrl
+              pending.docsUrl,
+              pending.publication || undefined
           );
       } catch (error) {
           console.warn('[Preview] Cannot restore preview after OAuth redirect:', error);
@@ -181,7 +194,8 @@ export class PrintService {
           analyst: this.pdfAnalyst(),
           publishDate: this.pdfPublishDate(),
           previewType: this.pdfPreviewType(),
-          docsUrl: this.docsUrl()
+          docsUrl: this.docsUrl(),
+          publication: this.publicationPreview() ? { identity: this.publicationPreview()!.identity, position: this.publicationPreview()!.position, count: this.publicationPreview()!.count } : undefined
       }));
   }
 
@@ -192,7 +206,7 @@ export class PrintService {
       const revision = ++this.pdfLoadRevision;
       const id = this.getFileId(pdfUrl);
       if (!id) {
-          this.pdfBlobUrl.set(pdfUrl);
+          if (!this.publicationPreview()) this.pdfBlobUrl.set(pdfUrl);
           return;
       }
 
@@ -222,10 +236,11 @@ export class PrintService {
               throw downloadErr;
           }
 
-          const blob = new Blob([rawBlob!], { type: 'application/pdf' });
+          const blob = await this.validatedPdfBlob(rawBlob!, !!this.publicationPreview());
           const blobUrl = URL.createObjectURL(blob);
 
           if (revision === this.pdfLoadRevision && this.isPreviewPdfOpen() && this.pdfUrl() === pdfUrl) {
+              this.loadedPdfId.set(id);
               this.pdfBlobUrl.set(blobUrl);
               sessionStorage.removeItem(this.pendingPreviewKey);
           } else {
@@ -250,7 +265,10 @@ export class PrintService {
       const revision = ++this.pdfLoadRevision;
 
       this.persistPendingPdfPreview(pdfUrl);
-
+      this.loadedPdfId.set(null);
+      const oldUrl = this.pdfBlobUrl();
+      if (oldUrl?.startsWith('blob:')) URL.revokeObjectURL(oldUrl);
+      this.pdfBlobUrl.set(null);
       this.isPdfBlobLoading.set(true);
       try {
           const hasServerSession = await this.googleDriveService.hasServerOAuthSession();
@@ -260,12 +278,13 @@ export class PrintService {
           }
 
           const rawBlob = await this.googleDriveService.downloadFile(id);
-          const blob = new Blob([rawBlob], { type: 'application/pdf' });
+          const blob = await this.validatedPdfBlob(rawBlob, !!this.publicationPreview());
           const blobUrl = URL.createObjectURL(blob);
 
           if (revision === this.pdfLoadRevision && this.isPreviewPdfOpen() && this.pdfUrl() === pdfUrl) {
               const previous = this.pdfBlobUrl();
               if (previous?.startsWith('blob:')) URL.revokeObjectURL(previous);
+              this.loadedPdfId.set(id);
               this.pdfBlobUrl.set(blobUrl);
               sessionStorage.removeItem(this.pendingPreviewKey);
           } else {
@@ -284,7 +303,21 @@ export class PrintService {
       return match ? match[1] : null;
   }
 
+  private async validatedPdfBlob(raw: Blob, strict: boolean): Promise<Blob> {
+      if (strict) {
+          const { PDFDocument } = await import('pdf-lib');
+          const pdf = await PDFDocument.load(await raw.arrayBuffer());
+          if (!pdf.getPageCount()) throw new Error('PDF không có trang');
+      }
+      return new Blob([raw], { type: 'application/pdf' });
+  }
+
+  isCurrentPublicationReady(): boolean {
+      return !this.publicationPreview() || (!this.isPdfBlobLoading() && !!this.pdfBlobUrl()?.startsWith('blob:') && this.loadedPdfId() === this.getFileId(this.pdfUrl()) && !!this.loadedPdfId());
+  }
+
   async quickPrint(pdfUrl: string): Promise<void> {
+      if (this.publicationPreview() && (this.pdfUrl() !== pdfUrl || !this.isCurrentPublicationReady())) return;
       if (this.isPrinting()) return;
       const id = this.getFileId(pdfUrl);
       if (!id) {
@@ -348,6 +381,7 @@ export class PrintService {
   }
 
   async quickDownload(pdfUrl: string, fileName = 'document.pdf'): Promise<void> {
+      if (this.publicationPreview() && (this.pdfUrl() !== pdfUrl || !this.isCurrentPublicationReady())) return;
       const id = this.getFileId(pdfUrl);
       if (!id) {
           openInNewTab(pdfUrl);

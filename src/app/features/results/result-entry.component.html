@@ -412,7 +412,7 @@
     </app-modal-shell>
   }
 
-  @if (publishProgressOpen()) {
+  @if (publishProgressOpen() && !(publishProgressState() === 'success' && printService.isPreviewPdfOpen())) {
     <app-report-publish-progress-modal
       [state]="publishProgressState()"
       [stepIndex]="publishStepIndex()"
@@ -420,9 +420,11 @@
       [chunkIndex]="publishChunkIndex()"
       [chunkCount]="publishChunkCount()"
       [error]="publishError()"
-      [pdfAvailable]="!!publishPdf()"
+      [reports]="recentPublishedReports()"
+      [chunks]="publishPlanChunks()"
+      [samples]="recentPublishSamples()"
       (retry)="retryPublishProgress()"
-      (preview)="previewPublishedPdf()"
+      (preview)="previewPublishedPdf($event)"
       (closed)="closePublishProgress()" />
   }
 

@@ -82,6 +82,11 @@ import { openInNewTab } from '../../utils/browser-navigation';
       <app-modal-shell [title]="printService.pdfTitle() || 'Xem tài liệu'" size="2xl" variant="viewer" [showFooter]="false"
         [description]="pdfDescription()" [closeDisabled]="printService.isPrinting()" (closed)="closePdfModal()">
         <div modalHeaderActions class="print-workspace order-last flex w-full flex-wrap items-center gap-2 lg:order-none lg:w-auto">
+          @if (printService.publicationPreview(); as publication) {
+            <app-button variant="secondary" size="sm" [disabled]="!publication.navigate || publication.position <= 1 || printService.isPrinting()" (click)="publication.navigate?.(-1)">Phiếu trước</app-button>
+            <span class="text-xs font-bold">Phiếu {{ publication.position }}/{{ publication.count }}</span>
+            <app-button variant="secondary" size="sm" [disabled]="!publication.navigate || publication.position >= publication.count || printService.isPrinting()" (click)="publication.navigate?.(1)">Phiếu sau</app-button>
+          }
           @if (printService.docsUrl()) {
             <a [href]="printService.docsUrl()" target="_blank" rel="noopener noreferrer" title="Google Docs"
               class="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 px-3 text-sm font-bold text-indigo-600 hover:bg-slate-50 dark:border-slate-700 dark:text-indigo-300 dark:hover:bg-slate-800 sm:h-9">
@@ -96,16 +101,19 @@ import { openInNewTab } from '../../utils/browser-navigation';
             <span class="hidden sm:inline">{{isCopying() ? 'Đã sao chép' : 'Sao chép liên kết'}}</span>
           </app-button>
           <app-button variant="secondary" size="sm" (click)="downloadPdf()" [loading]="printService.isDownloading()"
-            [disabled]="printService.isPdfBlobLoading()" title="Tải tài liệu">
+            [disabled]="printService.isPdfBlobLoading() || !printService.isCurrentPublicationReady()" title="Tải tài liệu">
             <i class="fa-solid fa-download" aria-hidden="true"></i>
             <span class="sr-only sm:hidden">Tải tài liệu</span><span class="hidden sm:inline">Tải tài liệu</span>
           </app-button>
           <app-button class="print-primary" size="sm" (click)="printPdf()" [loading]="printService.isPrinting()"
-            [disabled]="printService.isPdfBlobLoading() || !pdfModalSafeUrl()">
+            [disabled]="printService.isPdfBlobLoading() || !pdfModalSafeUrl() || !printService.isCurrentPublicationReady()">
             <i class="fa-solid fa-print" aria-hidden="true"></i> {{printService.pdfPreviewType() === 'image' ? 'Mở để in' : 'In PDF'}}
           </app-button>
         </div>
         <div modalBody class="print-workspace flex min-h-0 flex-1 flex-col">
+          @if (printService.publicationPreview(); as publication) {
+            <div class="shrink-0 border-b p-2 text-xs font-semibold break-words">{{ publication.identity }} · {{ printService.pdfTitle() }} · {{ pdfDescription() }}</div>
+          }
           <div class="min-h-0 flex-1 overflow-auto rounded-xl bg-slate-100 dark:bg-slate-950">
             @if (printService.isPdfBlobLoading()) {
               <div role="status" class="flex h-full items-center justify-center gap-3 p-6 text-slate-600 dark:text-slate-300">
@@ -216,13 +224,13 @@ export class PrintPreviewModalComponent implements OnDestroy {
   closePdfModal() { if (!this.printService.isPrinting()) this.printService.closePdfPreview(); }
   printPdf() {
     const url = this.printService.pdfUrl();
-    if (!url) return;
+    if (!url || !this.printService.isCurrentPublicationReady()) return;
     if (this.printService.pdfPreviewType() === 'image') openInNewTab(url);
     else void this.printService.quickPrint(url);
   }
   downloadPdf() {
     const url = this.printService.pdfUrl();
-    if (url) void this.printService.quickDownload(url, `${this.printService.pdfTitle().replace(/[\/\\]/g, '_')}_v${this.printService.pdfVersion()}.pdf`);
+    if (url && this.printService.isCurrentPublicationReady()) void this.printService.quickDownload(url, `${this.printService.pdfTitle().replace(/[\/\\]/g, '_')}_v${this.printService.pdfVersion()}.pdf`);
   }
   retryLoadBlob() { void this.printService.retryLoadPdfBlob(); }
   async copyPdfLink() {
