@@ -11,7 +11,7 @@ const FNV64_OFFSET_BASIS = 0xcbf29ce484222325n;
 const FNV64_PRIME = 0x100000001b3n;
 const FNV64_MASK = 0xffffffffffffffffn;
 
-function stableStringify(value: unknown): string {
+export function stableStringify(value: unknown): string {
   if (value === null) return 'null';
 
   if (Array.isArray(value)) {
@@ -79,4 +79,17 @@ export function buildGeneratePdfRequestId(input: GeneratePdfRequestIdInput): str
   }));
 
   return `pdf:v2:${input.batchRequestId}:v${input.version}:${scopeHash}:${payloadHash}`;
+}
+
+/** Compare server publication state while ignoring lock heartbeat timestamps. */
+export function publicationRevision(meta: Record<string, unknown> | undefined, detail: unknown): string {
+  if (!meta) return stableStringify([null, detail]);
+  const relevant = { ...meta };
+  delete relevant['lastActiveAt'];
+  delete relevant['lastUpdated'];
+  return stableStringify([relevant, detail]);
+}
+
+export function publicationInputSignature(sampleList: unknown, sopId: unknown, page1Data: unknown, resultData: unknown): string {
+  return stableStringify([sampleList, sopId, page1Data, resultData]);
 }

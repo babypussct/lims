@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { FirebaseService as CoreFirebaseService } from '../../../core/services/firebase.service';
 import { AuthService } from '../../../core/services/auth.service';
-import { doc, getDoc, updateDoc, collection, query, orderBy, getDocs, setDoc, deleteDoc, deleteField, onSnapshot, serverTimestamp, writeBatch, runTransaction } from 'firebase/firestore';
+import { doc, getDoc, getDocFromServer, updateDoc, collection, query, orderBy, getDocs, setDoc, deleteDoc, deleteField, onSnapshot, serverTimestamp, writeBatch, runTransaction, DocumentSnapshot, DocumentReference, DocumentData, SetOptions, Transaction } from 'firebase/firestore';
 import { AnalysisResultDraft } from '../../../core/models/analysis-result.model';
 import { ReportService, GenerateReportPayload } from '../../../core/services/report.service';
 import { ToastService } from '../../../core/services/toast.service';
@@ -11,7 +11,7 @@ import { NotificationCenterService } from '../../../core/services/notification-c
 import { Request } from '../../../core/models/request.model';
 import { DailyChecklistEntry } from '../../../core/models/daily-checklist.model';
 import { buildDailyChecklistEntry } from '../../../core/utils/daily-checklist-projection';
-import { buildGeneratePdfRequestId } from './report-request-id';
+import { buildGeneratePdfRequestId, publicationInputSignature, publicationRevision, stableStringify } from './report-request-id';
 import { getSafeGoogleUrl, sanitizeReportMapUrls } from '../../../shared/utils/report-url';
 import {
   buildReportCoverage,
@@ -331,12 +331,12 @@ export class ResultService {
   /**
    * Tải bản ghi nháp bằng cách gộp song song tài liệu metadata và dữ liệu lưới nặng
    */
-  async getDraft(requestId: string): Promise<AnalysisResultDraft | null> {
+  async getDraft(requestId: string, source?: { meta: DocumentSnapshot; detail: DocumentSnapshot }): Promise<AnalysisResultDraft | null> {
     try {
       const metaRef = this.getDocRef(requestId);
       const detailRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'results_details', requestId);
       
-      const [metaSnap, detailSnap] = await Promise.all([
+      const [metaSnap, detailSnap] = source ? [source.meta, source.detail] : await Promise.all([
         getDoc(metaRef),
         getDoc(detailRef)
       ]);
@@ -393,13 +393,13 @@ export class ResultService {
     updateStatus = true,
     statusReason?: string,
     operation: ResultWriteOperation = isManualSave ? 'manual_save' : 'autosave',
-    publicationHistory?: { id: string; data: Record<string, unknown> }
+    publicationHistory?: { id: string; data: Record<string, unknown>; expectedRevision: string; legacy?: { id: string; data: Record<string, unknown> }; onCommitted?: (revision: string, inputSignature: string) => void }
   ): Promise<boolean> {
     try {
       const metaRef = this.getDocRef(requestId);
       const detailRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'results_details', requestId);
       
-      const metaSnap = await getDoc(metaRef);
+      const metaSnap = await (publicationHistory ? getDocFromServer(metaRef) : getDoc(metaRef));
       if (!metaSnap.exists()) {
         throw new Error('Mẻ chạy không tồn tại trên hệ thống!');
       }
@@ -412,7 +412,11 @@ export class ResultService {
       const timestampStr = new Date().toISOString();
       
       // Nạp dữ liệu lưới chi tiết hiện tại để merge an toàn
-      const detailSnap = await getDoc(detailRef);
+      const detailSnap = await (publicationHistory ? getDocFromServer(detailRef) : getDoc(detailRef));
+      if (publicationHistory && publicationRevision(metaData, detailSnap.data()) !== publicationHistory.expectedRevision) {
+        throw new Error('Dữ liệu hoặc phiên bản báo cáo trên máy chủ đã thay đổi.');
+      }
+      const publicationReads: DocumentSnapshot[] = [metaSnap, detailSnap];
       const currentDetail = detailSnap.exists() ? detailSnap.data() : {};
       
       // Hỗ trợ di trú tự động: Đọc phân tách dữ liệu cũ nếu có
@@ -447,6 +451,19 @@ export class ResultService {
       );
       
       const batch = writeBatch(this.fb.db);
+      const publicationWrites: ((transaction: Transaction) => void)[] = [];
+      const queueUpdate = (ref: DocumentReference, data: DocumentData) => {
+        if (publicationHistory) publicationWrites.push(transaction => { transaction.update(ref, data); });
+        else batch.update(ref, data);
+      };
+      const queueSet = (ref: DocumentReference, data: DocumentData, options?: SetOptions) => {
+        if (publicationHistory) publicationWrites.push(transaction => {
+          if (options) transaction.set(ref, data, options);
+          else transaction.set(ref, data);
+        });
+        else if (options) batch.set(ref, data, options);
+        else batch.set(ref, data);
+      };
       const dailyEntriesByDate = new Map<string, DailyChecklistEntry[]>();
       const queueDailyEntry = (request: Request): void => {
         const entry = buildDailyChecklistEntry(request);
@@ -540,7 +557,7 @@ export class ResultService {
         metaUpdatePayload.status = 'draft';
         metaUpdatePayload.resultStatusReason = 'data_entry_started';
       }
-      batch.update(metaRef, metaUpdatePayload);
+      queueUpdate(metaRef, metaUpdatePayload);
       queueDailyEntry({
         id: requestId,
         ...metaData,
@@ -561,12 +578,12 @@ export class ResultService {
         updatedBy: userName
       };
       
-      batch.set(detailRef, detailPayload);
+      queueSet(detailRef, detailPayload);
 
       // Publication metadata, result contents and the immutable snapshot must
-      // succeed together. A duplicate history ID rejects the entire batch.
+      // succeed together. A duplicate history ID rejects the entire transaction.
       if (publicationHistory) {
-        batch.set(doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', requestId,
+        queueSet(doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', requestId,
           'history', publicationHistory.id), publicationHistory.data);
       }
       
@@ -574,13 +591,15 @@ export class ResultService {
       if (metaData['isVirtualMaster'] && Array.isArray(metaData['childRequestIds']) && metaData['childRequestIds'].length > 0) {
         const childIds: string[] = metaData['childRequestIds'];
         for (const childId of childIds) {
-          const childMetaSnap = await getDoc(this.getDocRef(childId));
+          const childMetaSnap = await (publicationHistory ? getDocFromServer(this.getDocRef(childId)) : getDoc(this.getDocRef(childId)));
+          if (publicationHistory) publicationReads.push(childMetaSnap);
           if (childMetaSnap.exists()) {
             const childMeta = childMetaSnap.data();
             const childSamples: string[] = childMeta['sampleList'] || [];
             
             const childDetailRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'results_details', childId);
-            const childDetailSnap = await getDoc(childDetailRef);
+            const childDetailSnap = await (publicationHistory ? getDocFromServer(childDetailRef) : getDoc(childDetailRef));
+            if (publicationHistory) publicationReads.push(childDetailSnap);
             const childResultData = childDetailSnap.exists() ? (childDetailSnap.data()['resultData'] || {}) : {};
             
             let childUpdated = false;
@@ -601,7 +620,7 @@ export class ResultService {
             });
             
             if (childUpdated) {
-              batch.set(childDetailRef, {
+              queueSet(childDetailRef, {
                 requestId: childId,
                 sopId: childMeta['sopId'],
                 resultData: childResultData,
@@ -636,7 +655,7 @@ export class ResultService {
               childMetaUpdatePayload.status = 'draft';
               childMetaUpdatePayload.resultStatusReason = 'data_entry_started';
             }
-            batch.update(childReqRef, childMetaUpdatePayload);
+            queueUpdate(childReqRef, childMetaUpdatePayload);
             queueDailyEntry({
               id: childId,
               ...childMeta,
@@ -647,7 +666,36 @@ export class ResultService {
         }
       }
       
-      await batch.commit();
+      if (publicationHistory) {
+        await runTransaction(this.fb.db, async transaction => {
+          const snapshots = await Promise.all(publicationReads.map(before => transaction.get(before.ref)));
+          const [latestMeta, latestDetail] = snapshots;
+          if (publicationRevision(latestMeta.data(), latestDetail.data()) !== publicationHistory.expectedRevision
+            || !this.assertWriteAllowed({ id: requestId, ...latestMeta.data() }, 'publish', latestMeta.data()?.['status'])
+            || snapshots.slice(2).some((after, index) =>
+              stableStringify(after.data()) !== stableStringify(publicationReads[index + 2].data()))) {
+            throw new Error('Dữ liệu đã thay đổi trong lúc xuất báo cáo. Hãy kiểm tra lịch sử trước khi thử lại.');
+          }
+          const historyRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', requestId, 'history', publicationHistory.id);
+          if ((await transaction.get(historyRef)).exists()) {
+            throw new Error('Phiên bản báo cáo này đã tồn tại. Hãy kiểm tra lịch sử trước khi thử lại.');
+          }
+          const legacy = publicationHistory.legacy;
+          if (legacy) {
+            const legacyRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', requestId, 'history', legacy.id);
+            if (!(await transaction.get(legacyRef)).exists()) transaction.set(legacyRef, legacy.data);
+          }
+          publicationWrites.forEach(write => write(transaction));
+        });
+        // Derive the next expected revision from the committed values, not a subsequent read that could see another writer.
+        const committedMeta: Record<string, unknown> = { ...metaData, analysisResultSummary: summaryPayload, status: metaUpdatePayload.status, resultStatusReason: metaUpdatePayload.resultStatusReason };
+        delete committedMeta['analysisResult'];
+        delete committedMeta['manualEditStartedAt'];
+        delete committedMeta['manualEditChangedAt'];
+        publicationHistory.onCommitted?.(publicationRevision(committedMeta, detailPayload), publicationInputSignature(metaData["sampleList"], metaData["sopId"], mergedPage1Data, mergedResultData));
+      } else {
+        await batch.commit();
+      }
       await this.dailyChecklistMaterializer.materializeEntryGroupsBestEffort(
         dailyEntriesByDate,
         'ResultService.saveDraft'
@@ -888,7 +936,11 @@ export class ResultService {
     payload: GenerateReportPayload,
     prefix?: string,
     includedSamples?: string[],
-    onProgress?: (phase: 'sending' | 'waiting' | 'received') => void
+    onProgress?: (phase: 'sending' | 'waiting' | 'received') => void,
+    expectedRevision?: string,
+    onRevision?: (revision: string) => void,
+    expectedInputSignature?: string,
+    onCommitted?: (revision: string, inputSignature: string) => void
   ): Promise<{
     success: boolean;
     error?: string;
@@ -904,11 +956,16 @@ export class ResultService {
   }> {
     try {
       const ref = this.getDocRef(requestId);
-      const docSnap = await getDoc(ref);
+      const detailRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'results_details', requestId);
+      const [docSnap, detailSnap] = await Promise.all([getDocFromServer(ref), getDocFromServer(detailRef)]);
       if (!docSnap.exists()) {
         throw new Error('Mẻ chạy không tồn tại!');
       }
       const metaData = docSnap.data();
+      const revision = publicationRevision(metaData, detailSnap.data());
+      if (expectedRevision !== undefined && expectedRevision !== revision) {
+        throw new Error('Dữ liệu hoặc phiên bản báo cáo trên máy chủ đã thay đổi. Hãy kiểm tra lịch sử và tạo lượt xuất mới.');
+      }
       const publishGuard = evaluateResultWriteGuard({
         capability: this.getEditCapability(),
         userEmail: this.auth.currentUser()?.email,
@@ -920,11 +977,16 @@ export class ResultService {
         throw new Error(publishGuard.reason || 'Không đủ điều kiện xuất bản báo cáo.');
       }
 
-      const currentDraft = await this.getDraft(requestId);
+      const currentDraft = await this.getDraft(requestId, { meta: docSnap, detail: detailSnap });
       if (!currentDraft) {
         throw new Error('Không thể nạp dữ liệu nháp của mẻ chạy!');
       }
       
+      if (expectedRevision === undefined && expectedInputSignature !== undefined && publicationInputSignature(metaData['sampleList'], currentDraft.sopId, currentDraft.page1Data, currentDraft.resultData) !== expectedInputSignature) {
+        throw new Error('Dữ liệu trên máy chủ không khớp snapshot đã chuẩn bị. Hãy tải lại mẻ trước khi xuất.');
+      }
+      onRevision?.(revision);
+
       let nextVersion = 1;
       const reports = currentDraft.reports || {};
       const effectiveReports = reports;
@@ -1005,14 +1067,14 @@ export class ResultService {
       onProgress?.('received');
 
       // 3. Đóng gói và chỉ tạo bản ghi lịch sử nếu bản cũ chưa có trong history (append-only, không ghi đè bản đã xuất bản)
+      let legacyHistory: { id: string; data: Record<string, unknown> } | undefined;
       if (isPrefixReport) {
         const prefixKey = prefix === '' ? '_NO_PREFIX_' : prefix!;
         const existingReport = targetReportId ? reports[targetReportId] : null;
         if (existingReport && existingReport.pdfUrl) {
           const legacyHistoryId = `v${existingReport.version}_${targetReportId}`;
-          const historyDocRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', requestId, 'history', legacyHistoryId);
-          if (!existingHistoryIds.has(legacyHistoryId) && !(await getDoc(historyDocRef)).exists()) {
-            await setDoc(historyDocRef, {
+          if (!existingHistoryIds.has(legacyHistoryId)) {
+            legacyHistory = { id: legacyHistoryId, data: {
               version: existingReport.version || 1,
               prefix: prefixKey,
               reportId: targetReportId,
@@ -1026,14 +1088,13 @@ export class ResultService {
               page1DataBackup: existingReport.publishedBackup?.page1Data || {},
               resultDataBackup: existingReport.publishedBackup?.resultData || {},
               status: 'published'
-            });
+            } };
           }
         }
       } else if (currentDraft.pdfUrl) {
         const legacyHistoryId = `v${currentVersion}`;
-        const historyDocRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', requestId, 'history', legacyHistoryId);
-        if (!existingHistoryIds.has(legacyHistoryId) && !(await getDoc(historyDocRef)).exists()) {
-          await setDoc(historyDocRef, {
+        if (!existingHistoryIds.has(legacyHistoryId)) {
+          legacyHistory = { id: legacyHistoryId, data: {
             version: currentVersion || 1,
             pdfUrl: currentDraft.pdfUrl,
             pdfViewUrl: currentDraft.pdfViewUrl || '',
@@ -1044,7 +1105,7 @@ export class ResultService {
             page1DataBackup: currentDraft.publishedBackup?.page1Data || currentDraft.page1Data || {},
             resultDataBackup: currentDraft.publishedBackup?.resultData || currentDraft.resultData || {},
             status: 'published'
-          });
+          } };
         }
       }
 
@@ -1166,7 +1227,7 @@ export class ResultService {
         true,
         newStatus === 'completed' ? 'published' : 'publish_partial',
         'publish',
-        { id: historyDocId, data: historyData }
+        { id: historyDocId, data: historyData, expectedRevision: revision, legacy: legacyHistory, onCommitted }
       );
       if (!saved) {
         throw new Error('Không thể lưu đồng thời kết quả xuất bản và lịch sử báo cáo!');

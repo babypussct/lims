@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildBatchReportsProjection, getPublishedReportPdfUrl, type ReportCardProjection } from './result-reports-projection';
+import { buildBatchReportsProjection, findNewerPublicationVersion, getPublishedReportPdfUrl, type ReportCardProjection } from './result-reports-projection';
+
+test('newer version warning follows the exact publication series, not another group', () => {
+  const card: ReportCardProjection = { id: 'recent_0', publicationId: 'v2_A_123', kind: 'group', prefix: 'A', title: 'A001', subtitle: 'Phiếu 1', samples: ['A001'], version: 2, isStale: false };
+  assert.equal(findNewerPublicationVersion(card, { version: 20, reports: { A_123: { version: 3 }, A_456: { version: 9 } } }), 3);
+  assert.equal(findNewerPublicationVersion(card, { version: 20, reports: { A_123: { version: 2 }, A_456: { version: 9 } } }), null);
+  assert.equal(findNewerPublicationVersion({ ...card, publicationId: 'v2' }, { version: 4 }), 4);
+  assert.equal(findNewerPublicationVersion({ ...card, publicationId: 'v1_A_123' }, { reports: { A_123: { version: 3 } } }), null);
+});
 
 test('resolves each just-published PDF independently even for the same prefix and version', () => {
   const first: ReportCardProjection = {

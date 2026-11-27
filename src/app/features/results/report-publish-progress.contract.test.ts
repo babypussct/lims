@@ -28,7 +28,7 @@ describe('report publication progress integration', () => {
     assert.match(source, /this\.stopPublishElapsedTimer\(\)/);
   });
 
-  it('freezes all chunk payloads before the first request and opens a single result after publishing finishes', () => {
+  it('freezes all chunk payloads before the first request and opens a valid result after publishing finishes', () => {
     const source = read('./result-entry.component.ts');
     const publish = source.slice(source.indexOf('  async triggerPublishReport('), source.indexOf('  closePreflightModal('));
     assert.ok(publish.indexOf('this.publishPlan = {') < publish.indexOf('await this.resultService.publishReport('));
@@ -36,6 +36,17 @@ describe('report publication progress integration', () => {
     assert.ok(publish.includes('savedPlan.signature !== signature'));
     assert.ok(publish.includes('JSON.parse(JSON.stringify(payload))'));
     assert.ok(publish.indexOf('this.isPublishing.set(false);') < publish.indexOf('this.previewPublishedPdf(report.id)'));
+    assert.match(publish, /recentPublishedReports\(\)\.find\(card => !!getPublishedReportPdfUrl\(card\)\)/);
+  });
+
+  it('uses the PDF modal list and existing bulk preparation with serializable navigation', () => {
+    const modal = read('../../shared/components/print-preview-modal/print-preview-modal.component.ts');
+    const service = read('../../core/services/print.service.ts');
+    assert.match(modal, /<details[\s\S]*Danh sách/);
+    assert.match(modal, /<app-report-bulk-print[^>]*\[inline\]="true"[^>]*label="In tất cả"/);
+    assert.match(service, /publication: this\.publicationPreview\(\) \|\| undefined/);
+    assert.match(service, /publication\?\.cards\?\.\[position - 1\]/);
+    assert.match(service, /getPublishedReportPdfUrl\(card\)/);
   });
 
   it('tracks GAS request/receipt and applies a finite HTTP response timeout', () => {

@@ -10,11 +10,12 @@ import { ToastService } from '../../../core/services/toast.service';
 import { timestampToDate } from '../../utils/timestamp';
 import { downloadPreparedA4, printPreparedA4 } from '../../utils/a4-output';
 import { openInNewTab } from '../../utils/browser-navigation';
+import { ReportBulkPrintComponent } from '../../../features/results/components/report-bulk-print.component';
 
 @Component({
   selector: 'app-print-preview-modal',
   standalone: true,
-  imports: [CommonModule, FormsModule, PrintLayoutComponent, AppModalShellComponent, AppButtonComponent],
+  imports: [CommonModule, FormsModule, PrintLayoutComponent, AppModalShellComponent, AppButtonComponent, ReportBulkPrintComponent],
   template: `
     @if (printService.isPreviewOpen()) {
       <app-modal-shell title="Xem trước phiếu A4" size="xl"
@@ -83,9 +84,17 @@ import { openInNewTab } from '../../utils/browser-navigation';
         [description]="pdfDescription()" [closeDisabled]="printService.isPrinting()" (closed)="closePdfModal()">
         <div modalHeaderActions class="print-workspace order-last flex w-full flex-wrap items-center gap-2 lg:order-none lg:w-auto">
           @if (printService.publicationPreview(); as publication) {
-            <app-button variant="secondary" size="sm" [disabled]="!publication.navigate || publication.position <= 1 || printService.isPrinting()" (click)="publication.navigate?.(-1)">Phiếu trước</app-button>
+            <app-button variant="secondary" size="sm" [disabled]="!publication.cards || publication.position <= 1 || printService.isPrinting() || printService.isDownloading()" (click)="printService.selectPublication(publication.position - 1)">Phiếu trước</app-button>
             <span class="text-xs font-bold">Phiếu {{ publication.position }}/{{ publication.count }}</span>
-            <app-button variant="secondary" size="sm" [disabled]="!publication.navigate || publication.position >= publication.count || printService.isPrinting()" (click)="publication.navigate?.(1)">Phiếu sau</app-button>
+            <app-button variant="secondary" size="sm" [disabled]="!publication.cards || publication.position >= publication.count || printService.isPrinting() || printService.isDownloading()" (click)="printService.selectPublication(publication.position + 1)">Phiếu sau</app-button>
+            <label class="flex items-center gap-1 text-xs">Thu phóng
+              <select class="rounded-lg border bg-transparent p-1" [ngModel]="pdfZoom()" (ngModelChange)="setPdfZoom($event)">
+                <option value="auto">Mặc định</option>
+                <option value="FitH">Vừa chiều rộng</option>
+                <option value="Fit">Vừa trang</option>
+                @for (zoom of pdfZoomOptions; track zoom) { <option [value]="zoom">{{ zoom }}%</option> }
+              </select>
+            </label>
           }
           @if (printService.docsUrl()) {
             <a [href]="printService.docsUrl()" target="_blank" rel="noopener noreferrer" title="Google Docs"
@@ -113,6 +122,26 @@ import { openInNewTab } from '../../utils/browser-navigation';
         <div modalBody class="print-workspace flex min-h-0 flex-1 flex-col">
           @if (printService.publicationPreview(); as publication) {
             <div class="shrink-0 border-b p-2 text-xs font-semibold break-words">{{ publication.identity }} · {{ printService.pdfTitle() }} · {{ pdfDescription() }}</div>
+            @if (printService.newerPublicationVersion(); as newerVersion) {
+              <p role="alert" class="shrink-0 rounded-lg bg-amber-50 p-2 text-sm text-amber-800">Đã có phiên bản mới hơn v{{ newerVersion }}. Bạn đang xem đúng bản v{{ printService.pdfVersion() }} đã chọn.</p>
+            } @else if (printService.publicationVersionCheckFailed()) {
+              <p role="status" class="shrink-0 p-2 text-xs text-amber-700">Chưa xác minh được phiên bản mới nhất. <button type="button" class="underline" (click)="printService.checkPublicationVersion()">Kiểm tra lại</button></p>
+            }
+            @if (publication.cards; as cards) {
+              @if (cards.length > 1) {
+                <details class="shrink-0 border-b p-2">
+                  <summary class="cursor-pointer text-sm font-semibold">Danh sách {{ cards.length }} phiếu</summary>
+                  <div class="max-h-32 overflow-auto flex flex-col gap-1 py-2">
+                    @for (card of cards; track card.id; let i = $index) {
+                      <button type="button" class="text-left rounded-lg border p-2 text-xs" [class.font-bold]="publication.position === i + 1" [attr.aria-current]="publication.position === i + 1 ? 'true' : null" [disabled]="printService.isPrinting() || printService.isDownloading()" (click)="printService.selectPublication(i + 1)">{{ card.subtitle }} · {{ card.title }} · v{{ card.version }}</button>
+                    }
+                  </div>
+                </details>
+                <div class="shrink-0 p-2">
+                  <app-report-bulk-print [cards]="cards" [samples]="publication.samples || []" [inline]="true" [printing]="printService.isPrinting()" label="In tất cả" (redirecting)="printService.preservePreviewForRedirect()" (printRequested)="printService.printMergedPublication($event.url, $event.cards)" />
+                </div>
+              }
+            }
           }
           <div class="min-h-0 flex-1 overflow-auto rounded-xl bg-slate-100 dark:bg-slate-950">
             @if (printService.isPdfBlobLoading()) {
@@ -156,9 +185,15 @@ export class PrintPreviewModalComponent implements OnDestroy {
   readonly showOptionsByDefault = typeof window === 'undefined' || window.innerWidth >= 1024;
   busy = computed(() => this.isGeneratingPdf() || this.printService.isPrinting());
   private printController?: AbortController;
+  readonly pdfZoomOptions = ['50', '75', '100', '125', '150', '200'];
+  private readonly pdfZoomStorageKey = 'lims.publication.pdfZoom';
+  pdfZoom = signal(this.readPdfZoom());
   pdfModalSafeUrl = computed(() => {
     const url = this.printService.pdfBlobUrl();
-    return url ? this.sanitizer.bypassSecurityTrustResourceUrl(url) : null;
+    if (!url) return null;
+    const zoom = this.pdfZoom();
+    const fragment = zoom === 'auto' ? '' : zoom === 'FitH' || zoom === 'Fit' ? '#view=' + zoom : '#zoom=' + zoom;
+    return this.sanitizer.bypassSecurityTrustResourceUrl(this.printService.publicationPreview() && url.startsWith('blob:') ? url + fragment : url);
   });
   rawPdfUrl = computed(() => this.printService.pdfUrl() || '');
   pdfDescription = computed(() => this.printService.pdfVersion() > 0
@@ -179,6 +214,18 @@ export class PrintPreviewModalComponent implements OnDestroy {
   }
 
   ngOnDestroy() { this.printController?.abort(); }
+  private validPdfZoom(value: string | null): value is string {
+    return value !== null && ['auto', 'FitH', 'Fit', ...this.pdfZoomOptions].includes(value);
+  }
+  private readPdfZoom(): string {
+    try { const value = localStorage.getItem(this.pdfZoomStorageKey); return this.validPdfZoom(value) ? value : 'auto'; }
+    catch { return 'auto'; }
+  }
+  setPdfZoom(value: string): void {
+    if (!this.validPdfZoom(value)) return;
+    this.pdfZoom.set(value);
+    try { localStorage.setItem(this.pdfZoomStorageKey, value); } catch { /* preference still applies in memory */ }
+  }
   close() { if (!this.busy()) this.printService.closePreview(); }
   zoomIn() { this.zoomLevel.update(value => Math.min(value + 10, 150)); }
   zoomOut() { this.zoomLevel.update(value => Math.max(value - 10, 25)); }

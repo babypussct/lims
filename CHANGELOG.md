@@ -2,7 +2,28 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.11.27-b01
+## Phiên bản hiện tại: v26.11.27-b02
+
+### v26.11.27-b02
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Tự mở danh sách PDF sau khi xuất nhiều phiếu; điều hướng và in tất cả từ cùng một cửa sổ.
+
+#### ✨ Tính Năng Mới
+
+- Lưu vị trí phiếu qua chuyển hướng xác thực Google Drive và ghi nhật ký yêu cầu in đơn lẻ hoặc in gộp.
+- Cảnh báo khi phát hiện phiên bản phiếu mới hơn từ dữ liệu máy chủ.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Ghi kết quả, metadata và lịch sử xuất phiếu trong cùng giao dịch Firestore.
+- Lưu mức thu phóng PDF, hỗ trợ vừa chiều rộng hoặc vừa trang tùy trình xem.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Kiểm tra revision dữ liệu để chặn retry từ snapshot cũ và xung đột khi xuất phiếu đồng thời.
+- Chặn thử lại khi mất snapshot hoặc chỉ số phần xuất không hợp lệ.
 
 ### v26.11.27-b01
 

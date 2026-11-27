@@ -1,5 +1,26 @@
 [
   {
+    "version": "v26.11.27-b02",
+    "date": "27/11/2026",
+    "title": "Tối ưu xem, in và kiểm soát xuất phiếu",
+    "highlights": [
+      "Tự mở danh sách PDF sau khi xuất nhiều phiếu; điều hướng và in tất cả từ cùng một cửa sổ."
+    ],
+    "features": [
+      "Lưu vị trí phiếu qua chuyển hướng xác thực Google Drive và ghi nhật ký yêu cầu in đơn lẻ hoặc in gộp.",
+      "Cảnh báo khi phát hiện phiên bản phiếu mới hơn từ dữ liệu máy chủ."
+    ],
+    "improvements": [
+      "Ghi kết quả, metadata và lịch sử xuất phiếu trong cùng giao dịch Firestore.",
+      "Lưu mức thu phóng PDF, hỗ trợ vừa chiều rộng hoặc vừa trang tùy trình xem."
+    ],
+    "fixes": [
+      "Kiểm tra revision dữ liệu để chặn retry từ snapshot cũ và xung đột khi xuất phiếu đồng thời.",
+      "Chặn thử lại khi mất snapshot hoặc chỉ số phần xuất không hợp lệ."
+    ],
+    "releaseOrder": 26112700002
+  },
+  {
     "version": "v26.11.27-b01",
     "date": "27/11/2026",
     "title": "An toàn khi xem và in phiếu vừa xuất",

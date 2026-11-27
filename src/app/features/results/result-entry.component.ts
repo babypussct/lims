@@ -6,6 +6,7 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { StateService } from '../../core/services/state.service';
 import { ResultService } from './services/result.service';
+import { publicationInputSignature } from './services/report-request-id';
 import { MasterTargetService } from '../targets/master-target.service';
 import { AnalysisResultDraft } from '../../core/models/analysis-result.model';
 import { Sop } from '../../core/models/sop.model';
@@ -210,7 +211,7 @@ export class ResultEntryComponent implements OnInit, OnDestroy {
   publishChunkCount = signal(1);
   publishError = signal('');
   publishPlanChunks = signal<string[][]>([]);
-  private publishPlan: { requestId: string; signature: string; batchCode: string; sop: string; chunks: { samples: string[]; draft: AnalysisResultDraft; payload: GenerateReportPayload; prefix: string }[] } | null = null;
+  private publishPlan: { requestId: string; signature: string; committedSignature?: string; retryRevision?: string; batchCode: string; sop: string; chunks: { samples: string[]; draft: AnalysisResultDraft; payload: GenerateReportPayload; prefix: string }[] } | null = null;
   private publishRetryChunkIndex = 0;
   private publishStartedAt = 0;
   private publishElapsedTimer: ReturnType<typeof setInterval> | null = null;
@@ -1065,11 +1066,9 @@ export class ResultEntryComponent implements OnInit, OnDestroy {
         identity: 'Mẻ ' + (report.batchCode || this.requestId) + ' · SOP ' + (report.sop || '') + ' · ' + (report.publicationId || report.id),
         position: this.recentPublishedReports().findIndex(card => card.id === reportId) + 1,
         count: this.recentPublishedReports().length,
-        navigate: delta => {
-          const cards = this.recentPublishedReports();
-          const next = cards[cards.findIndex(card => card.id === reportId) + delta];
-          if (next) this.previewPublishedPdf(next.id);
-        },
+        requestId: this.requestId,
+        cards: structuredClone(this.recentPublishedReports()),
+        samples: [...this.recentPublishSamples()],
       }
     );
   }
@@ -1235,9 +1234,13 @@ export class ResultEntryComponent implements OnInit, OnDestroy {
       return;
     }
 
-    const signature = JSON.stringify([currentRun.sampleList, currentDraft.sopId, currentDraft.page1Data, currentDraft.resultData]);
+    const signature = publicationInputSignature(currentRun.sampleList, currentDraft.sopId, currentDraft.page1Data, currentDraft.resultData);
     const savedPlan = retry ? this.publishPlan : null;
-    if (savedPlan && (savedPlan.requestId !== this.requestId || savedPlan.signature !== signature)) {
+    if (retry && (!savedPlan || !Number.isInteger(retryFromChunkIndex) || retryFromChunkIndex < 0 || retryFromChunkIndex >= savedPlan.chunks.length)) {
+      this.publishError.set('Không còn snapshot hợp lệ để thử lại. Hãy kiểm tra các phiếu đã xuất rồi tạo lượt xuất mới.');
+      return;
+    }
+    if (savedPlan && (savedPlan.requestId !== this.requestId || (savedPlan.signature !== signature && savedPlan.committedSignature !== signature))) {
       this.publishError.set('Dữ liệu mẻ đã thay đổi. Hãy tạo lượt xuất mới để tránh ghi đè dữ liệu.');
       return;
     }
@@ -1403,7 +1406,11 @@ export class ResultEntryComponent implements OnInit, OnDestroy {
         const { samples: chunk, draft, payload, prefix: prefixForReport } = chunks[chunkIndex];
         const result = await this.resultService.publishReport(
           plan.requestId, draft, JSON.parse(JSON.stringify(payload)), prefixForReport, chunk,
-          phase => this.publishStepIndex.set(phase === 'sending' ? 1 : phase === 'waiting' ? 2 : 3)
+          phase => this.publishStepIndex.set(phase === 'sending' ? 1 : phase === 'waiting' ? 2 : 3),
+          plan.retryRevision,
+          revision => { plan.retryRevision = revision; },
+          plan.signature,
+          (revision, inputSignature) => { plan.retryRevision = revision; plan.committedSignature = inputSignature; }
         );
         lastResult = result;
 
@@ -1444,9 +1451,9 @@ export class ResultEntryComponent implements OnInit, OnDestroy {
       this.stopPublishElapsedTimer();
       this.resumeAutoSave();
       this.isPublishing.set(false);
-      if (this.publishProgressState() === 'success' && this.recentPublishedReports().length === 1) {
-        const report = this.recentPublishedReports()[0];
-        if (getPublishedReportPdfUrl(report)) this.previewPublishedPdf(report.id);
+      if (this.publishProgressState() === 'success') {
+        const report = this.recentPublishedReports().find(card => !!getPublishedReportPdfUrl(card));
+        if (report) this.previewPublishedPdf(report.id);
       }
     }
   }

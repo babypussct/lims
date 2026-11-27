@@ -23,6 +23,7 @@ async function main() {
     'daily-checklist-data.service': `import {Injectable} from '@angular/core'; @Injectable({providedIn:'root'}) export class DailyChecklistDataService{async loadRequestsForDate(){return {requests:[],source:'server',materialized:true};}}`,
     'target.service': `import {Injectable,signal} from '@angular/core'; @Injectable({providedIn:'root'}) export class TargetService{groups=signal([]);async getAllGroups(){return [];}}`,
     'toast.service': `import { Injectable } from '@angular/core'; @Injectable({providedIn:'root'}) export class ToastService { show(message,kind){ (window.printMessages ||= []).push({message,kind}); } }`,
+    'activity-event.service': `import { Injectable } from '@angular/core'; @Injectable({providedIn:'root'}) export class ActivityEventService { build(event){return event;} async write(event){(window.printAudit ||= []).push(event);} }`,
     'google-drive.service': `import { Injectable } from '@angular/core'; @Injectable({providedIn:'root'}) export class GoogleDriveService { async downloadFile(id){ if(window.driveFetch) return window.driveFetch(id); if(window.driveResponse) return window.driveResponse; throw new Error('Fixture has no Drive session'); } async hasServerOAuthSession(){return true;} clearSession(){} beginRedirectAuth(){} }`,
   };
   const entry = `
@@ -72,7 +73,7 @@ async function main() {
     tsconfig: path.join(repo, 'tsconfig.json'), logLevel: 'warning',
     plugins: [{ name: 'mock-service-boundaries', setup(build) {
       build.onResolve({ filter: /^\.\/src\// }, args => ({path:path.join(compiled,args.path.slice('./src/'.length) + '.js')}));
-      build.onResolve({ filter: /(?:state|toast|google-drive|daily-checklist-data|target)\.service$/ }, args => {
+      build.onResolve({ filter: /(?:state|toast|google-drive|daily-checklist-data|target|activity-event)\.service$/ }, args => {
         const key = args.path.split('/').pop();
         return serviceMocks[key] ? { path: key, namespace: 'mock' } : undefined;
       });
@@ -99,6 +100,8 @@ async function main() {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const browser = await chromium.launch({ channel: process.env.PRINT_BROWSER_CHANNEL || 'msedge', headless: true });
   const context = await browser.newContext({ viewport: { width: 1366, height: 900 }, acceptDownloads: true });
+  // A fixture must never access live Firebase, Drive, or other external services.
+  await context.route('**/*', route => route.request().url().startsWith(`http://127.0.0.1:${server.address().port}/`) ? route.continue() : route.abort());
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -220,6 +223,47 @@ async function main() {
     assert.equal(await page.evaluate(()=>window.printFixture.isPrinting()),false);
     await page.getByRole('button',{name:'Đóng',exact:true}).last().click();
     assert.ok((await page.evaluate(()=>window.revokedUrls)).includes(currentBlob));
+    await page.evaluate(() => {
+      const service = window.printFixture;
+      service.checkPublicationVersion = async () => {};
+      service.printBlobUrl = async () => {};
+      window.printAudit = [];
+    });
+    const { PDFDocument } = require('pdf-lib');
+    const sourcePdf = await PDFDocument.create();
+    sourcePdf.addPage();
+    const bytes = Array.from(await sourcePdf.save());
+    await page.evaluate(bytes => {
+      window.driveFetch = async () => new Blob([new Uint8Array(bytes)], {type:'application/pdf'});
+      const cards = ['A', 'B'].map((prefix, i) => ({id:prefix, batchCode:'QA-ONLY', sop:'QA', publicationId:`v${i+1}_${prefix}`, kind:'group', prefix, title:'Phiếu '+prefix, subtitle:'Nhóm '+prefix, samples:[prefix+'01'], version:i+1, pdfUrl:`https://drive.google.com/file/d/qa-fixture-${prefix}/view`, publishedBy:'QA', isStale:false}));
+      const service = window.printFixture;
+      service.openPdfPreview(cards[0].pdfUrl, 'Phiếu A', 1, 'QA', null, 'iframe', undefined, {identity:'QA-ONLY',position:1,count:2,requestId:'QA-ONLY',cards,samples:['A01','B01']});
+    }, bytes);
+    await page.waitForFunction(() => window.printFixture.isCurrentPublicationReady());
+    await page.getByRole('button',{name:'Phiếu sau',exact:true}).click();
+    await page.waitForFunction(() => window.printFixture.isCurrentPublicationReady() && window.printFixture.pdfVersion()===2);
+    await page.getByText('Danh sách 2 phiếu',{exact:true}).click();
+    await page.getByRole('button',{name:'Nhóm A · Phiếu A · v1',exact:true}).click();
+    await page.waitForFunction(() => window.printFixture.isCurrentPublicationReady() && window.printFixture.pdfVersion()===1);
+    const publicationZoom = page.locator('app-print-preview-modal select').filter({has:page.locator('option[value="125"]')});
+    await publicationZoom.selectOption('125');
+    assert.equal(await page.evaluate(()=>localStorage.getItem('lims.publication.pdfZoom')), '125');
+    await page.getByRole('button',{name:'In PDF',exact:true}).click();
+    await page.waitForFunction(()=>window.printAudit.length===1);
+    await page.getByRole('button',{name:'In tất cả',exact:true}).click();
+    await page.getByRole('button',{name:'Yêu cầu in PDF gộp',exact:true}).click();
+    await page.waitForFunction(()=>window.printAudit.length===3);
+    const audit = await page.evaluate(()=>window.printAudit.map(event=>[event.metadata.mode,event.metadata.publicationId]));
+    assert.deepEqual(audit,[['single','v1_A'],['merged','v1_A'],['merged','v2_B']]);
+    await page.evaluate(()=>{window.printFixture.preservePreviewForRedirect();});
+    const pending = await page.evaluate(()=>JSON.parse(sessionStorage.getItem('__gd_pending_pdf_preview')));
+    assert.equal(pending.publication.position,1);
+    assert.equal(pending.publication.cards.length,2);
+    await page.evaluate(()=>{window.printFixture.closePdfPreview();window.printFixture.restorePendingPdfPreview();});
+    await page.waitForFunction(()=>window.printFixture.isCurrentPublicationReady() && window.printFixture.publicationPreview()?.cards?.length===2);
+    assert.equal(await publicationZoom.inputValue(),'125');
+    await page.evaluate(()=>window.printFixture.closePdfPreview());
+    console.log('Publication fixture: navigation, zoom, single/merged print audit mock and redirect state PASS');
     }
 
     {

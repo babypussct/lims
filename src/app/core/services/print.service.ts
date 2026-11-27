@@ -1,5 +1,5 @@
 
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, Injector, inject, signal } from '@angular/core';
 import { CalculatorService } from './calculator.service';
 import { CalculatedItem } from '../models/sop.model';
 import { ToastService } from './toast.service';
@@ -8,6 +8,10 @@ import { GoogleDriveService } from './google-drive.service';
 import { openInNewTab } from '../../shared/utils/browser-navigation';
 import { getSafeGooglePreviewUrl } from '../../shared/utils/report-url';
 import { printWithCleanup } from '../../shared/utils/print-dom';
+import { findNewerPublicationVersion, getPublishedReportPdfUrl, type ReportCardProjection } from '../../features/results/services/result-reports-projection';
+import { FirebaseService } from './firebase.service';
+import { ActivityEventService } from './activity-event.service';
+import { doc, getDocFromServer } from 'firebase/firestore';
 
 export interface PrintJob {
   sop: any; 
@@ -27,7 +31,9 @@ export interface PublicationPreviewContext {
   identity: string;
   position: number;
   count: number;
-  navigate?: (delta: number) => void;
+  requestId?: string;
+  cards?: ReportCardProjection[];
+  samples?: string[];
 }
 
 export interface PrintOptions {
@@ -43,6 +49,7 @@ export class PrintService {
   private toast = inject(ToastService);
   private googleDriveService = inject(GoogleDriveService);
   private state = inject(StateService);
+  private injector = inject(Injector);
 
   // Operations state
   isPrinting = signal<boolean>(false);
@@ -74,6 +81,8 @@ export class PrintService {
   pdfPublishDate = signal<any>(null);
   pdfPreviewType = signal<'iframe' | 'image'>('iframe');
   publicationPreview = signal<PublicationPreviewContext | null>(null);
+  newerPublicationVersion = signal<number | null>(null);
+  publicationVersionCheckFailed = signal(false);
   loadedPdfId = signal<string | null>(null);
 
   // Default options resolve from the global print policy at preview-open time.
@@ -119,6 +128,7 @@ export class PrintService {
       this.pdfPublishDate.set(publishDate);
       this.pdfPreviewType.set(previewType);
       this.isPreviewPdfOpen.set(true);
+      if (publication?.requestId) void this.checkPublicationVersion();
       
       // Load Blob URL for iframe to avoid Google Drive CSP frame restrictions
       if (previewType === 'iframe') {
@@ -129,6 +139,23 @@ export class PrintService {
   }
 
   // --- 3. ENTRY POINT: OPEN COA PREVIEW ---
+  selectPublication(position: number): void {
+      const publication = this.publicationPreview();
+      const card = publication?.cards?.[position - 1];
+      if (!publication || !card || this.isPrinting() || this.isDownloading()) return;
+      const url = getPublishedReportPdfUrl(card);
+      if (!url) {
+          this.toast.show('Không có liên kết PDF hợp lệ cho phiếu đã chọn.', 'error');
+          return;
+      }
+      this.openPdfPreview(getSafeGooglePreviewUrl(url), `${card.subtitle} — ${card.title}`, card.version,
+          card.publishedBy || 'Chưa rõ', card.publishedAt ?? null, 'iframe', card.docsUrl || undefined, {
+              ...publication,
+              position,
+              identity: 'Mẻ ' + (card.batchCode || '') + ' · SOP ' + (card.sop || '') + ' · ' + (card.publicationId || card.id),
+          });
+  }
+
   openCoaPreview(url: string, title = 'Certificate of Analysis') {
       if (!url) return;
       const cleanUrl = url.split('?')[0].toLowerCase();
@@ -150,6 +177,8 @@ export class PrintService {
       this.pdfUrl.set(null);
       this.loadedPdfId.set(null);
       this.publicationPreview.set(null);
+      this.newerPublicationVersion.set(null);
+      this.publicationVersionCheckFailed.set(false);
       
       // Cleanup Blob URL
       const currentBlob = this.pdfBlobUrl();
@@ -195,8 +224,30 @@ export class PrintService {
           publishDate: this.pdfPublishDate(),
           previewType: this.pdfPreviewType(),
           docsUrl: this.docsUrl(),
-          publication: this.publicationPreview() ? { identity: this.publicationPreview()!.identity, position: this.publicationPreview()!.position, count: this.publicationPreview()!.count } : undefined
+          publication: this.publicationPreview() || undefined
       }));
+  }
+
+  preservePreviewForRedirect(): void {
+      const url = this.pdfUrl();
+      if (url && this.publicationPreview()) this.persistPendingPdfPreview(url);
+  }
+
+  async checkPublicationVersion(): Promise<void> {
+      const publication = this.publicationPreview();
+      const card = publication?.cards?.[publication.position - 1];
+      if (!publication?.requestId || !card) return;
+      try {
+          const fb = this.injector.get(FirebaseService);
+          const snapshot = await getDocFromServer(doc(fb.db, 'artifacts', fb.APP_ID, 'requests', publication.requestId));
+          if (this.publicationPreview() !== publication) return;
+          if (!snapshot.exists()) throw new Error('Mẻ không tồn tại');
+          const data = snapshot.data();
+          this.newerPublicationVersion.set(findNewerPublicationVersion(card, data['analysisResultSummary'] || data['analysisResult']));
+          this.publicationVersionCheckFailed.set(false);
+      } catch {
+          if (this.publicationPreview() === publication) this.publicationVersionCheckFailed.set(true);
+      }
   }
 
   // --- FETCH BLOB FOR PREVIEW (Bypass Google iframe CSP) ---
@@ -316,6 +367,37 @@ export class PrintService {
       return !this.publicationPreview() || (!this.isPdfBlobLoading() && !!this.pdfBlobUrl()?.startsWith('blob:') && this.loadedPdfId() === this.getFileId(this.pdfUrl()) && !!this.loadedPdfId());
   }
 
+  private async recordPublicationPrintRequest(publication: PublicationPreviewContext, cards: ReportCardProjection[], mode: 'single' | 'merged'): Promise<void> {
+      if (!publication.requestId) return;
+      try {
+          const events = this.injector.get(ActivityEventService);
+          await Promise.all(cards.map(card => events.write(events.build({
+              action: 'PRINT', targetType: 'REQUEST', targetId: publication.requestId,
+              requestId: publication.requestId,
+              details: `Yêu cầu in PDF ${card.publicationId || card.id} (v${card.version})`,
+              metadata: { eventKind: 'report_print_requested', mode, batchCode: card.batchCode || '', publicationId: card.publicationId || card.id, version: card.version },
+          }))));
+      } catch {
+          this.toast.show('Không ghi được nhật ký yêu cầu in.', 'warning');
+      }
+  }
+
+  async printMergedPublication(url: string, cards: ReportCardProjection[]): Promise<void> {
+      const publication = this.publicationPreview();
+      if (!publication?.cards || !url.startsWith('blob:') || !cards.length || this.isPrinting() || this.isDownloading()) return;
+      const valid = cards.every(card => publication.cards!.some(original => original.id === card.id && original.publicationId === card.publicationId && original.version === card.version && !!getPublishedReportPdfUrl(card) && getPublishedReportPdfUrl(original) === getPublishedReportPdfUrl(card)));
+      if (!valid || new Set(cards.map(card => card.id)).size !== cards.length) return;
+      this.isPrinting.set(true);
+      try {
+          void this.recordPublicationPrintRequest(publication, cards, 'merged');
+          await this.printBlobUrl(url);
+      } catch {
+          this.toast.show('Không mở được hộp thoại in PDF gộp.', 'warning');
+      } finally {
+          this.isPrinting.set(false);
+      }
+  }
+
   async quickPrint(pdfUrl: string): Promise<void> {
       if (this.publicationPreview() && (this.pdfUrl() !== pdfUrl || !this.isCurrentPublicationReady())) return;
       if (this.isPrinting()) return;
@@ -328,6 +410,9 @@ export class PrintService {
       this.isPrinting.set(true);
       try {
           if (this.pdfUrl() === pdfUrl && this.pdfBlobUrl()?.startsWith('blob:')) {
+              const publication = this.publicationPreview();
+              const card = publication?.cards?.[publication.position - 1];
+              if (publication && card) void this.recordPublicationPrintRequest(publication, [card], 'single');
               await this.printBlobUrl(this.pdfBlobUrl()!);
               return;
           }

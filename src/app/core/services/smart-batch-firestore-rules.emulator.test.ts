@@ -34,6 +34,7 @@ import { persistDutyMonthImport } from '../../features/duty-stats/duty-tsv-impor
 import { DUTY_TSV_HEADER, parseDutyTsv } from '../../features/duty-stats/duty-tsv-import';
 import type { DutyScheduleEntry } from '../../features/duty-stats/duty-schedule.model';
 import { ResultService } from '../../features/results/services/result.service';
+import { publicationRevision } from '../../features/results/services/report-request-id';
 import { StandardCodeRegistryService } from '../../features/standards/services/standard-code-registry.service';
 import { StandardCodeRecallService } from '../../features/standards/services/standard-code-recall.service';
 import { StandardInternalIdSyncService } from '../../features/standards/services/standard-internal-id-sync.service';
@@ -3409,8 +3410,12 @@ test('publication commits results and immutable history atomically and rolls bac
     toast: { show: () => undefined },
     dailyChecklistMaterializer: { materializeEntryGroupsBestEffort: async () => undefined }
   }) as ResultService;
+  const revision = async () => publicationRevision((await getDoc(requestRef)).data(), (await getDoc(detailRef)).data());
+  let committedRevision: string | undefined;
   const history = {
     id: 'v1',
+    expectedRevision: await revision(),
+    onCommitted: (value: string) => { committedRevision = value; },
     data: { version: 1, publishedAt: new Date().toISOString(),
       publishedBy: users.batchA.displayName, status: 'published',
       resultDataBackup: { M01: { value: '1' } } }
@@ -3419,6 +3424,7 @@ test('publication commits results and immutable history atomically and rolls bac
     status: 'completed', version: 1, resultData: { M01: { value: '1' } }
   }, false, true, 'published', 'publish', history), true);
   assert.equal((await getDoc(requestRef)).data()?.status, 'completed');
+  assert.equal(committedRevision, await revision());
   assert.deepEqual((await getDoc(detailRef)).data()?.resultData, history.data.resultDataBackup);
   assert.deepEqual((await getDoc(historyRef)).data()?.resultDataBackup, history.data.resultDataBackup);
 
@@ -3428,10 +3434,35 @@ test('publication commits results and immutable history atomically and rolls bac
   const before = (await getDoc(requestRef)).data();
   assert.equal(await service.saveDraft(requestId, {
     status: 'completed', version: 2, resultData: { M01: { value: '999' } }
-  }, false, true, 'published', 'publish', history), false);
+  }, false, true, 'published', 'publish', { ...history, expectedRevision: await revision() }), false);
   assert.deepEqual((await getDoc(requestRef)).data(), before);
   assert.deepEqual((await getDoc(detailRef)).data()?.resultData, history.data.resultDataBackup);
   assert.deepEqual((await getDoc(historyRef)).data()?.resultDataBackup, history.data.resultDataBackup);
+
+  // A different publication from the old server revision must fail even when its history ID is unused.
+  const stale = { ...history, id: 'v2' };
+  assert.equal(await service.saveDraft(requestId, {
+    status: 'completed', version: 2, resultData: { M01: { value: '999' } }
+  }, false, true, 'published', 'publish', stale), false);
+  assert.equal((await getDoc(doc(db, requestRef.path, 'history', 'v2'))).exists(), false);
+  assert.deepEqual((await getDoc(detailRef)).data()?.resultData, history.data.resultDataBackup);
+
+  // Two distinct history IDs cannot both commit from the same baseline.
+  const baseline = await revision();
+  const outcomes = await Promise.all([2, 3].map(version => service.saveDraft(requestId, {
+    status: 'draft', version, resultData: { M01: { value: String(version) } }
+  }, false, true, 'publish_partial', 'publish', {
+    id: 'v' + version,
+    expectedRevision: baseline,
+    data: { ...history.data, version, resultDataBackup: { M01: { value: String(version) } } }
+  })));
+  assert.equal(outcomes.filter(Boolean).length, 1);
+  const winner = outcomes[0] ? 2 : 3;
+  const loser = winner === 2 ? 3 : 2;
+  assert.equal((await getDoc(doc(db, requestRef.path, 'history', 'v' + loser))).exists(), false);
+  assert.deepEqual((await getDoc(detailRef)).data()?.resultData, { M01: { value: String(winner) } });
+  assert.deepEqual((await getDoc(doc(db, requestRef.path, 'history', 'v' + winner))).data()?.resultDataBackup,
+    { M01: { value: String(winner) } });
 });
 
 test('results integrity: privilege separation blocks worksheet bypass, enforces lock/completed on results_details, and keeps history immutable', async () => {

@@ -1,17 +1,18 @@
 {
-  "title": "An toàn khi xem và in phiếu vừa xuất",
+  "title": "Tối ưu xem, in và kiểm soát xuất phiếu",
   "highlights": [
-    "Tự mở đúng PDF khi xuất thành công một phiếu; nhận diện mã mẻ, SOP, mẫu và phiên bản."
+    "Tự mở danh sách PDF sau khi xuất nhiều phiếu; điều hướng và in tất cả từ cùng một cửa sổ."
   ],
   "features": [
-    "Điều hướng phiếu trước/sau và in nhanh các phiếu ngay từ kết quả xuất bản.",
-    "Theo dõi trạng thái từng phiếu khi xuất nhiều phần."
+    "Lưu vị trí phiếu qua chuyển hướng xác thực Google Drive và ghi nhật ký yêu cầu in đơn lẻ hoặc in gộp.",
+    "Cảnh báo khi phát hiện phiên bản phiếu mới hơn từ dữ liệu máy chủ."
   ],
   "improvements": [
-    "Cố định danh sách mẫu, cách chia phiếu và payload trong một lượt xuất khi thử lại.",
-    "Chỉ cho phép in và tải xuống sau khi PDF của phiếu đã chọn tải và kiểm tra thành công."
+    "Ghi kết quả, metadata và lịch sử xuất phiếu trong cùng giao dịch Firestore.",
+    "Lưu mức thu phóng PDF, hỗ trợ vừa chiều rộng hoặc vừa trang tùy trình xem."
   ],
   "fixes": [
-    "Chặn liên kết xem và tải PDF có ID Drive khác nhau để tránh in nhầm."
+    "Kiểm tra revision dữ liệu để chặn retry từ snapshot cũ và xung đột khi xuất phiếu đồng thời.",
+    "Chặn thử lại khi mất snapshot hoặc chỉ số phần xuất không hợp lệ."
   ]
 }

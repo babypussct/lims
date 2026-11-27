@@ -45,6 +45,14 @@ export function getPublishedReportPdfUrl(report: ReportCardProjection): string {
   return view && download && view !== download ? '' : view || download;
 }
 
+/** Compare only against the current version of the same publication series. */
+export function findNewerPublicationVersion(card: ReportCardProjection, summary: { version?: number; reports?: Record<string, { version?: number }> } | null | undefined): number | null {
+  const match = /^v(\d+)(?:_(.+))?$/.exec(card.publicationId || '');
+  if (!match || Number(match[1]) !== card.version || !summary) return null;
+  const version = match[2] ? summary.reports?.[match[2]]?.version : summary.version;
+  return typeof version === 'number' && version > card.version ? version : null;
+}
+
 function sortSamplesNatural(samples: readonly string[]): string[] {
   return [...(samples || [])].sort((a, b) =>
     a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })

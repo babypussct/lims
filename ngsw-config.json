@@ -2,14 +2,14 @@
   "$schema": "./node_modules/@angular/service-worker/config/schema.json",
   "index": "/index.html",
   "appData": {
-    "version": "v26.11.27-b01",
-    "title": "An toàn khi xem và in phiếu vừa xuất",
+    "version": "v26.11.27-b02",
+    "title": "Tối ưu xem, in và kiểm soát xuất phiếu",
     "features": [
-      "Tự mở đúng PDF khi xuất thành công một phiếu; nhận diện mã mẻ, SOP, mẫu và phiên bản.",
-      "Điều hướng phiếu trước/sau và in nhanh các phiếu ngay từ kết quả xuất bản.",
-      "Theo dõi trạng thái từng phiếu khi xuất nhiều phần.",
-      "Cố định danh sách mẫu, cách chia phiếu và payload trong một lượt xuất khi thử lại.",
-      "Chỉ cho phép in và tải xuống sau khi PDF của phiếu đã chọn tải và kiểm tra thành công."
+      "Tự mở danh sách PDF sau khi xuất nhiều phiếu; điều hướng và in tất cả từ cùng một cửa sổ.",
+      "Lưu vị trí phiếu qua chuyển hướng xác thực Google Drive và ghi nhật ký yêu cầu in đơn lẻ hoặc in gộp.",
+      "Cảnh báo khi phát hiện phiên bản phiếu mới hơn từ dữ liệu máy chủ.",
+      "Ghi kết quả, metadata và lịch sử xuất phiếu trong cùng giao dịch Firestore.",
+      "Lưu mức thu phóng PDF, hỗ trợ vừa chiều rộng hoặc vừa trang tùy trình xem."
     ]
   },
   "assetGroups": [

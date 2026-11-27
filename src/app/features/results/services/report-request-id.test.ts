@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildGeneratePdfRequestId, GeneratePdfRequestIdInput } from './report-request-id';
+import { buildGeneratePdfRequestId, GeneratePdfRequestIdInput, publicationRevision, publicationInputSignature } from './report-request-id';
 
 function baseInput(): GeneratePdfRequestIdInput {
   return {
@@ -60,4 +60,23 @@ test('keeps the key within GAS requestId limits for normal batch IDs', () => {
 
   assert.match(requestId, /^pdf:v2:batch-001:v1:[0-9a-f]{16}:[0-9a-f]{16}$/);
   assert.ok(requestId.length <= 200);
+});
+
+
+test('publication revision ignores heartbeat timestamps and object key order but detects report or result changes', () => {
+  const meta = { status: 'draft', lockedBy: 'test', lastUpdated: 1, lastActiveAt: 2, analysisResultSummary: { version: 1 } };
+  const detail = { page1Data: { a: '1', b: '2' }, resultData: { A: { value: '3' } } };
+  const original = publicationRevision(meta, detail);
+  assert.equal(original, publicationRevision({ ...meta, lastUpdated: 10, lastActiveAt: 20 }, { ...detail, page1Data: { b: '2', a: '1' } }));
+  assert.notEqual(original, publicationRevision({ ...meta, lockedBy: 'other' }, detail));
+  assert.notEqual(original, publicationRevision({ ...meta, analysisResultSummary: { version: 2 } }, detail));
+  assert.notEqual(original, publicationRevision(meta, { ...detail, resultData: { A: { value: '4' } } }));
+  assert.notEqual(original, publicationRevision(undefined, detail));
+});
+
+test('publication input signature freezes samples, SOP and data independently of key order', () => {
+  const original = publicationInputSignature(['A', 'B'], 'sop', { a: 1, b: 2 }, { A: { selected: true, value: 3 } });
+  assert.equal(original, publicationInputSignature(['A', 'B'], 'sop', { b: 2, a: 1 }, { A: { value: 3, selected: true } }));
+  assert.notEqual(original, publicationInputSignature(['B', 'A'], 'sop', { a: 1, b: 2 }, { A: { selected: true, value: 3 } }));
+  assert.notEqual(original, publicationInputSignature(['A', 'B'], 'sop', { a: 1, b: 2 }, { A: { selected: false, value: 3 } }));
 });

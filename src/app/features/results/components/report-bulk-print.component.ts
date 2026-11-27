@@ -1,4 +1,4 @@
-import { Component, Input, OnDestroy, inject, signal } from '@angular/core';
+import { Component, EventEmitter, Input, OnDestroy, Output, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { GoogleDriveService } from '../../../core/services/google-drive.service';
@@ -11,14 +11,24 @@ import { defaultPrintReports, drivePdfId, duplicatePrintSamples, mergeReportPdfs
   standalone: true,
   imports: [CommonModule, AppModalShellComponent],
   template: `
-    <button type="button" (click)="open(true)" [disabled]="!cards.length"
+    <button type="button" (click)="open(true)" [disabled]="!cards.length || printing"
       class="px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold disabled:opacity-50">
       {{ label }}
     </button>
-    <button type="button" (click)="open()" [disabled]="!cards.length" class="px-3 py-2 text-indigo-700 text-xs font-bold disabled:opacity-50">Chọn phiếu</button>
+    <button type="button" (click)="open()" [disabled]="!cards.length || printing" class="px-3 py-2 text-indigo-700 text-xs font-bold disabled:opacity-50">Chọn phiếu</button>
     @if (opened()) {
-      <app-modal-shell title="In nhanh các phiếu PDF" size="lg" (closed)="close()">
-        <div modalBody class="space-y-3">
+      @if (inline) {
+        <div class="max-h-[45dvh] overflow-auto rounded-xl border p-3 space-y-3">
+          <ng-container *ngTemplateOutlet="bulkBody" />
+          <div class="flex gap-3"><ng-container *ngTemplateOutlet="bulkFooter" /></div>
+        </div>
+      } @else {
+        <app-modal-shell title="In nhanh các phiếu PDF" size="lg" (closed)="close()">
+          <div modalBody><ng-container *ngTemplateOutlet="bulkBody" /></div>
+          <div modalFooter class="flex gap-3"><ng-container *ngTemplateOutlet="bulkFooter" /></div>
+        </app-modal-shell>
+      }
+      <ng-template #bulkBody><div class="space-y-3">
           <p class="text-sm">Chọn phiếu, chuẩn bị PDF gộp rồi bấm biểu tượng In trong bản xem trước để in toàn bộ một lần.</p>
           @if (incomplete || missing().length) {
             <p role="alert" class="text-amber-700">Bộ phiếu chưa đầy đủ. {{ missing().length }} mẫu chưa nằm trong lựa chọn: {{ missing().join(', ') }}</p>
@@ -26,7 +36,7 @@ import { defaultPrintReports, drivePdfId, duplicatePrintSamples, mergeReportPdfs
           <div class="max-h-52 overflow-auto space-y-2">
             @for (card of snapshot; track $index) {
               <label class="flex items-start gap-2 border rounded-xl p-2 text-xs">
-                <input type="checkbox" [checked]="chosen().includes(card)" [disabled]="busy()"
+                <input type="checkbox" [checked]="chosen().includes(card)" [disabled]="busy() || printing"
                   (change)="toggle(card)" />
                 <span>{{ card.title }} · {{ card.subtitle }} · v{{ card.version }}
                   <span class="block">{{ card.publishedBy }} · {{ dateText(card.publishedAt) }} · {{ card.status || 'Hiện hành' }}</span>
@@ -39,7 +49,7 @@ import { defaultPrintReports, drivePdfId, duplicatePrintSamples, mergeReportPdfs
           <p aria-live="polite" class="text-sm">{{ chosen().length }} PDF · {{ sampleCount() }} mẫu @if (pages()) { · {{ pages() }} trang }</p>
           @if (duplicates().length) { <p role="alert" class="text-red-700">Trùng mẫu: {{ duplicates().join(', ') }}. Bỏ chọn phiếu chồng nhau trước khi ghép.</p> }
           @if (needsAcknowledgement()) {
-            <label class="flex gap-2 text-xs text-amber-700"><input type="checkbox" [checked]="acknowledged()" [disabled]="busy()" (change)="acknowledged.set(!acknowledged())" />Tôi đã kiểm tra và chủ động in bộ phiếu chưa đầy đủ hoặc bản cũ đã chọn.</label>
+            <label class="flex gap-2 text-xs text-amber-700"><input type="checkbox" [checked]="acknowledged()" [disabled]="busy() || printing" (change)="acknowledged.set(!acknowledged())" />Tôi đã kiểm tra và chủ động in bộ phiếu chưa đầy đủ hoặc bản cũ đã chọn.</label>
           }
           @if (busy()) { <p role="status">Đang chuẩn bị {{ done() }}/{{ chosen().length }} PDF…</p> }
           @if (error()) {
@@ -47,18 +57,20 @@ import { defaultPrintReports, drivePdfId, duplicatePrintSamples, mergeReportPdfs
             <button type="button" (click)="authenticate()" class="text-indigo-700 underline">Xác thực lại Google Drive</button>
           }
           @if (preview()) {
-            <p class="text-xs">Dùng nút In của trình xem PDF bên dưới. Bản gộp chỉ phục vụ in; chữ ký số cần đối chiếu trên PDF gốc.</p>
+            <p class="text-xs">{{ inline ? 'Dùng nút Yêu cầu in PDF gộp để ghi nhật ký yêu cầu in.' : 'Dùng nút In của trình xem PDF bên dưới.' }} Bản gộp chỉ phục vụ in; chữ ký số cần đối chiếu trên PDF gốc.</p>
+            @if (inline) {
+              <button type="button" class="px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs disabled:opacity-50" [disabled]="printing || !canPrepare()" (click)="printRequested.emit({url: objectUrl, cards: chosen()})">Yêu cầu in PDF gộp</button>
+            }
             <iframe [src]="preview()!" title="Xem trước và in PDF gộp" class="w-full h-[55vh] border rounded-xl"></iframe>
             <a [href]="objectUrl" download="bao-cao-gop.pdf" class="inline-block px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs">Tải PDF gộp</a>
             <a [href]="objectUrl" target="_blank" rel="noopener" class="inline-block px-3 py-2 text-indigo-700 text-xs">Mở bản xem trước trong tab mới</a>
           }
-        </div>
-        <div modalFooter class="flex gap-3">
+        </div></ng-template>
+        <ng-template #bulkFooter>
           @if (busy()) { <button type="button" (click)="cancel()">Hủy chuẩn bị</button> }
           @else { <button type="button" (click)="prepare()" [disabled]="!canPrepare()" class="px-3 py-2 rounded-xl bg-indigo-600 text-white disabled:opacity-50">{{ error() ? 'Thử lại' : 'Chuẩn bị PDF gộp' }}</button> }
-          <button type="button" (click)="close()">Đóng</button>
-        </div>
-      </app-modal-shell>
+          <button type="button" (click)="close()" [disabled]="printing">Đóng</button>
+        </ng-template>
     }
   `,
 })
@@ -67,6 +79,10 @@ export class ReportBulkPrintComponent implements OnDestroy {
   @Input() samples: string[] = [];
   @Input() label = 'In nhanh tất cả phiếu';
   @Input() incomplete = false;
+  @Input() inline = false;
+  @Input() printing = false;
+  @Output() redirecting = new EventEmitter<void>();
+  @Output() printRequested = new EventEmitter<{ url: string; cards: ReportCardProjection[] }>();
   private drive = inject(GoogleDriveService);
   private sanitizer = inject(DomSanitizer);
   snapshot: ReportCardProjection[] = [];
@@ -98,12 +114,12 @@ export class ReportBulkPrintComponent implements OnDestroy {
   missing(): string[] { const covered = new Set(this.chosen().flatMap(c => c.samples)); return this.sampleSnapshot.filter(s => !covered.has(s)); }
   sampleCount(): number { return new Set(this.chosen().flatMap(c => c.samples)).size; }
   needsAcknowledgement(): boolean { return this.incomplete || this.missing().length > 0 || this.chosen().some(c => c.isStale || c.status === 'archived' || !c.samples.length); }
-  canPrepare(): boolean { return !this.busy() && this.chosen().length > 0 && !this.duplicates().length && (!this.needsAcknowledgement() || this.acknowledged()); }
+  canPrepare(): boolean { return !this.printing && !this.busy() && this.chosen().length > 0 && !this.duplicates().length && (!this.needsAcknowledgement() || this.acknowledged()); }
   dateText(value: any): string {
     const date = value?.toDate ? value.toDate() : value ? new Date(value) : null;
     return date && !isNaN(date.getTime()) ? date.toLocaleString('vi-VN') : 'Chưa rõ ngày xuất';
   }
-  authenticate(): void { this.drive.beginRedirectAuth(); }
+  authenticate(): void { this.redirecting.emit(); this.drive.beginRedirectAuth(); }
   async prepare(): Promise<void> {
     if (!this.canPrepare()) return;
     this.clearPreview(); this.error.set(''); this.done.set(0); this.busy.set(true);
