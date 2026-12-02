@@ -423,6 +423,8 @@
       [reports]="recentPublishedReports()"
       [chunks]="publishPlanChunks()"
       [samples]="recentPublishSamples()"
+      [canAbandon]="!!expiredPublicationId()"
+      (abandon)="abandonExpiredPublication()"
       (retry)="retryPublishProgress()"
       (preview)="previewPublishedPdf($event)"
       (closed)="closePublishProgress()" />

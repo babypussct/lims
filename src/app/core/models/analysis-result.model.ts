@@ -1,5 +1,8 @@
 export interface AnalysisResultVersion {
   version: number;
+  gasRequestId?: string;
+  docId?: string;
+  pdfId?: string;
   pdfUrl: string;
   pdfViewUrl?: string;
   docsUrl?: string;
@@ -38,6 +41,9 @@ export interface AnalysisResultDraft {
   // Danh sách báo cáo theo ID. (Cũ: theo tiền tố. Mới: Unique ID)
   reports?: Record<string, {
     id?: string;
+    gasRequestId?: string;
+    docId?: string;
+    pdfId?: string;
     prefix?: string;
     pdfUrl: string | null;
     pdfViewUrl?: string | null;

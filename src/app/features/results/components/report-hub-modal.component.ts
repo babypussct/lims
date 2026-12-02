@@ -67,7 +67,7 @@ import { timestampToDate } from '../../../shared/utils/timestamp';
                               [class]="card.kind === 'all'
                                 ? 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-900/50'
                                 : 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'">
-                          {{ card.kind === 'all' ? 'Toàn mẻ' : 'Theo nhóm mẫu' }}
+                          {{ card.kind === 'all' ? 'Phiếu chung' : 'Theo nhóm mẫu' }}
                         </span>
                         <span class="text-[11px] font-bold text-slate-500 dark:text-slate-400">v{{ card.version || 1 }}</span>
                         @if (card.isStale) {
@@ -368,7 +368,7 @@ export class ReportHubModalComponent {
   }
 
   getHistoryKindLabel(prefix: string | undefined): string {
-    if (!prefix || prefix === 'ALL') return 'Toàn mẻ';
+    if (!prefix || prefix === 'ALL') return 'Phiếu chung';
     return prefix === '_NO_PREFIX_' ? 'Không tiền tố' : `Nhóm ${prefix}`;
   }
 

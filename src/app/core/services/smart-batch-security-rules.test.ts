@@ -76,7 +76,9 @@ test('batch_run cannot approve or arbitrarily rewrite an existing request', () =
   assert.doesNotMatch(block, /isManager\(appId\)\s*\|\|\s*hasPermission\(appId,\s*'sop_approve'\)\s*\|\|\s*validBatchRequestUpdate/);
   assert.match(rules, /function isUnlockedOrOwnedOrExpired\(data\)/);
   assert.match(rules, /function validResultHistoryCreate\(appId, reqId, histId\)/);
-  assert.match(rules, /allow update, delete:\s*if false;\s*\n\s*\}\s*\n\s*\}\s*\n\s*match \/artifacts\/\{appId\}\/public_traceability/);
+  assert.match(block, /match \/history\/\{histId\}\s*\{[^}]*allow update, delete:\s*if false;/);
+  assert.match(block, /match \/publication_jobs\/\{jobId\}/);
+  assert.match(block, /allow list, delete:\s*if false;/);
   assert.match(rules, /function validResultUpdate\(\)/);
   assert.match(rules, /function validLockUpdate\(appId\)/);
   assert.match(rules, /function validVirtualMasterUpdate\(\)/);

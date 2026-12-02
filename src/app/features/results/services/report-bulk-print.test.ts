@@ -4,6 +4,26 @@ import { PDFDocument } from 'pdf-lib';
 import { defaultPrintReports, drivePdfId, duplicatePrintSamples, mergeReportPdfs, orderPrintReports } from './report-bulk-print.utils';
 import type { ReportCardProjection } from './result-reports-projection';
 import { readFileSync } from 'node:fs';
+import { validateReportResult } from '../../../core/services/report-response';
+
+test('GAS response must identify the same transaction and both generated files', () => {
+  const response = {
+    success: true, requestId: 'pdf:request-1', docId: 'exampleDocument123', pdfId: 'examplePdfFile456',
+    docsUrl: 'https://docs.google.com/document/d/exampleDocument123/edit',
+    pdfUrl: 'https://drive.google.com/file/d/examplePdfFile456/view',
+    pdfViewUrl: 'https://drive.google.com/uc?export=download&id=examplePdfFile456',
+    fileName: 'KQ_B01', createdAt: '2026-12-02T02:00:00.000Z',
+  };
+  const validated = validateReportResult(response, response.requestId);
+  assert.equal(validated.pdfViewUrl, response.pdfUrl);
+  assert.equal(validated.docsUrl, 'https://docs.google.com/document/d/exampleDocument123/preview');
+  assert.throws(() => validateReportResult(response, 'another-request'), /không khớp/);
+  assert.throws(() => validateReportResult({ ...response, success: 'true' }, response.requestId), /success/);
+  assert.throws(() => validateReportResult({ ...response, pdfViewUrl: 'https://drive.google.com/file/d/otherPdfFile123/view' }, response.requestId), /Liên kết/);
+  assert.throws(() => validateReportResult({ ...response, pdfId: response.docId }, response.requestId), /mã tệp/);
+  assert.throws(() => validateReportResult({ ...response, createdAt: 'invalid' }, response.requestId), /thời điểm/);
+  assert.throws(() => validateReportResult({ success: false, requestId: response.requestId, error: 'GAS failed' }, response.requestId), /GAS failed/);
+});
 
 const card = (id: string, samples = [id], extra = {}): ReportCardProjection => ({
   id, samples, title: id, subtitle: id, kind: 'group', prefix: '', version: 1,

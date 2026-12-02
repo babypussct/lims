@@ -2,14 +2,14 @@
   "$schema": "./node_modules/@angular/service-worker/config/schema.json",
   "index": "/index.html",
   "appData": {
-    "version": "v26.11.27-b02",
-    "title": "Tối ưu xem, in và kiểm soát xuất phiếu",
+    "version": "v26.12.02-b01",
+    "title": "Xuất phiếu kết quả an toàn và dễ khôi phục hơn",
     "features": [
-      "Tự mở danh sách PDF sau khi xuất nhiều phiếu; điều hướng và in tất cả từ cùng một cửa sổ.",
+      "Khi mất kết nối trong lúc tạo phiếu, có thể thử lại để nhận đúng tệp đã tạo.",
+      "Mỗi phiếu xuất riêng ghi nhận đúng danh sách mẫu và phiên bản tương ứng.",
       "Lưu vị trí phiếu qua chuyển hướng xác thực Google Drive và ghi nhật ký yêu cầu in đơn lẻ hoặc in gộp.",
-      "Cảnh báo khi phát hiện phiên bản phiếu mới hơn từ dữ liệu máy chủ.",
-      "Ghi kết quả, metadata và lịch sử xuất phiếu trong cùng giao dịch Firestore.",
-      "Lưu mức thu phóng PDF, hỗ trợ vừa chiều rộng hoặc vừa trang tùy trình xem."
+      "Tiếp tục giao dịch xuất phiếu đang chờ sau khi tải lại trang.",
+      "Đối chiếu mã yêu cầu và liên kết Docs, PDF trước khi ghi nhận phiếu vào lịch sử."
     ]
   },
   "assetGroups": [

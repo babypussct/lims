@@ -1090,8 +1090,15 @@ service cloud.firestore {
         data.keys().hasOnly([
           'version', 'prefix', 'reportId', 'pdfUrl', 'pdfViewUrl', 'docsUrl',
           'pdfFileName', 'publishedAt', 'publishedBy', 'includedSamples',
-          'page1DataBackup', 'resultDataBackup', 'status', 'archivedAt'
+          'page1DataBackup', 'resultDataBackup', 'status', 'archivedAt',
+          'gasRequestId', 'docId', 'pdfId'
         ]) &&
+        (!('gasRequestId' in data) || (
+          data.gasRequestId is string && data.gasRequestId.size() <= 200 &&
+          data.docId is string && data.docId.matches('^[A-Za-z0-9_-]{10,}$') &&
+          data.pdfId is string && data.pdfId.matches('^[A-Za-z0-9_-]{10,}$') &&
+          data.docId != data.pdfId
+        )) &&
         data.get('version', 0) is number && data.get('version', 0) >= 1 &&
         data.get('publishedAt', '') is string && data.get('publishedAt', '').size() > 0 &&
         data.get('publishedBy', '') is string && data.get('publishedBy', '').size() > 0 &&
@@ -2546,6 +2553,83 @@ service cloud.firestore {
         allow read: if canUseSopWorkspace(appId);
         allow create: if validResultHistoryCreate(appId, reqId, histId);
         allow update, delete: if false;
+      }
+
+      match /publication_jobs/{jobId} {
+        function batchData() {
+          return get(/databases/$(database)/documents/artifacts/$(appId)/requests/$(reqId)).data;
+        }
+        function canPublish() {
+          return isActiveUser(appId) && hasPermission(appId, 'batch_run') &&
+            batchData().get('_isDeleted', false) != true &&
+            ['approved', 'draft'].hasAny([batchData().get('status', '')]) &&
+            isUnlockedOrOwnedOrExpired(batchData());
+        }
+        function validNewJob() {
+          let d = request.resource.data;
+          return canPublish() && jobId == 'active' &&
+            d.keys().hasOnly(['requestId', 'batchRequestId', 'ownerUid', 'sourceDigest',
+              'sourceSopId', 'payloadJson', 'page1Json', 'prefix', 'includedSamples',
+              'reportId', 'version', 'state', 'createdAt']) &&
+            d.batchRequestId == reqId && d.ownerUid == request.auth.uid &&
+            d.requestId is string && d.requestId.size() <= 200 && d.requestId.matches('^pdf:v3:.*') &&
+            d.sourceDigest is string && d.sourceDigest.matches('^[a-f0-9]{64}$') &&
+            d.sourceSopId == batchData().sopId &&
+            d.payloadJson is string && d.page1Json is string &&
+            d.payloadJson.size() + d.page1Json.size() <= 716800 &&
+            d.prefix is string && d.reportId is string && d.reportId.size() > 0 && d.reportId.size() <= 175 &&
+            d.includedSamples is list && d.includedSamples.size() > 0 &&
+            batchData().get('sampleList', []).hasAll(d.includedSamples) &&
+            d.version is int && d.version >= 1 && d.state == 'pending' && d.createdAt == request.time;
+        }
+        function validJobCommit() {
+          let d = request.resource.data;
+          let historyPath = /databases/$(database)/documents/artifacts/$(appId)/requests/$(reqId)/history/$(d.historyId);
+          let history = getAfter(historyPath).data;
+          let report = getAfter(/databases/$(database)/documents/artifacts/$(appId)/requests/$(reqId)).data.analysisResultSummary.reports[resource.data.reportId];
+          // The required new history document and request update separately enforce
+          // active-user, batch permission, status and lock checks in this atomic write.
+          return isSignedIn() && resource.data.state == 'pending' &&
+            resource.data.ownerUid == request.auth.uid && d.state == 'committed' &&
+            d.diff(resource.data).affectedKeys().hasOnly(['state', 'historyId', 'committedAt', 'docId', 'pdfId']) &&
+            d.committedAt == request.time && !exists(historyPath) &&
+            history.gasRequestId == resource.data.requestId &&
+            history.version == resource.data.version && history.reportId == resource.data.reportId &&
+            history.includedSamples == resource.data.includedSamples &&
+            history.docId == d.docId && history.pdfId == d.pdfId &&
+            report.gasRequestId == d.requestId && report.docId == d.docId && report.pdfId == d.pdfId &&
+            report.version == d.version && report.includedSamples == d.includedSamples &&
+            report.pdfUrl == history.pdfUrl && report.docsUrl == history.docsUrl;
+        }
+        function canAbandon(oldJob, newJob) {
+          return isActiveUser(appId) && hasPermission(appId, 'batch_run') &&
+            (oldJob.ownerUid == request.auth.uid || isManager(appId)) &&
+            oldJob.state == 'pending' && request.time > oldJob.createdAt + duration.value(24, 'h') &&
+            newJob.state == 'abandoned' && newJob.abandonedBy == request.auth.uid && newJob.abandonedAt == request.time &&
+            newJob.diff(oldJob).affectedKeys().hasOnly(['state', 'abandonedAt', 'abandonedBy']);
+        }
+        function validAbandonedArchive() {
+          let activePath = /databases/$(database)/documents/artifacts/$(appId)/requests/$(reqId)/publication_jobs/active;
+          let before = get(activePath).data;
+          let after = getAfter(activePath).data;
+          return jobId == before.requestId && request.resource.data == after && canAbandon(before, after);
+        }
+        function validAbandon() {
+          let d = request.resource.data;
+          let archivePath = /databases/$(database)/documents/artifacts/$(appId)/requests/$(reqId)/publication_jobs/$(d.requestId);
+          return canAbandon(resource.data, d) && !exists(archivePath) && getAfter(archivePath).data == d;
+        }
+        allow get: if canUseSopWorkspace(appId) && (jobId == 'active' || isManager(appId) ||
+          (resource != null && resource.data.ownerUid == request.auth.uid) ||
+          (get(/databases/$(database)/documents/artifacts/$(appId)/requests/$(reqId)/publication_jobs/active).data.ownerUid == request.auth.uid &&
+           get(/databases/$(database)/documents/artifacts/$(appId)/requests/$(reqId)/publication_jobs/active).data.requestId == jobId));
+        allow create: if (jobId == 'active' && validNewJob()) || (jobId != 'active' && validAbandonedArchive());
+        allow update: if jobId == 'active' && (
+          (['committed', 'abandoned'].hasAny([resource.data.state]) && validNewJob()) ||
+          (request.resource.data.state == 'committed' && validJobCommit()) ||
+          (request.resource.data.state == 'abandoned' && validAbandon())
+        );
+        allow list, delete: if false;
       }
     }
     match /artifacts/{appId}/public_traceability/{requestId} {

@@ -271,7 +271,7 @@ export interface PdfPaneModalEvent {
                             [class]="card.kind === 'all'
                               ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
                               : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'">
-                        {{ card.kind === 'all' ? 'Toàn mẻ' : 'Theo nhóm' }}
+                        {{ card.kind === 'all' ? 'Phiếu chung' : 'Theo nhóm' }}
                       </span>
                       <span class="text-xs font-bold text-slate-800 dark:text-slate-100">v{{ card.version }}</span>
                       @if (card.isStale) {
@@ -564,7 +564,7 @@ export class ResultPdfReportPaneComponent implements OnChanges, OnDestroy {
 
   historyScopeLabel(hist: any): string {
     const prefix = hist?.prefix;
-    if (!prefix || prefix === 'ALL') return 'Toàn mẻ';
+    if (!prefix || prefix === 'ALL') return 'Phiếu chung';
     if (prefix === '_NO_PREFIX_') return 'Không tiền tố';
     return `Nhóm ${prefix}`;
   }

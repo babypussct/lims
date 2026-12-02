@@ -88,3 +88,23 @@ test('reports coverageKnown=false when run sampleList metadata is missing', () =
   assert.equal(proj.coverage.total, 0);
   assert.equal(proj.hasAnyReport, false);
 });
+
+test('multiple ALL chunks retain independent exact PDF scopes and deduplicate the latest root', () => {
+  const first = 'https://drive.google.com/file/d/firstPdfFile123/view';
+  const second = 'https://drive.google.com/file/d/secondPdfFile456/view';
+  const projection = buildBatchReportsProjection({
+    sampleList: ['A001', 'B001', 'C001', 'D001'],
+    analysisResultSummary: {
+      pdfUrl: second, version: 2, includedSamples: ['C001', 'D001'], allReportStatus: 'completed',
+      reports: {
+        ALL_1: { prefix: 'ALL', version: 1, pdfUrl: first, includedSamples: ['A001', 'B001'], status: 'completed' },
+        ALL_2: { prefix: 'ALL', version: 2, pdfUrl: second, includedSamples: ['C001', 'D001'], status: 'completed' },
+      },
+    },
+  });
+  assert.equal(projection.coverage.published, 4);
+  assert.equal(projection.activeCount, 2);
+  assert.deepEqual(projection.cards.map(card => [card.kind, card.pdfUrl, card.samples]), [
+    ['all', first, ['A001', 'B001']], ['all', second, ['C001', 'D001']],
+  ]);
+});

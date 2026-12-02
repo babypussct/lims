@@ -3,7 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
+import { createHash } from 'node:crypto';
 import { ANGULAR_SOP_CONFIG } from '../src/app/features/results/config/sop-configs';
+import { publicationJobSource } from '../src/app/features/results/services/report-publication-job';
+import { buildTrifluralinPdfPayload, buildFipronilPdfPayload, buildDichlorvosPdfPayload, buildChloroformPdfPayload, buildUnifiedType3bPdfPayload } from '../src/app/features/results/result-pdf-helper';
 
 const repoRoot = path.resolve(__dirname, '..');
 const validSignatureMetadata = {
@@ -67,6 +70,68 @@ function loadGasFiles(relativePaths: string[]): Record<string, unknown> {
   }
   return context;
 }
+
+test('publication authorization binds the frozen payload to its owner, batch, SOP and current source', () => {
+  const context = loadGasFiles(['gas/SOP_Configs.gs', 'gas/LIMS_ReportGenerator.gs']);
+  const encode = (value: any): any => {
+    if (value === null) return { nullValue: null };
+    if (Array.isArray(value)) return { arrayValue: { values: value.map(encode) } };
+    if (typeof value === 'object') return { mapValue: { fields: fields(value) } };
+    if (typeof value === 'boolean') return { booleanValue: value };
+    if (typeof value === 'number') return { doubleValue: value };
+    return { stringValue: value };
+  };
+  const fields = (obj: Record<string, any>) => Object.fromEntries(Object.entries(obj).map(([key, value]) => [key, encode(value)]));
+  const meta = { sopId: 'SOP-03', status: 'draft', sampleList: ['A01', 'A02'], analysisResultSummary: { version: 0 } };
+  const detail = { page1Data: {}, resultData: { A01: { selected: true, kqTrifluralin: 0 }, A02: { selected: false } } };
+  const requestId = 'pdf:v3:batch-001:v1:scope:payload';
+  const frozen = { action: 'generate_pdf', requestId, batchRequestId: 'batch-001', version: 1, sopId: 'trifluralin-gcms', metadata: {}, samples: [{ maSoMau: 'A01', kqTrifluralin: 0 }] };
+  const job = { requestId, batchRequestId: 'batch-001', ownerUid: 'owner', state: 'pending', version: 1, sourceSopId: meta.sopId, sourceDigest: createHash('sha256').update(publicationJobSource(meta, detail)).digest('hex'), payloadJson: JSON.stringify(frozen), includedSamples: ['A01'], prefix: 'A', createdAt: new Date().toISOString() };
+  context['Utilities'] = { DigestAlgorithm: { SHA_256: 'SHA_256' }, Charset: { UTF_8: 'UTF_8' }, computeDigest: (_: unknown, value: string) => [...createHash('sha256').update(value).digest()] };
+  context['fetchFirestoreJson'] = (url: string) => {
+    if (url.endsWith('/publication_jobs/active')) return { fields: fields(job) };
+    if (url.includes('/requests/')) return { fields: fields(meta) };
+    if (url.includes('/results_details/')) return { fields: fields(detail) };
+    if (url.includes('/sops/')) return { fields: {} };
+    throw new Error('Unexpected URL');
+  };
+  const authorize = context['authorizePublicationJob'] as (payload: any, auth: any) => any;
+  const auth = { uid: 'owner', email: 'owner@example.test', appId: 'lims-cloud-fixed', idToken: 'token' };
+  const payload = { ...frozen, idToken: 'token', appId: auth.appId };
+  assert.equal(authorize(payload, auth).job.requestId, requestId);
+  assert.throws(() => authorize(payload, { ...auth, uid: 'other' }), /job mismatch/);
+  assert.throws(() => authorize({ ...payload, samples: [{ maSoMau: 'A02', kqTrifluralin: 99 }] }, auth), /differs/);
+  detail.resultData.A01.kqTrifluralin = 99;
+  assert.throws(() => authorize(payload, auth), /source changed/);
+  assert.equal(authorize({ action: 'get_generate_pdf_status', requestId, batchRequestId: 'batch-001' }, auth).job.requestId, requestId);
+  detail.resultData.A01.kqTrifluralin = 0;
+  const wrongSop = { ...frozen, sopId: 'dichlorvos-gcms' };
+  job.payloadJson = JSON.stringify(wrongSop);
+  assert.throws(() => authorize({ ...wrongSop, idToken: 'token', appId: auth.appId }, auth), /SOP does not match/);
+});
+
+test('GAS publication row validation accepts payloads produced by every configured SOP builder', () => {
+  const context = loadGasFiles(['gas/SOP_Configs.gs', 'gas/LIMS_ReportGenerator.gs']);
+  const validate = context['validatePublicationSampleRows'] as (payload: any, job: any, detail: any) => void;
+  const sampleList = ['A01', 'A02'];
+  const run = { id: 'batch-001', sampleList, inputs: { batchCode: 'BATCH-001' } };
+  const date = (value: string) => value;
+  const getDate = () => '2026-08-09';
+  for (const [id, config] of Object.entries(ANGULAR_SOP_CONFIG)) {
+    if (!['trifluralin-gcms', 'fipronil-chlorpyrifos', 'dichlorvos-gcms', 'chloroform-gcms', 'tbvtv-thuc-pham-gcmsms-rut-gon', 'chlor-huu-co', 'lan-huu-co', 'nhom-cuc', 'nhom-i', 'tbvtv-trong-nuoc-gcmsms', 'tbvtv-thuc-pham-gcmsms'].includes(id)) continue;
+    const conf = { ...config, id };
+    const values = Object.fromEntries((config.compounds || Object.keys(config.columns || {})).map(key => [key, '0']));
+    const detail = { page1Data: { ...validSignatureMetadata, printFormType: 'formCheck', checkGopInChung: true }, resultData: Object.fromEntries(sampleList.map(sample => [sample, { ...values, selected: true }])) };
+    const payload = id === 'trifluralin-gcms' ? buildTrifluralinPdfPayload(detail, run, 'ALL', date, getDate)
+      : id === 'dichlorvos-gcms' ? buildDichlorvosPdfPayload(detail, run, 'ALL', conf, date, getDate)
+      : id === 'chloroform-gcms' ? buildChloroformPdfPayload(detail, run, 'ALL', conf, date, getDate)
+      : config.formType === 'type3b' ? buildUnifiedType3bPdfPayload(detail, run, 'ALL', conf, date, getDate)
+      : buildFipronilPdfPayload(detail, run, 'ALL', conf, date, getDate);
+    payload.sopId = id;
+    assert.doesNotThrow(() => validate(payload, { includedSamples: sampleList }, detail), id);
+    assert.throws(() => validate(payload, { includedSamples: ['OTHER'] }, detail), /scope|omit/);
+  }
+});
 
 function createMutableFindTextCell(initialText: string) {
   let text = initialText;
@@ -1201,6 +1266,8 @@ test('doPost emits one structured request trace across success and error paths',
     appId: 'lims-cloud-fixed',
     idToken: 'trace-secret-token',
   });
+  // Trace contract only; publication authorization is tested separately.
+  context['authorizePublicationJob'] = () => ({});
   context['generateReport'] = () => ({
     docId: 'doc-trace-001',
     pdfId: 'pdf-trace-001',
@@ -1454,6 +1521,7 @@ test('authorized doPost succeeds without logging the raw Firebase ID token', () 
   const rawToken = 'verified-secret-token-must-not-be-logged';
   const logs: string[] = [];
   let mutationCount = 0;
+  context['authorizePublicationJob'] = () => ({});
   const response = (status: number, body: unknown) => ({
     getResponseCode: () => status,
     getContentText: () => JSON.stringify(body),
@@ -1488,7 +1556,7 @@ test('authorized doPost succeeds without logging the raw Firebase ID token', () 
           fields: {
             permissions: {
               arrayValue: {
-                values: [{ stringValue: 'sop_view' }, { stringValue: 'sop_approve' }],
+                values: [{ stringValue: 'sop_view' }, { stringValue: 'batch_run' }],
               },
             },
           },
@@ -1586,6 +1654,7 @@ test('generate_pdf idempotency reuses completed artifacts and clears failed clai
   const properties = new Map<string, string>();
   let lockHeld = false;
   let generationCount = 0;
+  let failCompletedWrite = false;
 
   context['LockService'] = {
     getScriptLock: () => ({
@@ -1599,6 +1668,7 @@ test('generate_pdf idempotency reuses completed artifacts and clears failed clai
       getProperty: (key: string) => properties.get(key) ?? null,
       setProperty: (key: string, value: string) => {
         assert.equal(lockHeld, true);
+        if (failCompletedWrite && JSON.parse(value).status === 'completed') throw new Error('outcome storage unavailable');
         properties.set(key, value);
       },
       deleteProperty: (key: string) => {
@@ -1685,6 +1755,26 @@ test('generate_pdf idempotency reuses completed artifacts and clears failed clai
     () => ({ docId: 'doc-after-retry', pdfId: 'pdf-after-retry' }),
   );
   assert.equal(retryAfterFailure['docId'], 'doc-after-retry');
+
+  const status = context['getGeneratePdfStatus'] as (job: any, frozen: any) => any;
+  const frozen = { sopId: 'trifluralin-gcms', metadata: { batchCode: 'BATCH-IDEM' }, samples: [{ maSoMau: 'M01', kq: 'ND' }], version: 1 };
+  const job = { requestId: 'pdf-request-1', state: 'pending', createdAt: new Date().toISOString() };
+  assert.equal(status(job, frozen).code, 'COMPLETED');
+  assert.equal(status(job, frozen).pdfId, 'pdf-idem-1');
+  assert.equal(status({ ...job, requestId: 'new-job' }, frozen).code, 'NOT_FOUND');
+  assert.equal(status({ ...job, requestId: 'new-job', createdAt: new Date(Date.now() - 25 * 3600_000).toISOString() }, frozen).code, 'UNKNOWN');
+  failCompletedWrite = true;
+  assert.throws(() => executeIdempotently('ambiguous-job', frozen.sopId, frozen.metadata, frozen.samples, frozen.version,
+    () => ({ docId: 'created-doc', pdfId: 'created-pdf' })), /outcome storage unavailable/);
+  const ambiguousJob = { ...job, requestId: 'ambiguous-job' };
+  assert.equal(status(ambiguousJob, frozen).code, 'PROCESSING');
+  failCompletedWrite = false;
+  const propertyKey = 'generate_pdf_idempotency:ambiguous-job';
+  const stored = JSON.parse(properties.get(propertyKey)!);
+  properties.set(propertyKey, JSON.stringify({ ...stored, updatedAt: Date.now() - 11 * 60_000 }));
+  assert.equal(status(ambiguousJob, frozen).code, 'UNKNOWN');
+  assert.throws(() => executeIdempotently('ambiguous-job', frozen.sopId, frozen.metadata, frozen.samples, frozen.version,
+    () => { throw new Error('duplicate generation'); }), /awaiting verification/);
 });
 
 test('upload_excel file guard validates Base64 size, MIME, extension and binary signature', () => {

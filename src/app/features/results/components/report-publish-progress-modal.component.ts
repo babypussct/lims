@@ -103,6 +103,9 @@ export type ReportPublishState = 'working' | 'success' | 'error' | 'timeout';
         <div modalFooter class="flex flex-wrap justify-end gap-2">
           <app-button variant="secondary" (click)="closed.emit()">Đóng</app-button>
           @if (state() === 'error' || state() === 'timeout') {
+            @if (canAbandon()) {
+              <app-button variant="secondary" (click)="abandon.emit()">Kết thúc giao dịch quá hạn</app-button>
+            }
             <app-button variant="primary" (click)="retry.emit()">Thử lại</app-button>
           }
         </div>
@@ -133,6 +136,8 @@ export class ReportPublishProgressModalComponent {
   reports = input<ReportCardProjection[]>([]);
   chunks = input<string[][]>([]);
   samples = input<string[]>([]);
+  canAbandon = input(false);
+  abandon = output<void>();
   retry = output<void>();
   preview = output<string>();
   closed = output<void>();

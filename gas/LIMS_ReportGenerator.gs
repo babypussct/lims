@@ -198,6 +198,8 @@ function validateMutationPayload(payload) {
   requireNonEmptyPayloadString(payload.action, 'action');
   if (payload.action === 'generate_pdf') {
     validateGeneratePdfPayload(payload);
+  } else if (payload.action === 'get_generate_pdf_status') {
+    requireNonEmptyPayloadString(payload.requestId, 'requestId');
   } else if (payload.action === 'archive_reports') {
     validateArchiveReportsPayload(payload);
   } else if (payload.action === 'upload_excel') {
@@ -372,16 +374,193 @@ function authenticateAndAuthorizeMutation(payload) {
 
   const permissions = getEffectiveMutationPermissions(profileDocument, roleConfigDocument);
   const hasPermission = permission => permissions.includes('*') || permissions.includes(permission);
-  if (!hasPermission('sop_view') || (!hasPermission('batch_run') && !hasPermission('sop_approve'))) {
+  const publication = payload.action === 'generate_pdf' || payload.action === 'get_generate_pdf_status';
+  if (!hasPermission('sop_view') || (!hasPermission('batch_run') && (publication || !hasPermission('sop_approve')))) {
     throw new Error('Authorization failed: report mutation permission denied');
   }
 
   return {
     uid: account.uid,
+    email: account.email,
     role,
     appId: payload.appId,
     idToken: payload.idToken,
   };
+}
+
+function decodePublicationFirestoreValue(value) {
+  if (!value || 'nullValue' in value) return null;
+  if ('stringValue' in value) return value.stringValue;
+  if ('booleanValue' in value) return value.booleanValue;
+  if ('integerValue' in value) return Number(value.integerValue);
+  if ('doubleValue' in value) return Number(value.doubleValue);
+  if ('timestampValue' in value) return new Date(value.timestampValue).toISOString();
+  if ('arrayValue' in value) return (value.arrayValue.values || []).map(decodePublicationFirestoreValue);
+  if ('mapValue' in value) return decodePublicationFirestoreFields(value.mapValue.fields);
+  throw new Error('Unsupported Firestore field in publication snapshot');
+}
+
+function decodePublicationFirestoreFields(fields) {
+  return Object.fromEntries(Object.entries(fields || {}).map(([key, value]) =>
+    [key, decodePublicationFirestoreValue(value)]));
+}
+
+function publicationSourceDigest(meta, detail) {
+  const fields = ['sopId', 'sopName', 'sampleList', 'sampleTargetMap', 'inputs', 'status',
+    'analysisDate', 'targetIds', 'targetNames', 'targetScopeSnapshots', 'isVirtualMaster',
+    'childRequestIds', 'parentMasterId'];
+  const batch = Object.fromEntries(fields.map(field => [field, meta[field] == null ? null : meta[field]]));
+  const summary = { ...(meta.analysisResultSummary || {}) };
+  delete summary.updatedAt;
+  delete summary.updatedBy;
+  const canonical = stableStringifyForIdempotency({
+    batch, summary, page1Data: detail.page1Data || {}, resultData: detail.resultData || {}
+  });
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, canonical, Utilities.Charset.UTF_8)
+    .map(byte => (byte & 255).toString(16).padStart(2, '0')).join('');
+}
+
+function resolvePublicationSopId(meta, sop) {
+  const aliases = {
+    'SOP-01': 'fipronil-chlorpyrifos', 'SOP-03': 'trifluralin-gcms',
+    'sop_1767857760184': 'dichlorvos-gcms', '9.20-chloroform': 'chloroform-gcms',
+    'nhom_lan_huu_co_gc-msms_copy_1768036876719': 'chlor-huu-co', 'SOP-02': 'lan-huu-co',
+    'sop_1767856825928': 'nhom-cuc', 'sop_1767857642144': 'nhom-i',
+    'tbvtv_trong_nuoc_-_gc-msms_1781345295676': 'tbvtv-trong-nuoc-gcmsms',
+    '9.16-tbvtv-water': 'tbvtv-trong-nuoc-gcmsms', '9.14-tbvtv-gcmsms': 'tbvtv-thuc-pham-gcmsms'
+  };
+  if (Object.prototype.hasOwnProperty.call(CONFIG.SOP_CONFIG, meta.sopId)) return meta.sopId;
+  if (Object.prototype.hasOwnProperty.call(aliases, meta.sopId)) return aliases[meta.sopId];
+  const identity = [meta.sopName, sop.name, sop.category].filter(Boolean).join(' ').toLowerCase();
+  const combined = [identity, ...(sop.targets || []).map(target => target.name)].filter(Boolean).join(' ').toLowerCase();
+  const contains = (text, words) => words.some(word => text.includes(word));
+  const tbvtv = contains(identity, ['tbvtv', 'thuốc bảo vệ thực vật', 'thuoc bao ve thuc vat']);
+  if (tbvtv && contains(identity, ['trong nước', 'trong nuoc', '9.16', 'water'])) return 'tbvtv-trong-nuoc-gcmsms';
+  if (tbvtv && contains(identity, ['usda', '9.14', 'thực phẩm', 'thuc pham', 'gc-ms/ms'])) return 'tbvtv-thuc-pham-gcmsms';
+  const matches = [
+    ['trifluralin-gcms', ['trifluralin']], ['chloroform-gcms', ['chloroform']],
+    ['tbvtv-trong-nuoc-gcmsms', ['tbvtv trong nước', 'tbvtv_trong_nuoc', 'tbvtv trong nuoc', '9.16-tbvtv-water']],
+    ['tbvtv-thuc-pham-gcmsms', ['9.14', 'usda', 'thực phẩm', 'thuc pham', 'tbvtv thực phẩm', 'tbvtv thuc pham', 'xác định dư lượng tbvtv', 'xac dinh du luong tbvtv']],
+    ['fipronil-chlorpyrifos', ['fipronil', 'chlorpyrifos']], ['dichlorvos-gcms', ['dichlorvos']],
+    ['chlor-huu-co', ['chlor hữu cơ', 'clo hữu cơ', 'chlor hc']],
+    ['lan-huu-co', ['lân hữu cơ', 'lan hữu cơ', 'lan hc']],
+    ['nhom-cuc', ['nhóm cúc', 'cuc', 'pyrethroid']], ['nhom-i', ['nhóm i', 'nhom i']]
+  ];
+  const found = matches.find(entry => contains(combined, entry[1]));
+  return found ? found[0] : null;
+}
+
+function validatePublicationSampleRows(payload, job, detail) {
+  const scope = job.includedSamples;
+  const page1 = detail.page1Data || {};
+  const qcLabels = [page1.blankName || 'BLANK', page1.spikeName || 'SPIKE',
+    page1.checkSampleName || 'CHECK_SAMPLE', 'FINAL'];
+  const isQcLabel = label => qcLabels.some(qc => String(qc).toLowerCase() === label.toLowerCase())
+    || /^(?:SP|SPIKE)_[1-9][0-9]*$/.test(label);
+  const covered = new Set();
+  if (!payload.samples.length || payload.samples.length > scope.length * 2 + 10) {
+    throw new Error('Invalid publication sample row count');
+  }
+  const config = CONFIG.SOP_CONFIG[payload.sopId];
+  const columns = config.formType === 'type3b'
+    ? (config.resultColumns || []).map(column => column.key)
+    : Object.keys(config.columns || {}).filter(key => /^kq/i.test(key));
+  const validateLabel = (label, coverage) => {
+    requireNonEmptyPayloadString(label, 'maSoMau');
+    if (scope.includes(label)) {
+      coverage.add(label);
+      return;
+    }
+    const grouped = label.split('; ');
+    if (grouped.length > 1 && grouped.every(sample => scope.includes(sample))) {
+      grouped.forEach(sample => coverage.add(sample));
+      return;
+    }
+    if (isQcLabel(label)) return;
+    throw new Error('Invalid publication sample scope');
+  };
+  payload.samples.forEach(row => {
+    validateLabel(row.maSoMau, covered);
+    if (!columns.some(key => Object.prototype.hasOwnProperty.call(row, key))) {
+      throw new Error('Missing SOP result columns');
+    }
+    columns.forEach(key => {
+      if (Object.prototype.hasOwnProperty.call(row, key) && row[key] !== null &&
+        !['string', 'number'].includes(typeof row[key])) throw new Error('Invalid SOP result value');
+    });
+  });
+  if (scope.some(sample => !covered.has(sample))) throw new Error('Publication rows omit selected samples');
+  if (config.formType === 'type3b') {
+    const rows = payload.metadata.runSamplesList;
+    if (!Array.isArray(rows) || !rows.length || rows.length > scope.length + 3) {
+      throw new Error('Invalid runSamplesList');
+    }
+    const runCovered = new Set();
+    rows.forEach(row => {
+      if (!isPayloadObject(row) || !isPayloadObject(row.compoundResults) || !isPayloadObject(row.compoundNotes)) {
+        throw new Error('Invalid runSamplesList row');
+      }
+      validateLabel(row.maSoMau, runCovered);
+      if (!scope.includes(row.key) && !['GROUPED', 'QC_BLANK', 'QC_SPIKE', 'QC_FINAL'].includes(row.key)) {
+        throw new Error('Invalid runSamplesList key');
+      }
+    });
+    if (scope.some(sample => !runCovered.has(sample))) throw new Error('runSamplesList omits selected samples');
+  }
+}
+
+function authorizePublicationJob(payload, auth) {
+  requireNonEmptyPayloadString(payload.batchRequestId, 'batchRequestId');
+  if (payload.batchRequestId.length > 200 || payload.batchRequestId.includes('/') ||
+    !payload.requestId.startsWith('pdf:v3:' + payload.batchRequestId + ':') || payload.requestId.length > 200) {
+    throw new Error('Invalid publication request identity');
+  }
+  const batchUrl = getFirestoreDocumentUrl(auth.appId, 'requests', payload.batchRequestId);
+  const batchDoc = fetchFirestoreJson(batchUrl, auth.idToken, 'Publication batch lookup', false);
+  const jobDoc = fetchFirestoreJson(batchUrl + '/publication_jobs/active', auth.idToken, 'Publication job lookup', false);
+  const meta = decodePublicationFirestoreFields(batchDoc.fields);
+  const job = decodePublicationFirestoreFields(jobDoc.fields);
+  if (job.requestId !== payload.requestId || job.batchRequestId !== payload.batchRequestId ||
+    job.ownerUid !== auth.uid || meta._isDeleted === true) throw new Error('Authorization failed: publication job mismatch');
+  const frozen = JSON.parse(job.payloadJson);
+  if (frozen.requestId !== job.requestId || frozen.batchRequestId !== job.batchRequestId ||
+    frozen.version !== job.version || frozen.action !== 'generate_pdf') throw new Error('Invalid stored publication job');
+  if (payload.action === 'get_generate_pdf_status') return { job, frozen };
+  if (job.state !== 'pending' || !['approved', 'draft'].includes(meta.status) ||
+    job.sourceSopId !== meta.sopId) throw new Error('Authorization failed: batch is not publishable');
+  const age = Date.now() - Date.parse(job.createdAt);
+  if (!Number.isFinite(age) || age < -60000 || age > 24 * 60 * 60 * 1000) throw new Error('Publication job expired');
+  const locker = String(meta.lockedBy || '').toLowerCase();
+  if (locker && locker !== String(auth.email || '').toLowerCase() &&
+    !(Date.parse(meta.lastActiveAt) < Date.now() - 3 * 60 * 1000)) {
+    throw new Error('Authorization failed: batch locked by another user');
+  }
+  const actual = { ...payload };
+  delete actual.idToken;
+  delete actual.appId;
+  if (stableStringifyForIdempotency(actual) !== stableStringifyForIdempotency(frozen)) {
+    throw new Error('Publication payload differs from stored job');
+  }
+  const detailDoc = fetchFirestoreJson(getFirestoreDocumentUrl(auth.appId, 'results_details', payload.batchRequestId),
+    auth.idToken, 'Publication result lookup', false);
+  const detail = decodePublicationFirestoreFields(detailDoc.fields);
+  if (publicationSourceDigest(meta, detail) !== job.sourceDigest) throw new Error('Publication source changed');
+  if (!Array.isArray(job.includedSamples) || !job.includedSamples.length ||
+    new Set(job.includedSamples).size !== job.includedSamples.length ||
+    job.includedSamples.some(sample => !(meta.sampleList || []).includes(sample) ||
+      (detail.resultData || {})[sample]?.selected === false ||
+      (job.prefix !== 'ALL' && (/^[a-zA-Z]/.test(sample) ? sample[0].toUpperCase() : '') !== job.prefix))) {
+    throw new Error('Invalid publication sample selection');
+  }
+  const sopDoc = fetchFirestoreJson(getFirestoreDocumentUrl(auth.appId, 'sops', meta.sopId),
+    auth.idToken, 'Publication SOP lookup', true);
+  let expectedSop = resolvePublicationSopId(meta, decodePublicationFirestoreFields(sopDoc && sopDoc.fields));
+  if (expectedSop === 'tbvtv-thuc-pham-gcmsms' && detail.page1Data?.printFormType === 'formRutGon') {
+    expectedSop = 'tbvtv-thuc-pham-gcmsms-rut-gon';
+  }
+  if (!expectedSop || payload.sopId !== expectedSop) throw new Error('Publication SOP does not match batch');
+  validatePublicationSampleRows(payload, job, detail);
+  return { job, frozen };
 }
 
 let ACTIVE_REQUEST_TRACE = null;
@@ -544,8 +723,10 @@ function claimGeneratePdfRequest(requestId, fingerprint) {
       if (record.status === 'completed' && record.result) {
         return { replay: true, result: record.result };
       }
-      if (record.status === 'in_progress' && Number(record.expiresAt) > nowMs) {
-        throw new Error(`generate_pdf request is already in progress for requestId ${requestId}`);
+      if (record.status === 'in_progress') {
+        const error = new Error(`generate_pdf request is already in progress or awaiting verification for requestId ${requestId}`);
+        error.code = nowMs - Number(record.updatedAt) <= GENERATE_PDF_IN_PROGRESS_TTL_MS ? 'PROCESSING' : 'UNKNOWN';
+        throw error;
       }
     }
 
@@ -553,9 +734,25 @@ function claimGeneratePdfRequest(requestId, fingerprint) {
       status: 'in_progress',
       fingerprint,
       updatedAt: nowMs,
-      expiresAt: nowMs + GENERATE_PDF_IN_PROGRESS_TTL_MS,
+      expiresAt: nowMs + GENERATE_PDF_COMPLETED_TTL_MS,
     }));
     return { replay: false, result: null };
+  });
+}
+
+function getGeneratePdfStatus(job, frozen) {
+  const fingerprint = buildGeneratePdfFingerprint(frozen.sopId, frozen.metadata, frozen.samples, frozen.version);
+  return withScriptLock(() => {
+    const raw = PropertiesService.getScriptProperties().getProperty(getGeneratePdfIdempotencyKey(job.requestId));
+    if (!raw) {
+      return { code: Date.now() - Date.parse(job.createdAt) <= 24 * 60 * 60 * 1000 && job.state === 'pending'
+        ? 'NOT_FOUND' : 'UNKNOWN' };
+    }
+    const record = JSON.parse(raw);
+    if (record.fingerprint !== fingerprint || Number(record.expiresAt) <= Date.now()) return { code: 'UNKNOWN' };
+    if (record.status === 'completed' && record.result) return { ...record.result, code: 'COMPLETED' };
+    return { code: record.status === 'in_progress' && Date.now() - Number(record.updatedAt) <= GENERATE_PDF_IN_PROGRESS_TTL_MS
+      ? 'PROCESSING' : 'UNKNOWN' };
   });
 }
 
@@ -609,17 +806,12 @@ function executeGeneratePdfIdempotently(requestId, sopId, metadata, samples, ver
     return { ...replayedResult, idempotentReplay: true };
   }
 
+  let result;
   try {
-    const result = generator();
-    completeGeneratePdfRequest(requestId, fingerprint, result);
-    logRequestTrace('generate.idempotency-stored', {
-      reportId: result && (result.docId || result.pdfId),
-      pdfId: result && result.pdfId,
-    });
-    return result;
+    result = generator();
   } catch (error) {
     try {
-      clearGeneratePdfRequestClaim(requestId, fingerprint);
+      if (!error.rollbackIncomplete) clearGeneratePdfRequestClaim(requestId, fingerprint);
     } catch (cleanupError) {
       logRequestTrace('generate.idempotency-cleanup-error', {
         error: getRequestErrorMessage(cleanupError),
@@ -627,6 +819,19 @@ function executeGeneratePdfIdempotently(requestId, sopId, metadata, samples, ver
     }
     throw error;
   }
+  // Once Drive files exist, preserve the claim if storing the outcome fails.
+  // A retry must never create duplicate files from an ambiguous outcome.
+  try {
+    completeGeneratePdfRequest(requestId, fingerprint, result);
+  } catch (error) {
+    error.code = 'UNKNOWN';
+    throw error;
+  }
+  logRequestTrace('generate.idempotency-stored', {
+    reportId: result && (result.docId || result.pdfId),
+    pdfId: result && result.pdfId,
+  });
+  return result;
 }
 
 function getUploadExcelFileType(fileName) {
@@ -891,6 +1096,7 @@ function executeUploadExcelIdempotently(requestId, fingerprint, uploader, rollba
 // ── doPost: main entry point ──────────────────────────────────────────
 function doPost(e) {
   let traceContext = null;
+  let failureCode = 'VALIDATION_ERROR';
   try {
     const payload = JSON.parse(e.postData.contents);
     traceContext = createRequestTraceContext(payload);
@@ -898,7 +1104,10 @@ function doPost(e) {
       logRequestTrace('request.received');
       validateMutationPayload(payload);
       logRequestTrace('request.validated');
+      failureCode = 'AUTHORIZATION_ERROR';
       const authContext = authenticateAndAuthorizeMutation(payload);
+      const publication = payload.action === 'generate_pdf' || payload.action === 'get_generate_pdf_status'
+        ? authorizePublicationJob(payload, authContext) : null;
       updateRequestTrace({
         callerUid: authContext.uid,
         callerRole: authContext.role,
@@ -908,9 +1117,12 @@ function doPost(e) {
       const { requestId, sopId, metadata, samples, action, version, files } = payload;
 
       let result;
+      failureCode = 'FAILED';
       logRequestTrace('dispatch.start');
       if (action === 'generate_pdf') {
-        result = generateReport(sopId, metadata, samples, version, requestId);
+        result = { ...generateReport(sopId, metadata, samples, version, requestId), code: 'COMPLETED' };
+      } else if (action === 'get_generate_pdf_status') {
+        result = getGeneratePdfStatus(publication.job, publication.frozen);
       } else if (action === 'archive_reports') {
         result = archiveReportsAction(files, requestId, authContext);
       } else if (action === 'upload_excel') {
@@ -937,7 +1149,7 @@ function doPost(e) {
     return withRequestTrace(traceContext, () => {
       logRequestTrace('request.error', { error: errorMessage });
       return ContentService
-        .createTextOutput(JSON.stringify({ success: false, requestId: traceContext.requestId, error: errorMessage }))
+        .createTextOutput(JSON.stringify({ success: false, requestId: traceContext.requestId, code: err.code || failureCode, error: errorMessage }))
         .setMimeType(ContentService.MimeType.JSON);
     });
   }
@@ -1052,15 +1264,18 @@ function generateReportFromTemplate(templateId, folder, fileName, renderDocument
 }
 
 function rollbackGeneratedArtifacts(artifacts) {
+  let complete = true;
   for (let i = artifacts.length - 1; i >= 0; i--) {
     const artifact = artifacts[i];
     try {
       artifact.file.setTrashed(true);
       Logger.log(`[ReportRollback] Trashed ${artifact.kind} artifact after generation failure.`);
     } catch (cleanupError) {
+      complete = false;
       Logger.log(`[ReportRollback] Failed to trash ${artifact.kind} artifact: ${cleanupError.message || cleanupError}`);
     }
   }
+  return complete;
 }
 
 function withGeneratedArtifactRollback(callback) {
@@ -1070,7 +1285,10 @@ function withGeneratedArtifactRollback(callback) {
   try {
     return callback();
   } catch (error) {
-    rollbackGeneratedArtifacts(artifacts);
+    if (!rollbackGeneratedArtifacts(artifacts)) {
+      error.rollbackIncomplete = true;
+      error.code = 'UNKNOWN';
+    }
     throw error;
   } finally {
     GENERATED_REPORT_ARTIFACTS = previousArtifacts;
@@ -1081,14 +1299,14 @@ function withGeneratedArtifactRollback(callback) {
 function generateReport(sopId, metadata, samples, version, requestId) {
   validateGeneratePdfPayload({ action: 'generate_pdf', requestId, sopId, metadata, samples, version });
   logRequestTrace('generate.start', { sampleCount: samples.length, version: version || null });
-  return withGeneratedArtifactRollback(() => executeGeneratePdfIdempotently(
+  return executeGeneratePdfIdempotently(
     requestId,
     sopId,
     metadata,
     samples,
     version,
-    () => generateReportCore(sopId, metadata, samples, version)
-  ));
+    () => withGeneratedArtifactRollback(() => generateReportCore(sopId, metadata, samples, version))
+  );
 }
 
 function getPostGenerationRequiredPlaceholders(sopConfig) {

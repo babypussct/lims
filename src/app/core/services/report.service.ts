@@ -6,6 +6,8 @@ import { environment } from '../../../environments/environment';
 import { openInNewTab } from '../../shared/utils/browser-navigation';
 import { AuthService } from './auth.service';
 import { FirebaseService } from './firebase.service';
+import { ReportResult, validateReportResult } from './report-response';
+export type { ReportResult } from './report-response';
 
 export interface SampleResult {
   loSo: string;
@@ -30,25 +32,13 @@ export interface ReportMetadata {
 export interface GenerateReportPayload {
   action: 'generate_pdf';
   requestId: string;
+  batchRequestId: string;
   sopId: string;
   metadata: ReportMetadata;
   samples: SampleResult[];
   version?: number;
 }
 
-
-export interface ReportResult {
-  success: boolean;
-  requestId?: string;
-  docId: string;
-  pdfId: string;
-  docsUrl: string;
-  pdfUrl: string;
-  pdfViewUrl: string;
-  fileName: string;
-  createdAt: string;
-  error?: string;
-}
 
 @Injectable({ providedIn: 'root' })
 export class ReportService {
@@ -87,6 +77,11 @@ export class ReportService {
     }
 
 
+    // Kiểm tra giao dịch đã lưu trên GAS trước khi phát lệnh tạo tệp.
+    const previous = await this.getGenerateReportStatus(payload);
+    if (previous['code'] === 'COMPLETED') return validateReportResult(previous, payload.requestId);
+    if (previous['code'] !== 'NOT_FOUND') throw new Error(this.describePublicationStatus(previous['code']));
+
     // GAS Web App không nhận Content-Type: application/json trực tiếp
     // Cần gửi dưới dạng text/plain để tránh CORS preflight
     const authenticatedPayload = await this.withMutationAuth(payload);
@@ -103,22 +98,48 @@ export class ReportService {
         }).pipe(timeout({ first: this.reportResponseTimeoutMs }))
       );
     } catch (error) {
+      // HTTP timeout or a lost response is not evidence that generation failed.
+      try {
+        const status = await this.getGenerateReportStatus(payload);
+        if (status['code'] === 'COMPLETED') return validateReportResult(status, payload.requestId);
+      } catch {
+        // Preserve the original transport error and the durable job.
+      }
       if (error instanceof TimeoutError) {
-        throw new Error('Hết thời gian chờ phản hồi từ GAS sau 7 phút. GAS có thể vẫn đang tạo PDF; hãy kiểm tra báo cáo trên Drive trước khi thử lại.');
+        throw new Error('Hết thời gian chờ phản hồi từ GAS sau 7 phút. Giao dịch đã được lưu; hãy thử lại để đối chiếu trạng thái trước khi tạo PDF.');
       }
       throw new Error(this.describeReportTransportError(error));
     }
 
-    const result = this.parseReportResponse(rawResponse);
-
-    if (!result.success) {
-      throw new Error(result.error || 'Máy chủ tạo PDF trả trạng thái thất bại nhưng không kèm chi tiết lỗi.');
-    }
-
-    return result;
+    return this.parseReportResponse(rawResponse, payload.requestId);
   }
 
-  private parseReportResponse(rawResponse: string): ReportResult {
+  private async getGenerateReportStatus(payload: GenerateReportPayload): Promise<Record<string, any>> {
+    const authenticated = await this.withMutationAuth({
+      action: 'get_generate_pdf_status', requestId: payload.requestId, batchRequestId: payload.batchRequestId,
+    });
+    const raw = await firstValueFrom(this.http.post(this.GAS_URL, JSON.stringify(authenticated), {
+      headers: new HttpHeaders({ 'Content-Type': 'text/plain' }), responseType: 'text',
+    }).pipe(timeout({ first: 30_000 })));
+    let status: Record<string, any>;
+    try {
+      status = JSON.parse(raw);
+    } catch {
+      throw new Error('Không đọc được trạng thái giao dịch từ GAS.');
+    }
+    if (!status || status['requestId'] !== payload.requestId || status['success'] !== true
+      || !['COMPLETED', 'NOT_FOUND', 'PROCESSING', 'UNKNOWN'].includes(status['code'])) {
+      throw new Error(typeof status?.['error'] === 'string' ? status['error'] : 'GAS chưa trả về trạng thái giao dịch hợp lệ.');
+    }
+    return status;
+  }
+
+  private describePublicationStatus(code: string): string {
+    if (code === 'PROCESSING') return 'GAS đang xử lý giao dịch này. Hãy thử lại để nhận đúng tệp đã tạo.';
+    return 'Chưa xác định được kết quả giao dịch GAS. Cần đối chiếu tệp trên Drive trước khi xử lý tiếp.';
+  }
+
+  private parseReportResponse(rawResponse: string, requestId: string): ReportResult {
     const text = String(rawResponse ?? '').trim();
     if (!text) {
       throw new Error('Máy chủ tạo PDF không trả dữ liệu. Hãy thử lại; nếu lỗi lặp lại, kiểm tra Web App GAS.');
@@ -137,16 +158,7 @@ export class ReportService {
       throw new Error('Không đọc được phản hồi từ máy chủ tạo PDF vì dữ liệu trả về không đúng định dạng JSON.');
     }
 
-    if (!parsed || typeof parsed !== 'object') {
-      throw new Error('Phản hồi từ máy chủ tạo PDF không đúng cấu trúc dữ liệu mong đợi.');
-    }
-
-    const result = parsed as Partial<ReportResult>;
-    if (typeof result.success !== 'boolean') {
-      throw new Error('Phản hồi từ máy chủ tạo PDF thiếu trạng thái success.');
-    }
-
-    return result as ReportResult;
+    return validateReportResult(parsed, requestId);
   }
 
   private describeReportTransportError(error: unknown): string {
@@ -257,6 +269,7 @@ export class ReportService {
     return {
       action: 'generate_pdf',
       requestId,
+      batchRequestId: requestId,
       sopId: 'trifluralin-gcms',
       metadata: {
         ...metadata,

@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { FirebaseService as CoreFirebaseService } from '../../../core/services/firebase.service';
 import { AuthService } from '../../../core/services/auth.service';
-import { doc, getDoc, getDocFromServer, updateDoc, collection, query, orderBy, getDocs, setDoc, deleteDoc, deleteField, onSnapshot, serverTimestamp, writeBatch, runTransaction, DocumentSnapshot, DocumentReference, DocumentData, SetOptions, Transaction } from 'firebase/firestore';
+import { doc, getDoc, getDocFromServer, updateDoc, collection, query, orderBy, getDocs, getDocsFromServer, setDoc, deleteDoc, deleteField, onSnapshot, serverTimestamp, writeBatch, runTransaction, DocumentSnapshot, DocumentReference, DocumentData, SetOptions, Transaction } from 'firebase/firestore';
 import { AnalysisResultDraft } from '../../../core/models/analysis-result.model';
 import { ReportService, GenerateReportPayload } from '../../../core/services/report.service';
 import { ToastService } from '../../../core/services/toast.service';
@@ -12,10 +12,10 @@ import { Request } from '../../../core/models/request.model';
 import { DailyChecklistEntry } from '../../../core/models/daily-checklist.model';
 import { buildDailyChecklistEntry } from '../../../core/utils/daily-checklist-projection';
 import { buildGeneratePdfRequestId, publicationInputSignature, publicationRevision, stableStringify } from './report-request-id';
+import { ReportPublicationJob, publicationJobDigest, publicationJobPayload, assertPublicationJobSize } from './report-publication-job';
 import { getSafeGoogleUrl, sanitizeReportMapUrls } from '../../../shared/utils/report-url';
 import {
   buildReportCoverage,
-  getReportableSamples,
   haveReportInputsChanged,
   invalidatePublishedReports,
   isBatchReportComplete
@@ -49,6 +49,35 @@ export class ResultService {
   private getDocRef(requestId: string) {
     // Tái sử dụng collection 'requests' để có đầy đủ quyền đọc/ghi trên Production
     return doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', requestId);
+  }
+
+  private getPublicationJobRef(requestId: string) {
+    return doc(this.getDocRef(requestId), 'publication_jobs', 'active');
+  }
+
+  async getPendingPublication(requestId: string): Promise<ReportPublicationJob | null> {
+    const snap = await getDocFromServer(this.getPublicationJobRef(requestId));
+    const job = snap.data() as ReportPublicationJob | undefined;
+    return job?.state === 'pending' ? job : null;
+  }
+
+  /** Retain the complete expired job as an immutable audit record before releasing the active slot. */
+  async abandonExpiredPublication(requestId: string, expectedJobId: string): Promise<void> {
+    const uid = this.auth.currentUserUid();
+    if (!uid) throw new Error('Phiên đăng nhập không hợp lệ.');
+    const activeRef = this.getPublicationJobRef(requestId);
+    await runTransaction(this.fb.db, async transaction => {
+      const job = (await transaction.get(activeRef)).data() as ReportPublicationJob | undefined;
+      if (!job || job.state !== 'pending' || job.requestId !== expectedJobId || Date.now() - job.createdAt.toMillis() <= 86_400_000) {
+        throw new Error('Giao dịch đã thay đổi hoặc chưa quá 24 giờ.');
+      }
+      if (job.ownerUid !== uid && !this.auth.isManager()) throw new Error('Chỉ người tạo giao dịch hoặc quản lý mới có thể kết thúc giao dịch này.');
+      const archiveRef = doc(this.getDocRef(requestId), 'publication_jobs', job.requestId);
+      if ((await transaction.get(archiveRef)).exists()) throw new Error('Giao dịch đã có bản ghi lưu trữ.');
+      const abandoned = { ...job, state: 'abandoned', abandonedAt: serverTimestamp(), abandonedBy: uid };
+      transaction.set(archiveRef, abandoned);
+      transaction.update(activeRef, { state: 'abandoned', abandonedAt: serverTimestamp(), abandonedBy: uid });
+    });
   }
 
   private getEditCapability(): ResultEditCapability {
@@ -393,7 +422,7 @@ export class ResultService {
     updateStatus = true,
     statusReason?: string,
     operation: ResultWriteOperation = isManualSave ? 'manual_save' : 'autosave',
-    publicationHistory?: { id: string; data: Record<string, unknown>; expectedRevision: string; legacy?: { id: string; data: Record<string, unknown> }; onCommitted?: (revision: string, inputSignature: string) => void }
+    publicationHistory?: { id: string; data: Record<string, unknown>; expectedRevision: string; job: ReportPublicationJob; legacy?: { id: string; data: Record<string, unknown> }; onCommitted?: (revision: string, inputSignature: string) => void }
   ): Promise<boolean> {
     try {
       const metaRef = this.getDocRef(requestId);
@@ -407,6 +436,9 @@ export class ResultService {
       const metaData = metaSnap.data();
       if (!this.assertWriteAllowed({ id: requestId, ...metaData }, operation, metaData['status'], operation !== 'autosave')) {
         return false;
+      }
+      if (!publicationHistory && await this.getPendingPublication(requestId)) {
+        throw new Error('Mẻ đang có giao dịch xuất phiếu chưa hoàn tất. Hãy khôi phục giao dịch trước khi lưu hoặc sửa dữ liệu.');
       }
       const userName = this.auth.currentUser()?.displayName || 'Unknown';
       const timestampStr = new Date().toISOString();
@@ -680,26 +712,44 @@ export class ResultService {
           if ((await transaction.get(historyRef)).exists()) {
             throw new Error('Phiên bản báo cáo này đã tồn tại. Hãy kiểm tra lịch sử trước khi thử lại.');
           }
+          const jobRef = this.getPublicationJobRef(requestId);
+          const jobSnap = await transaction.get(jobRef);
+          if (stableStringify(jobSnap.data()) !== stableStringify(publicationHistory.job)) {
+            throw new Error('Giao dịch xuất phiếu đã thay đổi.');
+          }
           const legacy = publicationHistory.legacy;
           if (legacy) {
             const legacyRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', requestId, 'history', legacy.id);
             if (!(await transaction.get(legacyRef)).exists()) transaction.set(legacyRef, legacy.data);
           }
           publicationWrites.forEach(write => write(transaction));
+          transaction.update(jobRef, {
+            state: 'committed', historyId: publicationHistory.id,
+            committedAt: serverTimestamp(),
+            docId: publicationHistory.data['docId'], pdfId: publicationHistory.data['pdfId'],
+          });
         });
         // Derive the next expected revision from the committed values, not a subsequent read that could see another writer.
         const committedMeta: Record<string, unknown> = { ...metaData, analysisResultSummary: summaryPayload, status: metaUpdatePayload.status, resultStatusReason: metaUpdatePayload.resultStatusReason };
         delete committedMeta['analysisResult'];
         delete committedMeta['manualEditStartedAt'];
         delete committedMeta['manualEditChangedAt'];
-        publicationHistory.onCommitted?.(publicationRevision(committedMeta, detailPayload), publicationInputSignature(metaData["sampleList"], metaData["sopId"], mergedPage1Data, mergedResultData));
+        try {
+          publicationHistory.onCommitted?.(publicationRevision(committedMeta, detailPayload), publicationInputSignature(metaData["sampleList"], metaData["sopId"], mergedPage1Data, mergedResultData));
+        } catch (error) {
+          console.error('Publication committed; local progress callback failed:', error);
+        }
       } else {
         await batch.commit();
       }
-      await this.dailyChecklistMaterializer.materializeEntryGroupsBestEffort(
-        dailyEntriesByDate,
-        'ResultService.saveDraft'
-      );
+      try {
+        await this.dailyChecklistMaterializer.materializeEntryGroupsBestEffort(
+          dailyEntriesByDate,
+          'ResultService.saveDraft'
+        );
+      } catch (error) {
+        console.error('Result committed; checklist projection failed:', error);
+      }
 
       if (isManualSave) {
         const sopId = metaData['sopId'] || legacyResult['sopId'] || '';
@@ -962,6 +1012,9 @@ export class ResultService {
         throw new Error('Mẻ chạy không tồn tại!');
       }
       const metaData = docSnap.data();
+      if (!detailSnap.exists() || !['approved', 'draft'].includes(metaData['status']) || metaData['_isDeleted'] === true) {
+        throw new Error('Mẻ chạy không có dữ liệu nháp hợp lệ để xuất phiếu.');
+      }
       const revision = publicationRevision(metaData, detailSnap.data());
       if (expectedRevision !== undefined && expectedRevision !== revision) {
         throw new Error('Dữ liệu hoặc phiên bản báo cáo trên máy chủ đã thay đổi. Hãy kiểm tra lịch sử và tạo lượt xuất mới.');
@@ -995,13 +1048,15 @@ export class ResultService {
       const currentVersion = currentDraft.version || 0;
 
       // Xác định version cao nhất đã ghi nhận trong lịch sử append-only (tránh trùng ID sau reset)
-      const existingHistorySnap = await getDocs(collection(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', requestId, 'history'));
+      const existingHistorySnap = await getDocsFromServer(collection(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', requestId, 'history'));
       let maxHistoryVersion = 0;
       const existingHistoryIds = new Set<string>();
+      let currentAllHistory: Record<string, unknown> | undefined;
       existingHistorySnap.forEach(d => {
         existingHistoryIds.add(d.id);
         const v = Number(d.data()?.['version'] || 0);
         if (Number.isFinite(v) && v > maxHistoryVersion) maxHistoryVersion = v;
+        if (d.id === `v${currentVersion}`) currentAllHistory = d.data();
       });
 
       // Xác định xem đây là báo cáo theo nhóm tiền tố hay báo cáo chung (Tất cả mẫu)
@@ -1039,9 +1094,18 @@ export class ResultService {
         }
       } else {
         nextVersion = Math.max(currentVersion + 1, maxHistoryVersion + 1);
+        const scope = JSON.stringify([...(includedSamples || [])].sort());
+        targetReportId = Object.entries(effectiveReports).find(([key, report]) =>
+          (report.prefix || key) === 'ALL'
+          && JSON.stringify([...(report.includedSamples || [])].sort()) === scope
+        )?.[0] || `ALL_${nextVersion}`;
       }
 
       // Gán version vào payload gửi sang Google Apps Script
+      const ownerUid = this.auth.currentUserUid();
+      if (!ownerUid) throw new Error('Phiên đăng nhập không hợp lệ.');
+      const sourceDigest = await publicationJobDigest(metaData, detailSnap.data());
+      payload.batchRequestId = requestId;
       payload.version = nextVersion;
       payload.requestId = buildGeneratePdfRequestId({
         batchRequestId: requestId,
@@ -1051,8 +1115,46 @@ export class ResultService {
         sopId: payload.sopId,
         metadata: payload.metadata,
         samples: payload.samples,
+        sourceDigest,
+        attemptNonce: crypto.randomUUID(),
       });
 
+      const jobRef = this.getPublicationJobRef(requestId);
+      const page1Json = JSON.stringify(draftData.page1Data || currentDraft.page1Data);
+      const proposedJob: Omit<ReportPublicationJob, 'createdAt'> = {
+        requestId: payload.requestId, batchRequestId: requestId, ownerUid, sourceDigest,
+        sourceSopId: String(metaData['sopId']), payloadJson: JSON.stringify(payload), page1Json,
+        prefix: prefix ?? 'ALL', includedSamples: includedSamples || [],
+        reportId: targetReportId, version: nextVersion, state: 'pending',
+      };
+      assertPublicationJobSize(proposedJob.payloadJson, page1Json);
+      const jobId = await runTransaction(this.fb.db, async transaction => {
+        const [latestMeta, latestDetail, previousJob] = await Promise.all([
+          transaction.get(ref), transaction.get(detailRef), transaction.get(jobRef),
+        ]);
+        if (publicationRevision(latestMeta.data(), latestDetail.data()) !== revision) {
+          throw new Error('Dữ liệu mẻ đã thay đổi trước khi gửi GAS.');
+        }
+        const pending = previousJob.data() as ReportPublicationJob | undefined;
+        if (pending?.state === 'pending') {
+          if (pending.ownerUid !== ownerUid || pending.sourceDigest !== sourceDigest
+            || pending.prefix !== proposedJob.prefix
+            || stableStringify(pending.includedSamples) !== stableStringify(proposedJob.includedSamples)) {
+            throw new Error('Mẻ có giao dịch xuất phiếu chưa hoàn tất. Cần khôi phục đúng giao dịch trước.');
+          }
+          return pending.requestId;
+        }
+        transaction.set(jobRef, { ...proposedJob, createdAt: serverTimestamp() });
+        return proposedJob.requestId;
+      });
+      const job = (await getDocFromServer(jobRef)).data() as ReportPublicationJob | undefined;
+      if (!job || job.requestId !== jobId || job.state !== 'pending') {
+        throw new Error('Không xác định được giao dịch xuất phiếu đang chờ.');
+      }
+      payload = publicationJobPayload(job);
+      nextVersion = job.version;
+      targetReportId = job.reportId;
+      draftData = { ...draftData, page1Data: JSON.parse(job.page1Json), resultData: currentDraft.resultData };
       // 2. Gọi API GAS tạo báo cáo PDF
       this.toast.show(`Đang gửi lệnh tạo báo cáo PDF bản v${nextVersion}${isPrefixReport ? ' (nhóm ' + (prefix === '' ? 'Không tiền tố' : prefix) + ')' : ''} sang Google Docs...`, 'info');
       onProgress?.('sending');
@@ -1091,7 +1193,9 @@ export class ResultService {
             } };
           }
         }
-      } else if (currentDraft.pdfUrl) {
+      } else if (currentDraft.pdfUrl && !Object.values(effectiveReports).some(report =>
+        report.prefix === 'ALL' && getSafeGoogleUrl(report.pdfUrl, 'pdf') === getSafeGoogleUrl(currentDraft.pdfUrl, 'pdf')
+      )) {
         const legacyHistoryId = `v${currentVersion}`;
         if (!existingHistoryIds.has(legacyHistoryId)) {
           legacyHistory = { id: legacyHistoryId, data: {
@@ -1110,7 +1214,7 @@ export class ResultService {
       }
 
       // 4. Lưu trạng thái completed + phiên bản mới nhất và dữ liệu backup chi tiết
-      const publishedAt = new Date().toISOString();
+      const publishedAt = response.createdAt;
       const publishedBy = this.auth.currentUser()?.displayName || 'Unknown';
       const inputPage1Data = draftData.page1Data || currentDraft.page1Data;
       const inputResultData = draftData.resultData || currentDraft.resultData;
@@ -1134,6 +1238,7 @@ export class ResultService {
             pdfUrl: response.pdfUrl || null,
             pdfViewUrl: response.pdfViewUrl || null,
             docsUrl: response.docsUrl || null,
+            gasRequestId: job.requestId, docId: response.docId, pdfId: response.pdfId,
             pdfFileName: response.fileName || null,
             pdfCreatedAt: publishedAt,
             version: nextVersion,
@@ -1166,21 +1271,43 @@ export class ResultService {
         };
       } else {
         const allSamplesForAll = docSnap.data()?.['sampleList'] || [];
-        let previousAllIncluded = [...effectiveAllIncludedSamples];
-        if (
-          previousAllIncluded.length === 0
-          && currentDraft.pdfUrl
-          && effectiveAllReportStatus !== 'stale'
-        ) {
-          previousAllIncluded = getReportableSamples(allSamplesForAll);
+        const nextAllIncluded = Array.from(new Set(includedSamples || []));
+        const updatedReports: NonNullable<AnalysisResultDraft['reports']> = { ...effectiveReports };
+        // The old root may contain the union of several PDFs. Only migrate the
+        // exact scope of a matching history entry, never assign that union to a file.
+        const previousPdf = getSafeGoogleUrl(currentDraft.pdfUrl, 'pdf');
+        const historyPdf = getSafeGoogleUrl(currentAllHistory?.['pdfUrl'] as string | undefined, 'pdf');
+        const historySamples = currentAllHistory?.['includedSamples'];
+        if (previousPdf && historyPdf === previousPdf && Array.isArray(historySamples)
+          && historySamples.length > 0 && historySamples.every(sample => typeof sample === 'string')
+          && !Object.values(updatedReports).some(report => getSafeGoogleUrl(report.pdfUrl, 'pdf') === previousPdf)) {
+          const legacyId = `ALL_LEGACY_${currentVersion}`;
+          updatedReports[legacyId] = {
+            id: legacyId, prefix: 'ALL', version: currentVersion,
+            pdfUrl: previousPdf, pdfViewUrl: currentDraft.pdfViewUrl || null,
+            docsUrl: currentDraft.docsUrl || null, pdfFileName: currentDraft.pdfFileName || null,
+            pdfCreatedAt: currentDraft.pdfCreatedAt || currentDraft.updatedAt || publishedAt,
+            status: effectiveAllReportStatus === 'stale' ? 'stale' : 'completed',
+            includedSamples: historySamples,
+          };
         }
-        const nextAllIncluded = Array.from(new Set([
-          ...previousAllIncluded,
-          ...(includedSamples || [])
-        ]));
+        const scope = JSON.stringify([...nextAllIncluded].sort());
+        for (const [key, report] of Object.entries(updatedReports)) {
+          if (key !== targetReportId && report.prefix === 'ALL'
+            && JSON.stringify([...(report.includedSamples || [])].sort()) === scope) {
+            delete updatedReports[key];
+          }
+        }
+        updatedReports[targetReportId] = {
+          id: targetReportId, prefix: 'ALL', version: nextVersion,
+          pdfUrl: response.pdfUrl, pdfViewUrl: response.pdfViewUrl, docsUrl: response.docsUrl,
+          gasRequestId: job.requestId, docId: response.docId, pdfId: response.pdfId,
+          pdfFileName: response.fileName, pdfCreatedAt: publishedAt, publishedBy,
+          status: 'completed', includedSamples: nextAllIncluded,
+        };
         const coverage = buildReportCoverage({
           sampleList: allSamplesForAll,
-          reports: effectiveReports,
+          reports: updatedReports,
           allReportPdfUrl: response.pdfUrl || currentDraft.pdfUrl,
           allReportStatus: 'completed',
           allReportIncludedSamples: nextAllIncluded
@@ -1199,19 +1326,20 @@ export class ResultService {
           pdfFileName: response.fileName || undefined,
           pdfCreatedAt: publishedAt,
           includedSamples: nextAllIncluded,
-          reports: effectiveReports,
+          reports: updatedReports,
           allReportStatus: 'completed'
         };
       }
 
-      const historyDocId = isPrefixReport ? `v${nextVersion}_${targetReportId}` : `v${nextVersion}`;
+      const historyDocId = `v${nextVersion}_${targetReportId}`;
       const historyData = {
         version: nextVersion,
         prefix: isPrefixReport ? (prefix === '' ? '_NO_PREFIX_' : prefix) : 'ALL',
-        reportId: isPrefixReport ? targetReportId : 'ALL',
+        reportId: targetReportId,
         pdfUrl: response.pdfUrl || '',
         pdfViewUrl: response.pdfViewUrl || '',
         docsUrl: response.docsUrl || '',
+        gasRequestId: job.requestId, docId: response.docId, pdfId: response.pdfId,
         pdfFileName: response.fileName || (isPrefixReport ? `KQ_Nhóm_${prefix || 'Không_tiền_tố'}_Bản_v${nextVersion}` : `KQ_Bản_v${nextVersion}`),
         publishedAt,
         publishedBy,
@@ -1227,26 +1355,40 @@ export class ResultService {
         true,
         newStatus === 'completed' ? 'published' : 'publish_partial',
         'publish',
-        { id: historyDocId, data: historyData, expectedRevision: revision, legacy: legacyHistory, onCommitted }
+        { id: historyDocId, data: historyData, expectedRevision: revision, job, legacy: legacyHistory, onCommitted }
       );
       if (!saved) {
-        throw new Error('Không thể lưu đồng thời kết quả xuất bản và lịch sử báo cáo!');
+        // A transaction may have committed even if the client lost its acknowledgement.
+        const historyRef = doc(ref, 'history', historyDocId);
+        const committed = (await getDocFromServer(historyRef)).data();
+        if (committed?.['gasRequestId'] !== job.requestId || committed?.['docId'] !== response.docId
+          || committed?.['pdfId'] !== response.pdfId) {
+          throw new Error('Không thể lưu đồng thời kết quả xuất bản và lịch sử báo cáo!');
+        }
+        const [committedMeta, committedDetail] = await Promise.all([getDocFromServer(ref), getDocFromServer(detailRef)]);
+        const detail = committedDetail.data();
+        onCommitted?.(publicationRevision(committedMeta.data(), detail),
+          publicationInputSignature(committedMeta.data()?.['sampleList'], committedMeta.data()?.['sopId'], detail?.['page1Data'], detail?.['resultData']));
       }
 
       const displayName = prefix !== undefined && prefix !== null && prefix !== 'ALL'
         ? (prefix === '' ? ' (Không tiền tố)' : ` (nhóm ${prefix})`)
         : ' (Tất cả mẫu)';
 
-      const publishEventId = await this.logActivity(
+      try {
+        const publishEventId = await this.logActivity(
         'PUBLISH_RESULT_REPORT',
         `Xuất bản báo cáo kết quả bản v${nextVersion}${displayName}: ${currentDraft.sopName} (Mã yêu cầu: ${requestId})`,
         requestId,
         currentDraft.sopId || '',
         currentDraft.sopName || '',
         { version: nextVersion, reportId: targetReportId, prefix: prefix ?? 'ALL' }
-      );
-      if (publishEventId) {
-        await this.notificationCenter.dispatchActivityProjectionIfEnabled(publishEventId);
+        );
+        if (publishEventId) {
+          await this.notificationCenter.dispatchActivityProjectionIfEnabled(publishEventId);
+        }
+      } catch (error) {
+        console.error('Publication committed; activity notification failed:', error);
       }
 
       this.toast.show(`Báo cáo PDF ${isPrefixReport ? (prefix === '' ? 'Không tiền tố' : 'nhóm ' + prefix) : 'chung'} bản v${nextVersion} đã được tạo và lưu thành công!`, 'success');
@@ -1473,6 +1615,10 @@ export class ResultService {
     initialDraft: AnalysisResultDraft
   ): Promise<AnalysisResultDraft | null> {
     try {
+      if (await this.getPendingPublication(requestId)) {
+        this.toast.show('Mẻ còn giao dịch xuất phiếu đang chờ. Hãy khôi phục giao dịch trước khi đặt lại kết quả.', 'error');
+        return null;
+      }
       const ref = this.getDocRef(requestId);
       const docSnap = await getDoc(ref);
       if (!docSnap.exists()) {
@@ -1553,10 +1699,16 @@ export class ResultService {
               publishedBy: currentDraft.updatedBy || 'Unknown',
               page1DataBackup: rep.publishedBackup?.page1Data || currentDraft.page1Data || {},
               resultDataBackup: rep.publishedBackup?.resultData || currentDraft.resultData || {},
+              ...(rep.gasRequestId && rep.docId && rep.pdfId ? { gasRequestId: rep.gasRequestId, docId: rep.docId, pdfId: rep.pdfId } : {}),
+              includedSamples: rep.includedSamples || [],
               status: 'archived'
             });
           }
-        } else {
+        }
+        if ((currentDraft.pdfUrl || currentDraft.docsUrl) && !Object.values(currentReports2).some(rep =>
+          (currentDraft.pdfUrl && getSafeGoogleUrl(rep.pdfUrl, 'pdf') === getSafeGoogleUrl(currentDraft.pdfUrl, 'pdf')) ||
+          (currentDraft.docsUrl && getSafeGoogleUrl(rep.docsUrl, 'doc') === getSafeGoogleUrl(currentDraft.docsUrl, 'doc'))
+        )) {
           const currentVersion = currentDraft.version || 1;
           await writeArchivalHistory(`v${currentVersion}`, {
             version: currentVersion,

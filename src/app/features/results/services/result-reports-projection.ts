@@ -107,7 +107,13 @@ export function buildBatchReportsProjection(run: any, draft?: any): BatchReports
 
   const cards: ReportCardProjection[] = [];
 
-  if (allPdfUrl || allPdfViewUrl || allDocsUrl) {
+  const rootPdf = getSafeGoogleUrl(allPdfUrl || allPdfViewUrl, 'pdf');
+  const rootRepresented = !!rootPdf && Object.values(reportsMap || {}).some(raw => {
+    const report = raw as any;
+    return report?.prefix === 'ALL' && getSafeGoogleUrl(report.pdfUrl || report.pdfViewUrl, 'pdf') === rootPdf;
+  });
+
+  if (!rootRepresented && (allPdfUrl || allPdfViewUrl || allDocsUrl)) {
     const samples = extractReportSamples(
       {
         includedSamples: allIncluded,
@@ -122,7 +128,7 @@ export function buildBatchReportsProjection(run: any, draft?: any): BatchReports
       kind: 'all',
       prefix: 'ALL',
       title: formatSampleList(samples) || 'Chưa rõ mẫu',
-      subtitle: `Toàn mẻ · ${samples.length} mẫu`,
+      subtitle: `${samples.length === reportableSamples.length ? 'Toàn mẻ' : 'Phiếu chung'} · ${samples.length} mẫu`,
       samples,
       version: summary?.version || run?.analysisResultSummary?.version || run?.analysisResult?.version || 1,
       pdfUrl: allPdfUrl,
@@ -145,10 +151,10 @@ export function buildBatchReportsProjection(run: any, draft?: any): BatchReports
 
     cards.push({
       id: report.id || key,
-      kind: 'group',
+      kind: prefixKey === 'ALL' ? 'all' : 'group',
       prefix: normalizedPrefix,
       title: formatSampleList(samples) || 'Chưa rõ mẫu',
-      subtitle: `${normalizedPrefix === '' ? 'Không tiền tố' : 'Nhóm ' + normalizedPrefix} · ${samples.length} mẫu`,
+      subtitle: `${prefixKey === 'ALL' ? (samples.length === reportableSamples.length ? 'Toàn mẻ' : 'Phiếu chung') : normalizedPrefix === '' ? 'Không tiền tố' : 'Nhóm ' + normalizedPrefix} · ${samples.length} mẫu`,
       samples,
       version: report.version || 1,
       pdfUrl: report.pdfUrl,

@@ -1,18 +1,19 @@
 {
-  "title": "Tối ưu xem, in và kiểm soát xuất phiếu",
+  "title": "Xuất phiếu kết quả an toàn và dễ khôi phục hơn",
   "highlights": [
-    "Tự mở danh sách PDF sau khi xuất nhiều phiếu; điều hướng và in tất cả từ cùng một cửa sổ."
+    "Khi mất kết nối trong lúc tạo phiếu, có thể thử lại để nhận đúng tệp đã tạo.",
+    "Mỗi phiếu xuất riêng ghi nhận đúng danh sách mẫu và phiên bản tương ứng."
   ],
   "features": [
     "Lưu vị trí phiếu qua chuyển hướng xác thực Google Drive và ghi nhật ký yêu cầu in đơn lẻ hoặc in gộp.",
-    "Cảnh báo khi phát hiện phiên bản phiếu mới hơn từ dữ liệu máy chủ."
+    "Tiếp tục giao dịch xuất phiếu đang chờ sau khi tải lại trang."
   ],
   "improvements": [
-    "Ghi kết quả, metadata và lịch sử xuất phiếu trong cùng giao dịch Firestore.",
+    "Đối chiếu mã yêu cầu và liên kết Docs, PDF trước khi ghi nhận phiếu vào lịch sử.",
     "Lưu mức thu phóng PDF, hỗ trợ vừa chiều rộng hoặc vừa trang tùy trình xem."
   ],
   "fixes": [
-    "Kiểm tra revision dữ liệu để chặn retry từ snapshot cũ và xung đột khi xuất phiếu đồng thời.",
-    "Chặn thử lại khi mất snapshot hoặc chỉ số phần xuất không hợp lệ."
+    "Hạn chế tạo phiếu trùng khi thao tác thử lại hoặc mất phản hồi giữa chừng.",
+    "Ngăn ghi nhận phiếu khi dữ liệu kết quả đã thay đổi trong lúc xuất."
   ]
 }

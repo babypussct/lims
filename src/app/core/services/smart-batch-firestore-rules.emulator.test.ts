@@ -3397,7 +3397,7 @@ test('publication commits results and immutable history atomically and rolls bac
   const historyRef = doc(db, `artifacts/${APP_ID}/requests/${requestId}/history/v1`);
   await env.withSecurityRulesDisabled(async context => {
     await setDoc(doc(context.firestore(), requestRef.path), {
-      sopId: 'SOP-01', sopName: 'SOP-01', status: 'draft',
+      sopId: 'SOP-01', sopName: 'SOP-01', status: 'draft', sampleList: ['M01'],
       lastUpdated: Timestamp.now()
     });
   });
@@ -3411,19 +3411,46 @@ test('publication commits results and immutable history atomically and rolls bac
     dailyChecklistMaterializer: { materializeEntryGroupsBestEffort: async () => undefined }
   }) as ResultService;
   const revision = async () => publicationRevision((await getDoc(requestRef)).data(), (await getDoc(detailRef)).data());
+  const jobRef = doc(db, requestRef.path, 'publication_jobs', 'active');
+  const reserve = async (version: number) => {
+    const job = {
+      requestId: `pdf:v3:atomic-publication:v${version}:test`, batchRequestId: requestId,
+      ownerUid: users.batchA.uid, sourceDigest: 'a'.repeat(64), sourceSopId: 'SOP-01',
+      payloadJson: '{}', page1Json: '{}', prefix: 'ALL', includedSamples: ['M01'],
+      reportId: 'ALL_M01', version, state: 'pending' as const,
+    };
+    await assertSucceeds(setDoc(jobRef, { ...job, createdAt: serverTimestamp() }));
+    const createdAt = (await getDoc(jobRef)).data()?.createdAt as Timestamp;
+    return { ...job, createdAt };
+  };
+  const job = await reserve(1);
+  assert.equal(await service.saveDraft(requestId, { resultData: { M01: { value: 'unexpected edit' } } }), false);
+  assert.equal((await getDoc(detailRef)).exists(), false);
+  const reportFields = {
+    reportId: job.reportId, prefix: 'ALL', includedSamples: ['M01'],
+    gasRequestId: job.requestId, docId: 'testDocument123', pdfId: 'testPdfFile123',
+    docsUrl: 'https://docs.google.com/document/d/testDocument123/preview',
+    pdfUrl: 'https://drive.google.com/file/d/testPdfFile123/view',
+  };
+  const reports = { [job.reportId]: { ...reportFields, version: 1, pdfFileName: 'report.pdf', status: 'completed' } };
+  await assertFails(updateDoc(jobRef, { state: 'committed' }));
+  await assertFails(updateDoc(doc(dbFor(users.batchB), jobRef.path), { state: 'committed' }));
+  await assertFails(updateDoc(jobRef, { state: 'abandoned', abandonedBy: users.batchA.uid, abandonedAt: serverTimestamp() }));
   let committedRevision: string | undefined;
   const history = {
     id: 'v1',
+    job,
     expectedRevision: await revision(),
     onCommitted: (value: string) => { committedRevision = value; },
-    data: { version: 1, publishedAt: new Date().toISOString(),
+    data: { ...reportFields, version: 1, publishedAt: new Date().toISOString(),
       publishedBy: users.batchA.displayName, status: 'published',
       resultDataBackup: { M01: { value: '1' } } }
   };
   assert.equal(await service.saveDraft(requestId, {
-    status: 'completed', version: 1, resultData: { M01: { value: '1' } }
+    status: 'completed', version: 1, reports, resultData: { M01: { value: '1' } }
   }, false, true, 'published', 'publish', history), true);
   assert.equal((await getDoc(requestRef)).data()?.status, 'completed');
+  assert.equal((await getDoc(jobRef)).data()?.state, 'committed');
   assert.equal(committedRevision, await revision());
   assert.deepEqual((await getDoc(detailRef)).data()?.resultData, history.data.resultDataBackup);
   assert.deepEqual((await getDoc(historyRef)).data()?.resultDataBackup, history.data.resultDataBackup);
@@ -3447,22 +3474,62 @@ test('publication commits results and immutable history atomically and rolls bac
   assert.equal((await getDoc(doc(db, requestRef.path, 'history', 'v2'))).exists(), false);
   assert.deepEqual((await getDoc(detailRef)).data()?.resultData, history.data.resultDataBackup);
 
-  // Two distinct history IDs cannot both commit from the same baseline.
+  // Two concurrent retries of one reserved job cannot both commit.
+  const secondJob = await reserve(2);
+  const secondFields = { ...reportFields, gasRequestId: secondJob.requestId };
   const baseline = await revision();
-  const outcomes = await Promise.all([2, 3].map(version => service.saveDraft(requestId, {
-    status: 'draft', version, resultData: { M01: { value: String(version) } }
+  const outcomes = await Promise.all(['2', '3'].map(value => service.saveDraft(requestId, {
+    status: 'draft', version: 2, reports: { [job.reportId]: { ...reports[job.reportId], ...secondFields, version: 2 } },
+    resultData: { M01: { value } }
   }, false, true, 'publish_partial', 'publish', {
-    id: 'v' + version,
+    id: 'v2', job: secondJob,
     expectedRevision: baseline,
-    data: { ...history.data, version, resultDataBackup: { M01: { value: String(version) } } }
+    data: { ...history.data, ...secondFields, version: 2, resultDataBackup: { M01: { value } } }
   })));
   assert.equal(outcomes.filter(Boolean).length, 1);
   const winner = outcomes[0] ? 2 : 3;
-  const loser = winner === 2 ? 3 : 2;
-  assert.equal((await getDoc(doc(db, requestRef.path, 'history', 'v' + loser))).exists(), false);
   assert.deepEqual((await getDoc(detailRef)).data()?.resultData, { M01: { value: String(winner) } });
-  assert.deepEqual((await getDoc(doc(db, requestRef.path, 'history', 'v' + winner))).data()?.resultDataBackup,
+  assert.deepEqual((await getDoc(doc(db, requestRef.path, 'history', 'v2'))).data()?.resultDataBackup,
     { M01: { value: String(winner) } });
+  assert.equal((await getDoc(jobRef)).data()?.state, 'committed');
+  assert.equal((await getDoc(jobRef)).data()?.historyId, 'v2');
+});
+
+test('expired publication is archived atomically and only an authorized owner or manager can abandon it', async () => {
+  const requestId = 'expired-publication';
+  const requestPath = `artifacts/${APP_ID}/requests/${requestId}`;
+  const activePath = `${requestPath}/publication_jobs/active`;
+  const job = {
+    requestId: 'pdf:v3:expired-publication:v1:test', batchRequestId: requestId,
+    ownerUid: users.batchA.uid, sourceDigest: 'a'.repeat(64), sourceSopId: 'SOP-01',
+    payloadJson: '{}', page1Json: '{}', prefix: 'ALL', includedSamples: ['M01'],
+    reportId: 'ALL_1', version: 1, state: 'pending', createdAt: Timestamp.fromMillis(Date.now() - 25 * 3600_000),
+  };
+  const archivePath = `${requestPath}/publication_jobs/${job.requestId}`;
+  await env.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, requestPath), { sopId: 'SOP-01', status: 'draft', sampleList: ['M01'] });
+    await setDoc(doc(db, activePath), job);
+  });
+  const abandon = async (user: TestUser) => {
+    const db = dbFor(user);
+    const batch = writeBatch(db);
+    const fields = { state: 'abandoned', abandonedAt: serverTimestamp(), abandonedBy: user.uid };
+    batch.update(doc(db, activePath), fields);
+    batch.set(doc(db, archivePath), { ...job, ...fields });
+    return batch.commit();
+  };
+  const db = dbFor(users.batchA);
+  await assertFails(updateDoc(doc(db, activePath), { state: 'abandoned', abandonedAt: serverTimestamp(), abandonedBy: users.batchA.uid }));
+  await assertFails(abandon(users.batchB));
+  await assertSucceeds(abandon(users.manager));
+  const archived = (await getDoc(doc(db, archivePath))).data();
+  assert.equal(archived?.state, 'abandoned');
+  assert.equal(archived?.abandonedBy, users.manager.uid);
+  assert.equal(archived?.requestId, job.requestId);
+  assert.deepEqual((await getDoc(doc(db, activePath))).data(), archived);
+  await assertFails(deleteDoc(doc(db, archivePath)));
+  await assertFails(updateDoc(doc(db, archivePath), { payloadJson: 'tampered' }));
 });
 
 test('results integrity: privilege separation blocks worksheet bypass, enforces lock/completed on results_details, and keeps history immutable', async () => {

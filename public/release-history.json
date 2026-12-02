@@ -1,5 +1,27 @@
 [
   {
+    "version": "v26.12.02-b01",
+    "date": "2/12/2026",
+    "title": "Xuất phiếu kết quả an toàn và dễ khôi phục hơn",
+    "highlights": [
+      "Khi mất kết nối trong lúc tạo phiếu, có thể thử lại để nhận đúng tệp đã tạo.",
+      "Mỗi phiếu xuất riêng ghi nhận đúng danh sách mẫu và phiên bản tương ứng."
+    ],
+    "features": [
+      "Lưu vị trí phiếu qua chuyển hướng xác thực Google Drive và ghi nhật ký yêu cầu in đơn lẻ hoặc in gộp.",
+      "Tiếp tục giao dịch xuất phiếu đang chờ sau khi tải lại trang."
+    ],
+    "improvements": [
+      "Đối chiếu mã yêu cầu và liên kết Docs, PDF trước khi ghi nhận phiếu vào lịch sử.",
+      "Lưu mức thu phóng PDF, hỗ trợ vừa chiều rộng hoặc vừa trang tùy trình xem."
+    ],
+    "fixes": [
+      "Hạn chế tạo phiếu trùng khi thao tác thử lại hoặc mất phản hồi giữa chừng.",
+      "Ngăn ghi nhận phiếu khi dữ liệu kết quả đã thay đổi trong lúc xuất."
+    ],
+    "releaseOrder": 26120200001
+  },
+  {
     "version": "v26.11.27-b02",
     "date": "27/11/2026",
     "title": "Tối ưu xem, in và kiểm soát xuất phiếu",

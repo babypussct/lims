@@ -62,6 +62,15 @@ test('keeps the key within GAS requestId limits for normal batch IDs', () => {
   assert.ok(requestId.length <= 200);
 });
 
+test('v3 keys bind the saved source and distinguish newly authorized attempts', () => {
+  const input = { ...baseInput(), sourceDigest: 'a'.repeat(64), attemptNonce: 'first' };
+  const id = buildGeneratePdfRequestId(input);
+  assert.match(id, /^pdf:v3:batch-001:v1:[0-9a-f]{16}:[0-9a-f]{16}$/);
+  assert.equal(id, buildGeneratePdfRequestId({ ...input }));
+  assert.notEqual(id, buildGeneratePdfRequestId({ ...input, sourceDigest: 'b'.repeat(64) }));
+  assert.notEqual(id, buildGeneratePdfRequestId({ ...input, attemptNonce: 'second' }));
+});
+
 
 test('publication revision ignores heartbeat timestamps and object key order but detects report or result changes', () => {
   const meta = { status: 'draft', lockedBy: 'test', lastUpdated: 1, lastActiveAt: 2, analysisResultSummary: { version: 1 } };

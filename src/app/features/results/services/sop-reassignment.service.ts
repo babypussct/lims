@@ -186,6 +186,10 @@ export class SopReassignmentService {
     await runTransaction(this.fb.db, async transaction => {
       const freshSnap = await transaction.get(requestRef);
       if (!freshSnap.exists()) throw new Error('Mẻ không còn tồn tại.');
+      const publicationJob = await transaction.get(doc(requestRef, 'publication_jobs', 'active'));
+      if (publicationJob.data()?.['state'] === 'pending') {
+        throw new Error('Mẻ đang có giao dịch xuất phiếu chưa hoàn tất. Hãy khôi phục giao dịch trước khi chuyển SOP.');
+      }
       const fresh = { id: requestId, ...freshSnap.data() } as Request;
       if (fresh.sopId !== expectedSourceSopId) {
         throw new Error('Mẻ đã thay đổi SOP bởi một thao tác khác. Không có dữ liệu nào được cập nhật.');

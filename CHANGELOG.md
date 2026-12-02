@@ -2,7 +2,29 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.11.27-b02
+## Phiên bản hiện tại: v26.12.02-b01
+
+### v26.12.02-b01
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Khi mất kết nối trong lúc tạo phiếu, có thể thử lại để nhận đúng tệp đã tạo.
+- Mỗi phiếu xuất riêng ghi nhận đúng danh sách mẫu và phiên bản tương ứng.
+
+#### ✨ Tính Năng Mới
+
+- Lưu vị trí phiếu qua chuyển hướng xác thực Google Drive và ghi nhật ký yêu cầu in đơn lẻ hoặc in gộp.
+- Tiếp tục giao dịch xuất phiếu đang chờ sau khi tải lại trang.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Đối chiếu mã yêu cầu và liên kết Docs, PDF trước khi ghi nhận phiếu vào lịch sử.
+- Lưu mức thu phóng PDF, hỗ trợ vừa chiều rộng hoặc vừa trang tùy trình xem.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Hạn chế tạo phiếu trùng khi thao tác thử lại hoặc mất phản hồi giữa chừng.
+- Ngăn ghi nhận phiếu khi dữ liệu kết quả đã thay đổi trong lúc xuất.
 
 ### v26.11.27-b02
 

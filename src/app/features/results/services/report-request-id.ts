@@ -59,6 +59,8 @@ export interface GeneratePdfRequestIdInput {
   sopId: string;
   metadata: unknown;
   samples: unknown;
+  sourceDigest?: string;
+  attemptNonce?: string;
 }
 
 /**
@@ -78,7 +80,9 @@ export function buildGeneratePdfRequestId(input: GeneratePdfRequestIdInput): str
     version: input.version,
   }));
 
-  return `pdf:v2:${input.batchRequestId}:v${input.version}:${scopeHash}:${payloadHash}`;
+  return input.sourceDigest
+    ? `pdf:v3:${input.batchRequestId}:v${input.version}:${scopeHash}:${fnv1a64(input.sourceDigest + payloadHash + (input.attemptNonce || ''))}`
+    : `pdf:v2:${input.batchRequestId}:v${input.version}:${scopeHash}:${payloadHash}`;
 }
 
 /** Compare server publication state while ignoring lock heartbeat timestamps. */

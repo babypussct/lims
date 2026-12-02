@@ -7,6 +7,7 @@ import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { StateService } from '../../core/services/state.service';
 import { ResultService } from './services/result.service';
 import { publicationInputSignature } from './services/report-request-id';
+import { publicationJobPayload } from './services/report-publication-job';
 import { MasterTargetService } from '../targets/master-target.service';
 import { AnalysisResultDraft } from '../../core/models/analysis-result.model';
 import { Sop } from '../../core/models/sop.model';
@@ -212,6 +213,7 @@ export class ResultEntryComponent implements OnInit, OnDestroy {
   publishError = signal('');
   publishPlanChunks = signal<string[][]>([]);
   private publishPlan: { requestId: string; signature: string; committedSignature?: string; retryRevision?: string; batchCode: string; sop: string; chunks: { samples: string[]; draft: AnalysisResultDraft; payload: GenerateReportPayload; prefix: string }[] } | null = null;
+  expiredPublicationId = signal<string | null>(null);
   private publishRetryChunkIndex = 0;
   private publishStartedAt = 0;
   private publishElapsedTimer: ReturnType<typeof setInterval> | null = null;
@@ -1027,6 +1029,7 @@ export class ResultEntryComponent implements OnInit, OnDestroy {
     this.publishChunkIndex.set(retryFromChunkIndex + 1);
     this.publishChunkCount.set(1);
     this.publishError.set('');
+    this.expiredPublicationId.set(null);
     this.publishElapsedSeconds.set(0);
     this.publishProgressOpen.set(true);
     this.publishStartedAt = Date.now();
@@ -1043,6 +1046,29 @@ export class ResultEntryComponent implements OnInit, OnDestroy {
   retryPublishProgress() {
     if (this.isPublishing()) return;
     void this.triggerPublishReport(true, this.publishRetryChunkIndex, true);
+  }
+
+  async abandonExpiredPublication() {
+    const jobId = this.expiredPublicationId();
+    if (!jobId || this.isPublishing()) return;
+    const confirmed = await this.confirmation.confirm({
+      message: 'Chỉ kết thúc giao dịch sau khi đã kiểm tra Google Drive và lịch sử xuất phiếu. Giao dịch sẽ được lưu để đối chiếu; các tệp trên Drive vẫn được giữ lại. Sau đó có thể tạo lượt xuất mới.',
+      confirmText: 'Đã đối chiếu, kết thúc giao dịch',
+      isDangerous: true
+    });
+    if (!confirmed || this.isPublishing()) return;
+    this.isPublishing.set(true);
+    try {
+      await this.resultService.abandonExpiredPublication(this.requestId, jobId);
+      this.expiredPublicationId.set(null);
+      this.publishPlan = null;
+      this.publishProgressOpen.set(false);
+      this.toast.show('Đã lưu giao dịch cũ để đối chiếu. Có thể tạo lượt xuất mới.', 'success');
+    } catch (error) {
+      this.toast.show(error instanceof Error ? error.message : 'Không thể kết thúc giao dịch.', 'error');
+    } finally {
+      this.isPublishing.set(false);
+    }
   }
 
   previewPublishedPdf(reportId: string) {
@@ -1235,7 +1261,28 @@ export class ResultEntryComponent implements OnInit, OnDestroy {
     }
 
     const signature = publicationInputSignature(currentRun.sampleList, currentDraft.sopId, currentDraft.page1Data, currentDraft.resultData);
-    const savedPlan = retry ? this.publishPlan : null;
+    let savedPlan = retry ? this.publishPlan : null;
+    if (!savedPlan && !retry) {
+      this.isPublishing.set(true);
+      try {
+        const pending = await this.resultService.getPendingPublication(this.requestId);
+        if (pending) {
+          const payload = publicationJobPayload(pending);
+          savedPlan = {
+            requestId: this.requestId, signature,
+            batchCode: payload.metadata.batchCode || currentRun.inputs?.batchCode || this.requestId,
+            sop: currentDraft.sopName || currentDraft.sopId,
+            chunks: [{ samples: [...pending.includedSamples], prefix: pending.prefix, payload,
+              draft: { ...currentDraft, page1Data: JSON.parse(pending.page1Json) } }],
+          };
+        }
+      } catch (error) {
+        this.toast.show(error instanceof Error ? error.message : 'Không thể kiểm tra giao dịch xuất phiếu đang chờ.', 'error');
+        return;
+      } finally {
+        this.isPublishing.set(false);
+      }
+    }
     if (retry && (!savedPlan || !Number.isInteger(retryFromChunkIndex) || retryFromChunkIndex < 0 || retryFromChunkIndex >= savedPlan.chunks.length)) {
       this.publishError.set('Không còn snapshot hợp lệ để thử lại. Hãy kiểm tra các phiếu đã xuất rồi tạo lượt xuất mới.');
       return;
@@ -1277,6 +1324,12 @@ export class ResultEntryComponent implements OnInit, OnDestroy {
       this.recentPublishedReports.set([]);
       this.recentPublishSamples.set([]);
       this.recentPublishExpected.set(0);
+      if (savedPlan) {
+        this.publishPlan = savedPlan;
+        this.publishPlanChunks.set(savedPlan.chunks.map(chunk => [...chunk.samples]));
+        this.recentPublishSamples.set(savedPlan.chunks.flatMap(chunk => chunk.samples));
+        this.recentPublishExpected.set(savedPlan.chunks.length);
+      }
     }
     this.isPublishing.set(true);
     this.startPublishProgress(retryFromChunkIndex);
@@ -1419,7 +1472,7 @@ export class ResultEntryComponent implements OnInit, OnDestroy {
           throw new Error(`Xuất báo cáo${chunkLabel} thất bại: ${result.error || 'Không xác định được nguyên nhân lỗi.'}`);
         }
         this.recentPublishedReports.update(cards => [...cards.filter(c => c.id !== 'recent_' + chunkIndex), {
-          id: 'recent_' + chunkIndex, kind: 'group', prefix: prefixForReport,
+          id: 'recent_' + chunkIndex, kind: prefixForReport === 'ALL' ? 'all' : 'group', prefix: prefixForReport,
           batchCode: plan.batchCode, sop: plan.sop, publicationId: result.publicationId,
           title: chunk.join(', '), subtitle: 'Phiếu vừa xuất ' + (chunkIndex + 1), samples: [...chunk],
           version: result.version || 1, pdfUrl: result.pdfUrl, pdfViewUrl: result.pdfViewUrl, docsUrl: result.docsUrl,
@@ -1428,7 +1481,8 @@ export class ResultEntryComponent implements OnInit, OnDestroy {
       }
 
       if (lastResult && lastResult.success) {
-        this.draft.update((d: any) => d ? { ...d, status: lastResult.newStatus || 'completed', version: (d.version || 0) + 1 } as any : null);
+        const serverDraft = await this.resultService.getDraft(plan.requestId).catch(() => null);
+        if (serverDraft) this.draft.set(serverDraft);
         this.lastSavedAt.set(new Date());
         this.autoSaveStatus.set('synced');
         try {
@@ -1447,6 +1501,8 @@ export class ResultEntryComponent implements OnInit, OnDestroy {
       const message = error instanceof Error ? error.message : 'Đã xảy ra lỗi không xác định khi xuất bản báo cáo.';
       this.publishError.set(message);
       this.publishProgressState.set(/hết thời gian chờ|timeout/i.test(message) ? 'timeout' : 'error');
+      const pending = await this.resultService.getPendingPublication(this.requestId).catch(() => null);
+      if (pending && Date.now() - pending.createdAt.toMillis() > 86_400_000) this.expiredPublicationId.set(pending.requestId);
     } finally {
       this.stopPublishElapsedTimer();
       this.resumeAutoSave();
