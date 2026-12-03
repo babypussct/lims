@@ -677,3 +677,9 @@ Bản v26.12.03-b03 đưa helper URL báo cáo vào package API để Vercel n�
 
 - Dùng phiên manager và đọc lịch sử ở phạm vi một mẻ hoàn thành. Hai series hiện hành cùng v1 có document lịch sử tương ứng, khớp series/version, định danh tệp Drive và tập mẫu (lần lượt 3 và 4 mẫu).
 - Cả hai document có bản lưu kết quả và dữ liệu trang đầu. Kiểm tra này xác nhận cặp báo cáo và lịch sử ở mức metadata; chưa đối chiếu nội dung PDF theo từng giá trị, đơn vị, qualifier hoặc QC. Không đưa mã mẻ, URL PDF hay dữ liệu mẫu vào repo.
+
+### 12.7 Đối chiếu nội dung PDF Trifluralin GC-MS
+
+- Đọc trực tiếp hai PDF thực v1 trong trình xem LIMS. Dùng bản lưu tương ứng để dựng lại bảng theo helper Trifluralin hiện có, giới hạn bằng tập mẫu đã phát hành. Kiểm tra số thứ tự, mã dòng, ô kết quả và ghi chú.
+- Phiếu nhóm khớp 6/6 dòng, phiếu không tiền tố khớp 7/7 dòng. Tổng cộng khớp 7 dòng mẫu và 6 dòng QC gồm Blank, Spike, FINAL của hai phiếu. Các ô kết quả của mẫu đều trống trong snapshot và trong bảng PDF; kết luận không phát hiện được ghi riêng trên phiếu. ND ở Blank, giá trị định lượng và phần trăm ở Spike/FINAL, cùng R² đều khớp. Đơn vị cột trong PDF là µg/kg và khớp cấu hình GAS tương ứng.
+- Bằng chứng giới hạn ở hai phiếu thuộc cùng mẻ và cùng SOP. Chưa bao phủ mẫu dương tính, ngưỡng định lượng hoặc SOP khác. Không lưu mã mẫu, URL hay PDF nội bộ vào repo.
