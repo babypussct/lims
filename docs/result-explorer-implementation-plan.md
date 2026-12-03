@@ -659,3 +659,9 @@ Index truy vấn mẻ hoàn thành theo `analysisDate` nằm trong cấu hình r
 Bản v26.12.03-b02 bổ sung router QR để giảm số Vercel Functions; các URL QR tiếp tục đi qua cùng handler và kiểm tra phương thức như trước.
 
 Bản v26.12.03-b03 đưa helper URL báo cáo vào package API để Vercel nạp endpoint trực tiếp. Giao diện Angular dùng lại cùng helper qua đường dẫn hiện có.
+
+### 12.4 Kiểm chứng sau deploy v26.12.03-b03
+
+- Production phục vụ v26.12.03-b03. Index Firestore `requests(status ASC, analysisDate DESC)` đã được triển khai và xác minh trạng thái READY. API trả 503 khi tính năng tắt và 405 cho POST, kèm no-store.
+- Baseline Firestore Emulator dùng fixture 310 mẻ cùng ngày, mẻ tổng hợp/con và 105 phiên bản có số. Mỗi thao tác gọi tuần tự 25 lần sau một lần làm nóng, đo bên trong Node. Danh sách p50/p95 15/17 ms (4.360 byte), trang đầu tìm mẫu hiếm 150/176 ms (486 byte, partial), chi tiết 62/64 ms (844 byte), lịch sử 73/80 ms (4.933 byte). Fixture vẫn xác nhận tìm được mẫu hiếm khi theo cursor, phạm vi lịch sử và tài liệu kiểm tra không thay đổi.
+- Số liệu emulator phục vụ baseline kỹ thuật. Benchmark staging, đo cold start, quota, UAT tài khoản thật và đối chiếu fixture snapshot/PDF đã được duyệt vẫn còn mở trước pilot.
