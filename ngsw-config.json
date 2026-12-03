@@ -2,7 +2,7 @@
   "$schema": "./node_modules/@angular/service-worker/config/schema.json",
   "index": "/index.html",
   "appData": {
-    "version": "v26.12.03-b02",
+    "version": "v26.12.03-b03",
     "title": "Nền tảng tra cứu kết quả đã phát hành",
     "features": [
       "Chuẩn bị màn hình tra cứu chỉ đọc cho mẻ hoàn thành, PDF và lịch sử phiên bản.",

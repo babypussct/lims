@@ -10,6 +10,7 @@
   ],
   "improvements": [],
   "fixes": [
-    "Gộp các endpoint đăng nhập QR vào một Vercel Function để đáp ứng hạn mức triển khai, giữ nguyên URL sử dụng."
+    "Gộp các endpoint đăng nhập QR vào một Vercel Function để đáp ứng hạn mức triển khai, giữ nguyên URL sử dụng.",
+    "Đóng gói bộ kiểm tra liên kết PDF cùng API tra cứu để Vercel nạp được endpoint."
   ]
 }

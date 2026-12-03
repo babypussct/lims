@@ -1,5 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import { getSafeGoogleUrl } from '../../src/app/shared/utils/report-url.js';
+import { getSafeGoogleUrl } from './report-url.js';
 
 export type RecordData = Record<string, unknown>;
 export type DateSource = 'analysisDate' | 'approvedAt' | 'timestamp';

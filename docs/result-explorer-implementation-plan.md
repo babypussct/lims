@@ -657,3 +657,5 @@ Bản phát hành đóng gói route, quyền riêng, API chỉ đọc, bộ lọ
 Index truy vấn mẻ hoàn thành theo `analysisDate` nằm trong cấu hình repo. Cần xác minh index đã sẵn sàng trong môi trường đích trước khi bật API. Bản phát hành này không yêu cầu ghi dữ liệu nghiệp vụ.
 
 Bản v26.12.03-b02 bổ sung router QR để giảm số Vercel Functions; các URL QR tiếp tục đi qua cùng handler và kiểm tra phương thức như trước.
+
+Bản v26.12.03-b03 đưa helper URL báo cáo vào package API để Vercel nạp endpoint trực tiếp. Giao diện Angular dùng lại cùng helper qua đường dẫn hiện có.

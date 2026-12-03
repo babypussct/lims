@@ -6,7 +6,7 @@ import type { VercelRequest, VercelResponse } from './_lib/vercel-types.js';
 import { batchItem, canViewResults, cursorBinding, decodeCursor, effectiveDate, eligible, encodeCursor,
   masterMembers, matchesMetadata, object, publication, reportableSamples, samePublication, string, strings, validDate, validId, verifiedMasterScope,
   type ExplorerPublication, type RecordData } from './_lib/result-explorer.js';
-import { getSafeGoogleUrl } from '../src/app/shared/utils/report-url.js';
+import { getSafeGoogleUrl } from './_lib/report-url.js';
 
 class ExplorerError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
