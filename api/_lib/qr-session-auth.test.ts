@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
+import handleQr from '../qr.js';
+import type { VercelResponse } from './vercel-types.js';
 import {
   createQrPollToken,
   hashQrPollToken,
@@ -33,4 +35,26 @@ test('desktop-only poll token never enters the scannable QR payload', () => {
   const qrDataLine = source.split(/\r?\n/).find(line => line.includes('const qrData =')) || '';
   assert.doesNotMatch(qrDataLine, /pollToken/);
   assert.match(source, /'X-QR-Poll-Token': this\.currentPollToken/);
+});
+
+test('QR routes retain their method checks through the Vercel router', async () => {
+  const cases = [
+    ['/api/qr/create', undefined, 'GET', 405],
+    ['/api/qr/approve', undefined, 'GET', 405],
+    ['/api/qr/cancel?sessionId=bad', 'create', 'DELETE', 400],
+    ['/api/qr/status?sessionId=bad', undefined, 'GET', 400],
+    ['/api/qr?operation=status', 'status', 'OPTIONS', 204],
+    ['/api/qr?operation=constructor', 'constructor', 'GET', 404],
+  ] as const;
+  for (const [url, operation, method, expected] of cases) {
+    let statusCode: number | undefined;
+    const response = {
+      status(code: number) { statusCode = code; return this; },
+      json() { return this; },
+      end() { return this; },
+      setHeader() { return this; },
+    } as unknown as VercelResponse;
+    await handleQr({ url, method, headers: {}, query: { operation } }, response);
+    assert.equal(statusCode, expected, url);
+  }
 });

@@ -9,5 +9,7 @@
     "Đối chiếu PDF hiện tại với phiên bản lịch sử và hiển thị cảnh báo khi thiếu dữ liệu đã xác minh."
   ],
   "improvements": [],
-  "fixes": []
+  "fixes": [
+    "Gộp các endpoint đăng nhập QR vào một Vercel Function để đáp ứng hạn mức triển khai, giữ nguyên URL sử dụng."
+  ]
 }

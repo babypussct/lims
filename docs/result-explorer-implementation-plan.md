@@ -655,3 +655,5 @@ Gate 0 vẫn mở: cần fixture PDF + snapshot thật đã ẩn danh cho từng
 Bản phát hành đóng gói route, quyền riêng, API chỉ đọc, bộ lọc mẻ hoàn thành, PDF và lịch sử phiên bản. Triển khai mã qua GitHub/Vercel. Việc bật API và cấp quyền pilot phụ thuộc vào các bước nghiệm thu còn mở. Giữ kết quả số và QC ở chế độ PDF-only cho tới khi có mapping và fixture được duyệt.
 
 Index truy vấn mẻ hoàn thành theo `analysisDate` nằm trong cấu hình repo. Cần xác minh index đã sẵn sàng trong môi trường đích trước khi bật API. Bản phát hành này không yêu cầu ghi dữ liệu nghiệp vụ.
+
+Bản v26.12.03-b02 bổ sung router QR để giảm số Vercel Functions; các URL QR tiếp tục đi qua cùng handler và kiểm tra phương thức như trước.

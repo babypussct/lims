@@ -2,7 +2,27 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.03-b01
+## Phiên bản hiện tại: v26.12.03-b02
+
+### v26.12.03-b02
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Chuẩn bị màn hình tra cứu chỉ đọc cho mẻ hoàn thành, PDF và lịch sử phiên bản.
+- Chức năng cần được bật theo môi trường và cấp quyền tra cứu trước khi sử dụng.
+
+#### ✨ Tính Năng Mới
+
+- Lọc danh sách mẻ theo ngày và thông tin mẫu, SOP hoặc chỉ tiêu.
+- Đối chiếu PDF hiện tại với phiên bản lịch sử và hiển thị cảnh báo khi thiếu dữ liệu đã xác minh.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Không có thay đổi trong nhóm này.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Gộp các endpoint đăng nhập QR vào một Vercel Function để đáp ứng hạn mức triển khai, giữ nguyên URL sử dụng.
 
 ### v26.12.03-b01
 

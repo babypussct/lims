@@ -7,12 +7,12 @@
  * Body: { appId: string }
  * Response: { sessionId: string, nonce: string, expiresAt: number }
  */
-import type { VercelRequest, VercelResponse } from '../_lib/vercel-types.js';
+import type { VercelRequest, VercelResponse } from '../vercel-types.js';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { randomBytes } from 'node:crypto';
-import { enforceQrRateLimit, QrRateLimitError } from '../_lib/qr-rate-limit.js';
-import { initializeFirebaseAdminIfNeeded } from '../_lib/firebase-admin.js';
-import { createQrPollToken, hashQrPollToken } from '../_lib/qr-session-auth.js';
+import { enforceQrRateLimit, QrRateLimitError } from '../qr-rate-limit.js';
+import { initializeFirebaseAdminIfNeeded } from '../firebase-admin.js';
+import { createQrPollToken, hashQrPollToken } from '../qr-session-auth.js';
 
 const SESSION_TTL_MS = 5 * 60 * 1000; // 5 phút
 const RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;

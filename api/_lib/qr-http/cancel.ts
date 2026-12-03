@@ -1,8 +1,8 @@
-import type { VercelRequest, VercelResponse } from '../_lib/vercel-types.js';
+import type { VercelRequest, VercelResponse } from '../vercel-types.js';
 import { getFirestore } from 'firebase-admin/firestore';
-import { initializeFirebaseAdminIfNeeded } from '../_lib/firebase-admin.js';
-import { enforceQrRateLimit, isValidQrSessionId, QrRateLimitError } from '../_lib/qr-rate-limit.js';
-import { readQrPollTokenHeader, verifyQrPollTokenHash } from '../_lib/qr-session-auth.js';
+import { initializeFirebaseAdminIfNeeded } from '../firebase-admin.js';
+import { enforceQrRateLimit, isValidQrSessionId, QrRateLimitError } from '../qr-rate-limit.js';
+import { readQrPollTokenHeader, verifyQrPollTokenHash } from '../qr-session-auth.js';
 
 const APP_ID = process.env['VITE_APP_ID'] || process.env['APP_ID'] || 'lims-cloud-fixed';
 const RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;

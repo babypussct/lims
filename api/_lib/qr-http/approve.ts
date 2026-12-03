@@ -4,11 +4,11 @@
  * Mobile verifies its Firebase identity and consumes the QR nonce exactly once.
  * The desktop-only poll capability never crosses this endpoint.
  */
-import type { VercelRequest, VercelResponse } from '../_lib/vercel-types.js';
+import type { VercelRequest, VercelResponse } from '../vercel-types.js';
 import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
-import { initializeFirebaseAdminIfNeeded } from '../_lib/firebase-admin.js';
-import { isValidQrSessionId } from '../_lib/qr-rate-limit.js';
+import { initializeFirebaseAdminIfNeeded } from '../firebase-admin.js';
+import { isValidQrSessionId } from '../qr-rate-limit.js';
 
 const APP_ID = process.env['VITE_APP_ID'] || process.env['APP_ID'] || 'lims-cloud-fixed';
 
