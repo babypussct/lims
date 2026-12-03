@@ -665,3 +665,10 @@ Bản v26.12.03-b03 đưa helper URL báo cáo vào package API để Vercel n�
 - Production phục vụ v26.12.03-b03. Index Firestore `requests(status ASC, analysisDate DESC)` đã được triển khai và xác minh trạng thái READY. API trả 503 khi tính năng tắt và 405 cho POST, kèm no-store.
 - Baseline Firestore Emulator dùng fixture 310 mẻ cùng ngày, mẻ tổng hợp/con và 105 phiên bản có số. Mỗi thao tác gọi tuần tự 25 lần sau một lần làm nóng, đo bên trong Node. Danh sách p50/p95 15/17 ms (4.360 byte), trang đầu tìm mẫu hiếm 150/176 ms (486 byte, partial), chi tiết 62/64 ms (844 byte), lịch sử 73/80 ms (4.933 byte). Fixture vẫn xác nhận tìm được mẫu hiếm khi theo cursor, phạm vi lịch sử và tài liệu kiểm tra không thay đổi.
 - Số liệu emulator phục vụ baseline kỹ thuật. Benchmark staging, đo cold start, quota, UAT tài khoản thật và đối chiếu fixture snapshot/PDF đã được duyệt vẫn còn mở trước pilot.
+
+### 12.5 Kiểm thử kỹ thuật trên Firebase staging
+
+- Project `lims-activity-stg-260825`: ba index `requests(status ASC, analysisDate DESC|approvedAt DESC|timestamp DESC)` đã xác minh READY.
+- Handler API chạy từ máy kiểm thử, dùng Firebase Auth ID token thật của tài khoản thử và Firestore staging trong namespace riêng. Danh sách và chi tiết mẻ hoàn thành 200, thiếu token 401, mất quyền result_view 403, chi tiết mẻ chưa hoàn thành 404, POST 405. Xác minh no-store, trường fixture ngoài DTO bị loại và thời điểm cập nhật tài liệu mẻ không đổi sau thao tác đọc.
+- 20 lượt gọi danh sách tuần tự sau làm nóng cho p50 511 ms và p95 568 ms, gồm xác minh token và truy vấn staging. Dataset tổng hợp nhỏ; chưa đo cold start Vercel và tải đại diện.
+- Đã xóa một tài khoản và ba document thử. Firebase Authentication staging đã được khởi tạo; provider Email/Password thử nghiệm đã tắt lại. Vẫn cần UAT đối chiếu PDF/snapshot thật và quyết định nghiệp vụ trước rollout production.
