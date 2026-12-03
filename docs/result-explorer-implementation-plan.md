@@ -672,3 +672,8 @@ Bản v26.12.03-b03 đưa helper URL báo cáo vào package API để Vercel n�
 - Handler API chạy từ máy kiểm thử, dùng Firebase Auth ID token thật của tài khoản thử và Firestore staging trong namespace riêng. Danh sách và chi tiết mẻ hoàn thành 200, thiếu token 401, mất quyền result_view 403, chi tiết mẻ chưa hoàn thành 404, POST 405. Xác minh no-store, trường fixture ngoài DTO bị loại và thời điểm cập nhật tài liệu mẻ không đổi sau thao tác đọc.
 - 20 lượt gọi danh sách tuần tự sau làm nóng cho p50 511 ms và p95 568 ms, gồm xác minh token và truy vấn staging. Dataset tổng hợp nhỏ; chưa đo cold start Vercel và tải đại diện.
 - Đã xóa một tài khoản và ba document thử. Firebase Authentication staging đã được khởi tạo; provider Email/Password thử nghiệm đã tắt lại. Vẫn cần UAT đối chiếu PDF/snapshot thật và quyết định nghiệp vụ trước rollout production.
+
+### 12.6 Đối chiếu metadata phiên bản với một mẻ thực
+
+- Dùng phiên manager và đọc lịch sử ở phạm vi một mẻ hoàn thành. Hai series hiện hành cùng v1 có document lịch sử tương ứng, khớp series/version, định danh tệp Drive và tập mẫu (lần lượt 3 và 4 mẫu).
+- Cả hai document có bản lưu kết quả và dữ liệu trang đầu. Kiểm tra này xác nhận cặp báo cáo và lịch sử ở mức metadata; chưa đối chiếu nội dung PDF theo từng giá trị, đơn vị, qualifier hoặc QC. Không đưa mã mẻ, URL PDF hay dữ liệu mẫu vào repo.
