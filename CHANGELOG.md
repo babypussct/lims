@@ -2,7 +2,26 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.03-b03
+## Phiên bản hiện tại: v26.12.03-b04
+
+### v26.12.03-b04
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Tài khoản có quyền tra cứu có thể tìm mẻ hoàn thành và xem PDF cùng lịch sử phiên bản.
+
+#### ✨ Tính Năng Mới
+
+- Tra cứu theo khoảng ngày và thông tin mẫu, SOP hoặc chỉ tiêu.
+- Đối chiếu phiếu đang phát hành với lịch sử và hiển thị cảnh báo khi thiếu dữ liệu đã xác minh.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Không có thay đổi trong nhóm này.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Không có thay đổi trong nhóm này.
 
 ### v26.12.03-b03
 

@@ -2,14 +2,12 @@
   "$schema": "./node_modules/@angular/service-worker/config/schema.json",
   "index": "/index.html",
   "appData": {
-    "version": "v26.12.03-b03",
-    "title": "Nền tảng tra cứu kết quả đã phát hành",
+    "version": "v26.12.03-b04",
+    "title": "Mở tra cứu phiếu kết quả đã phát hành",
     "features": [
-      "Chuẩn bị màn hình tra cứu chỉ đọc cho mẻ hoàn thành, PDF và lịch sử phiên bản.",
-      "Chức năng cần được bật theo môi trường và cấp quyền tra cứu trước khi sử dụng.",
-      "Lọc danh sách mẻ theo ngày và thông tin mẫu, SOP hoặc chỉ tiêu.",
-      "Đối chiếu PDF hiện tại với phiên bản lịch sử và hiển thị cảnh báo khi thiếu dữ liệu đã xác minh.",
-      "Gộp các endpoint đăng nhập QR vào một Vercel Function để đáp ứng hạn mức triển khai, giữ nguyên URL sử dụng."
+      "Tài khoản có quyền tra cứu có thể tìm mẻ hoàn thành và xem PDF cùng lịch sử phiên bản.",
+      "Tra cứu theo khoảng ngày và thông tin mẫu, SOP hoặc chỉ tiêu.",
+      "Đối chiếu phiếu đang phát hành với lịch sử và hiển thị cảnh báo khi thiếu dữ liệu đã xác minh."
     ]
   },
   "assetGroups": [

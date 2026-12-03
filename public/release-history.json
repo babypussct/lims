@@ -1,5 +1,20 @@
 [
   {
+    "version": "v26.12.03-b04",
+    "date": "3/12/2026",
+    "title": "Mở tra cứu phiếu kết quả đã phát hành",
+    "highlights": [
+      "Tài khoản có quyền tra cứu có thể tìm mẻ hoàn thành và xem PDF cùng lịch sử phiên bản."
+    ],
+    "features": [
+      "Tra cứu theo khoảng ngày và thông tin mẫu, SOP hoặc chỉ tiêu.",
+      "Đối chiếu phiếu đang phát hành với lịch sử và hiển thị cảnh báo khi thiếu dữ liệu đã xác minh."
+    ],
+    "improvements": [],
+    "fixes": [],
+    "releaseOrder": 26120300004
+  },
+  {
     "version": "v26.12.03-b03",
     "date": "3/12/2026",
     "title": "Nền tảng tra cứu kết quả đã phát hành",

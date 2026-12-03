@@ -683,3 +683,7 @@ Bản v26.12.03-b03 đưa helper URL báo cáo vào package API để Vercel n�
 - Đọc trực tiếp hai PDF thực v1 trong trình xem LIMS. Dùng bản lưu tương ứng để dựng lại bảng theo helper Trifluralin hiện có, giới hạn bằng tập mẫu đã phát hành. Kiểm tra số thứ tự, mã dòng, ô kết quả và ghi chú.
 - Phiếu nhóm khớp 6/6 dòng, phiếu không tiền tố khớp 7/7 dòng. Tổng cộng khớp 7 dòng mẫu và 6 dòng QC gồm Blank, Spike, FINAL của hai phiếu. Các ô kết quả của mẫu đều trống trong snapshot và trong bảng PDF; kết luận không phát hiện được ghi riêng trên phiếu. ND ở Blank, giá trị định lượng và phần trăm ở Spike/FINAL, cùng R² đều khớp. Đơn vị cột trong PDF là µg/kg và khớp cấu hình GAS tương ứng.
 - Bằng chứng giới hạn ở hai phiếu thuộc cùng mẻ và cùng SOP. Chưa bao phủ mẫu dương tính, ngưỡng định lượng hoặc SOP khác. Không lưu mã mẫu, URL hay PDF nội bộ vào repo.
+
+### 12.8 Rollout tra cứu PDF trên production
+
+Bản v26.12.03-b04 bật API cho tài khoản có quyền hiện hành. Giữ kết quả số và QC theo PDF trong giai đoạn này. Người dùng đã quyết định kết thúc đợt đối chiếu trước rollout và sẽ phản hồi khi phát sinh sai lệch.
