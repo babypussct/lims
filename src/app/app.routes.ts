@@ -153,6 +153,18 @@ export const routes: Routes = [
     data: { permission: PERMISSIONS.SOP_VIEW }
   },
   {
+    path: 'result-explorer',
+    loadComponent: () => import('./features/result-explorer/result-explorer-page.component').then(m => m.ResultExplorerPageComponent),
+    canActivate: [permissionGuard],
+    data: { permission: PERMISSIONS.RESULT_VIEW }
+  },
+  {
+    path: 'result-explorer/:id',
+    loadComponent: () => import('./features/result-explorer/result-explorer-page.component').then(m => m.ResultExplorerPageComponent),
+    canActivate: [permissionGuard],
+    data: { permission: PERMISSIONS.RESULT_VIEW }
+  },
+  {
     path: 'stats',
     loadComponent: () => import('./features/dashboard/statistics.component').then(m => m.StatisticsComponent),
     canActivate: [permissionGuard],

@@ -52,6 +52,7 @@ export const ROUTE_TITLES: Record<string, string> = {
   'master-devices': 'Thiết Bị Phân Tích',
   'sample-description-master': 'Mô Tả Mẫu',
   'results-view': 'Xem Kết Quả',
+  'result-explorer': 'Tra cứu kết quả',
 };
 
 /** Shared page-icon map — FA icon class for each route segment */
@@ -81,6 +82,7 @@ export const ROUTE_ICONS: Record<string, string> = {
   'master-devices': 'fa-microscope',
   'sample-description-master': 'fa-tags',
   'results-view': 'fa-square-poll-vertical',
+  'result-explorer': 'fa-magnifying-glass',
 };
 
 /** Quyền truy cập route dùng chung cho guard-aware navigation/search. */
@@ -100,6 +102,7 @@ export const ROUTE_ACCESS: Partial<Record<string, NavigationAccess>> = {
   'sample-description-master': 'role:manager',
   'requests': PERMISSIONS.SOP_VIEW,
   'results': PERMISSIONS.SOP_VIEW,
+  'result-explorer': PERMISSIONS.RESULT_VIEW,
   'stats': PERMISSIONS.REPORT_VIEW,
   'labels': PERMISSIONS.INVENTORY_VIEW,
   'editor': PERMISSIONS.SOP_EDIT
@@ -112,6 +115,7 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
     icon: 'fa-chart-pie',
     items: [
       { id: 'stats', name: 'Báo Cáo', icon: 'fa-chart-pie', path: 'stats', activeMatch: ['/stats'], access: PERMISSIONS.REPORT_VIEW, lockPermission: PERMISSIONS.REPORT_VIEW },
+      { id: 'result-explorer', name: 'Tra cứu kết quả', icon: 'fa-magnifying-glass', path: 'result-explorer', activeMatch: ['/result-explorer'], access: PERMISSIONS.RESULT_VIEW, lockPermission: PERMISSIONS.RESULT_VIEW },
       { id: 'duty-stats', name: 'Lịch Trực', icon: 'fa-user-clock', path: 'duty-stats', activeMatch: ['/duty-stats'] },
       { id: 'documents', name: 'Phiếu Giao Nhận Mẫu', icon: 'fa-file-signature', path: 'documents', activeMatch: ['/documents'] }
     ]

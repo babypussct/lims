@@ -1,5 +1,21 @@
 [
   {
+    "version": "v26.12.03-b01",
+    "date": "3/12/2026",
+    "title": "Nền tảng tra cứu kết quả đã phát hành",
+    "highlights": [
+      "Chuẩn bị màn hình tra cứu chỉ đọc cho mẻ hoàn thành, PDF và lịch sử phiên bản.",
+      "Chức năng cần được bật theo môi trường và cấp quyền tra cứu trước khi sử dụng."
+    ],
+    "features": [
+      "Lọc danh sách mẻ theo ngày và thông tin mẫu, SOP hoặc chỉ tiêu.",
+      "Đối chiếu PDF hiện tại với phiên bản lịch sử và hiển thị cảnh báo khi thiếu dữ liệu đã xác minh."
+    ],
+    "improvements": [],
+    "fixes": [],
+    "releaseOrder": 26120300001
+  },
+  {
     "version": "v26.12.02-b01",
     "date": "2/12/2026",
     "title": "Xuất phiếu kết quả an toàn và dễ khôi phục hơn",

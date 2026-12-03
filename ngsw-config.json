@@ -2,14 +2,13 @@
   "$schema": "./node_modules/@angular/service-worker/config/schema.json",
   "index": "/index.html",
   "appData": {
-    "version": "v26.12.02-b01",
-    "title": "Xuất phiếu kết quả an toàn và dễ khôi phục hơn",
+    "version": "v26.12.03-b01",
+    "title": "Nền tảng tra cứu kết quả đã phát hành",
     "features": [
-      "Khi mất kết nối trong lúc tạo phiếu, có thể thử lại để nhận đúng tệp đã tạo.",
-      "Mỗi phiếu xuất riêng ghi nhận đúng danh sách mẫu và phiên bản tương ứng.",
-      "Lưu vị trí phiếu qua chuyển hướng xác thực Google Drive và ghi nhật ký yêu cầu in đơn lẻ hoặc in gộp.",
-      "Tiếp tục giao dịch xuất phiếu đang chờ sau khi tải lại trang.",
-      "Đối chiếu mã yêu cầu và liên kết Docs, PDF trước khi ghi nhận phiếu vào lịch sử."
+      "Chuẩn bị màn hình tra cứu chỉ đọc cho mẻ hoàn thành, PDF và lịch sử phiên bản.",
+      "Chức năng cần được bật theo môi trường và cấp quyền tra cứu trước khi sử dụng.",
+      "Lọc danh sách mẻ theo ngày và thông tin mẫu, SOP hoặc chỉ tiêu.",
+      "Đối chiếu PDF hiện tại với phiên bản lịch sử và hiển thị cảnh báo khi thiếu dữ liệu đã xác minh."
     ]
   },
   "assetGroups": [

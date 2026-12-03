@@ -11,6 +11,33 @@ import {
 const formatDate = (value: string) => value;
 const getRunDate = () => '2026-07-28';
 
+test('Trifluralin candidate mapping preserves published sample scope, zero, qualifiers and group QC', () => {
+  const sampleList = ['A001', 'A002', 'A003', 'A004', 'A005', 'A006', 'B001'];
+  const resultData = {
+    A001: { selected: true, kqTrifluralin: 0 },
+    A002: { selected: true, kqTrifluralin: 'ND' },
+    A003: { selected: true, kqTrifluralin: '<0.50' },
+    A004: { selected: true, kqTrifluralin: 'N/A' },
+    A005: { selected: true, kqTrifluralin: '' },
+    A006: { selected: false, kqTrifluralin: '999' },
+    B001: { selected: true, kqTrifluralin: '888' },
+    QC_BLANK: { kqTrifluralin: 0 },
+    QC_SPIKE: { kqTrifluralin: '5.00' },
+    QC_FINAL_QC_: { kqTrifluralin: '4.50' },
+    QC_FINAL_QC_A: { kqTrifluralin: '4.75' },
+    QC_FINAL_QC_B: { kqTrifluralin: '9.99' },
+  };
+  const payload = buildTrifluralinPdfPayload({ page1Data: {}, resultData }, { sampleList }, 'A', formatDate, getRunDate);
+  assert.equal(payload.sopId, 'trifluralin-gcms');
+  assert.deepEqual(payload.samples.map((row: { maSoMau: string; kqTrifluralin: unknown }) =>
+    [row.maSoMau, row.kqTrifluralin]), [
+    ['Blank', 0], ['Spike', '5.00'], ['A001', 0], ['A002', 'ND'], ['A003', '<0.50'],
+    ['A004', ''], ['A005', ''], ['FINAL', '4.75'],
+  ]);
+  // The renderer collapses N/A and blank into the same cell. Historical
+  // extraction cannot infer a distinct printed value from that cell alone.
+});
+
 function buildPayload(sampleList: string[]) {
   const resultData = Object.fromEntries(sampleList.map((sample, index) => [
     sample,

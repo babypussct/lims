@@ -1,0 +1,169 @@
+import '@angular/compiler';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Injector, runInInjectionContext, signal, ɵChangeDetectionScheduler as ChangeDetectionScheduler,
+  ɵEffectScheduler as EffectScheduler, ɵMicrotaskEffectScheduler as MicrotaskEffectScheduler,
+  ɵPendingTasksInternal as PendingTasksInternal } from '@angular/core';
+import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
+import { BehaviorSubject } from 'rxjs';
+import { AuthService } from '../../core/services/auth.service';
+import { ResultExplorerPageComponent } from './result-explorer-page.component';
+import { ExplorerApiError, ResultExplorerApiService, type ExplorerBatch, type ExplorerPage, type ExplorerPublication, type ExplorerWarning } from './result-explorer-api.service';
+
+function fixture() {
+  const uid = signal<string | null>('user-a');
+  const permission = signal(true);
+  const queryParamMap = new BehaviorSubject(convertToParamMap({ from: '2026-12-01', to: '2026-12-03' }));
+  const paramMap = new BehaviorSubject(convertToParamMap({}));
+  const calls: { signal: AbortSignal; resolve: (page: ExplorerPage<ExplorerBatch>) => void; reject: (error: Error) => void }[] = [];
+  const publicationCalls: { signal: AbortSignal; owner: string; series: string; version: number;
+    resolve: (result: { publication: ExplorerPublication; warnings: ExplorerWarning[] }) => void }[] = [];
+  const injector = Injector.create({ providers: [
+    { provide: AuthService, useValue: { currentUserUid: uid, hasPermission: () => permission() } },
+    { provide: ActivatedRoute, useValue: { paramMap, queryParamMap } },
+    { provide: Router, useValue: { navigate: async () => true } },
+    { provide: ResultExplorerApiService, useValue: { batches: (_filters: unknown, _cursor: unknown, request: AbortSignal) =>
+      new Promise<ExplorerPage<ExplorerBatch>>((resolve, reject) => calls.push({ signal: request, resolve, reject })),
+      currentPublication: (_id: string, owner: string, series: string, version: number, request: AbortSignal) =>
+        new Promise<{ publication: ExplorerPublication; warnings: ExplorerWarning[] }>(resolve =>
+          publicationCalls.push({ signal: request, owner, series, version, resolve })) } },
+    { provide: ChangeDetectionScheduler, useValue: { notify() {}, runningTick: false } },
+    PendingTasksInternal, { provide: EffectScheduler, useClass: MicrotaskEffectScheduler },
+  ] });
+  const component = runInInjectionContext(injector, () => new ResultExplorerPageComponent());
+  const flush = () => injector.get(EffectScheduler).flush();
+  component.setOffline(false);
+  flush();
+  return { component, uid, permission, queryParamMap, calls, publicationCalls, flush, destroy: () => injector.destroy() };
+}
+
+function page(id: string): ExplorerPage<ExplorerBatch> {
+  return { items: [{ requestId: id, batchCode: id, sopId: '', sopName: '', analyst: '', effectiveDate: null,
+    dateSource: null, sampleCount: 1 }], nextCursor: null, hasMore: false, completeness: 'complete', warnings: [] };
+}
+
+test('current publication selection uses owner, series and version and clears warnings on tab change', async () => {
+  const f = fixture();
+  try {
+    const report: ExplorerPublication = { ownerRequestId: 'owner', seriesId: 'group', historyId: null, version: 2,
+      samples: ['S1'], pdfUrl: 'https://drive.google.com/file/d/abcdefghijk/view', publishedAt: null, stale: false, sourceKind: 'pdf-only' };
+    const historical = { ...report, historyId: 'v2_group' };
+    f.component.selected.set('child');
+    f.component.detail.set({ batch: page('child').items[0], samples: ['S1'], publications: [report], historyOwners: [], warnings: [] });
+    const pending = f.component.openPublication(report);
+    const call = f.publicationCalls[0];
+    assert.deepEqual([call.owner, call.series, call.version], ['owner', 'group', 2]);
+    f.component.switchTab('qc');
+    assert.equal(call.signal.aborted, true);
+    call.resolve({ publication: historical, warnings: [{ code: 'OLD', message: 'old' }] });
+    await pending;
+    assert.equal(f.component.selectedPublication(), null);
+    assert.deepEqual(f.component.publicationWarnings(), []);
+    f.component.switchTab('pdf');
+    const selected = f.component.openPublication(report);
+    f.publicationCalls[1].resolve({ publication: historical, warnings: [{ code: 'SNAPSHOT_UNVERIFIED', message: 'PDF-only' }] });
+    await selected;
+    assert.equal(f.component.selectedPublication()?.historyId, 'v2_group');
+    assert.equal(f.component.publicationWarnings()[0].code, 'SNAPSHOT_UNVERIFIED');
+    f.component.closePublication();
+    assert.deepEqual(f.component.publicationWarnings(), []);
+  } finally { f.destroy(); }
+});
+
+test('switching accounts immediately hides previous results and discards aborted responses', async () => {
+  const f = fixture();
+  try {
+    assert.equal(f.calls.length, 1);
+    f.calls[0].resolve({ ...page('old-account'), nextCursor: 'next', hasMore: true });
+    await Promise.resolve();
+    assert.equal(f.component.batches()[0]?.requestId, 'old-account');
+    void f.component.loadList(true);
+    const oldRequest = f.calls[1];
+    assert.equal(f.component.batches()[0]?.requestId, 'old-account');
+    f.uid.set('user-b');
+    assert.equal(f.component.allowed(), false);
+    f.flush();
+    assert.equal(oldRequest.signal.aborted, true);
+    assert.deepEqual(f.component.batches(), []);
+    assert.equal(f.component.allowed(), true);
+    oldRequest.resolve(page('late-old-account'));
+    f.calls[2].resolve(page('new-account'));
+    await Promise.resolve();
+    assert.deepEqual(f.component.batches().map(item => item.requestId), ['new-account']);
+  } finally { f.destroy(); }
+});
+
+test('API bypasses the service worker and discards an error body resolved after account switch', async () => {
+  const uid = signal<string | null>('user-a');
+  const injector = Injector.create({ providers: [
+    { provide: AuthService, useValue: { currentUserUid: uid, getIdToken: async () => 'fixture-token' } },
+  ] });
+  const api = runInInjectionContext(injector, () => new ResultExplorerApiService());
+  const originalFetch = globalThis.fetch;
+  let resolveBody!: (body: unknown) => void;
+  let bodyStarted!: () => void;
+  const started = new Promise<void>(resolve => { bodyStarted = resolve; });
+  const body = new Promise<unknown>(resolve => { resolveBody = resolve; });
+  const controller = new AbortController();
+  globalThis.fetch = async (url, options) => {
+    assert.match(String(url), /^\/api\/result-explorer\?/);
+    assert.equal(options?.method, 'GET');
+    assert.equal(options?.cache, 'no-store');
+    assert.equal(new Headers(options?.headers).get('ngsw-bypass'), 'true');
+    assert.equal(new Headers(options?.headers).get('Authorization'), 'Bearer fixture-token');
+    assert.equal(options?.signal, controller.signal);
+    const response = new Response(null, { status: 403 });
+    response.json = () => { bodyStarted(); return body; };
+    return response;
+  };
+  try {
+    const request = api.batches({ from: '2026-12-01', to: '2026-12-03', search: '' }, null, controller.signal);
+    await started;
+    uid.set('user-b');
+    resolveBody({ error: 'denied for user-a' });
+    await assert.rejects(request, { name: 'AbortError' });
+  } finally {
+    globalThis.fetch = originalFetch;
+    injector.destroy();
+  }
+});
+
+test('filter changes abort the previous request and offline transitions clear results and reload', async () => {
+  const f = fixture();
+  try {
+    f.queryParamMap.next(convertToParamMap({ from: '2026-12-01', to: '2026-12-03', search: 'new' }));
+    assert.equal(f.calls[0].signal.aborted, true);
+    f.calls[1].resolve(page('new-filter'));
+    f.calls[0].resolve(page('old-filter'));
+    await Promise.resolve();
+    assert.deepEqual(f.component.batches().map(item => item.requestId), ['new-filter']);
+    f.component.setOffline(true);
+    assert.equal(f.component.allowed(), false);
+    assert.deepEqual(f.component.batches(), []);
+    f.component.setOffline(false);
+    f.flush();
+    assert.equal(f.calls.length, 3);
+    assert.equal(f.component.allowed(), true);
+  } finally { f.destroy(); }
+});
+
+test('server denial clears results until retry and local permission revocation hides data immediately', async () => {
+  const f = fixture();
+  try {
+    f.calls[0].reject(new ExplorerApiError(403, 'denied'));
+    await Promise.resolve();
+    assert.equal(f.component.denied(), true);
+    assert.equal(f.component.allowed(), false);
+    f.flush();
+    assert.deepEqual(f.component.batches(), []);
+    f.component.retryAccess();
+    f.flush();
+    assert.equal(f.calls.length, 2);
+    f.calls[1].resolve(page('allowed'));
+    await Promise.resolve();
+    f.permission.set(false);
+    assert.equal(f.component.allowed(), false);
+    f.flush();
+    assert.deepEqual(f.component.batches(), []);
+  } finally { f.destroy(); }
+});

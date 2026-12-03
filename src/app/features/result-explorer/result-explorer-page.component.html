@@ -1,0 +1,182 @@
+<div class="space-y-4 text-slate-800 dark:text-slate-100">
+  <app-page-header title="Tra cứu kết quả" subtitle="Mẻ hoàn thành · Phiếu đã phát hành" icon="fa-magnifying-glass" />
+  @if (!allowed()) {
+    <app-empty-state icon="fa-lock" [title]="offline() ? 'Đang ngoại tuyến' : 'Tra cứu chưa khả dụng'"
+      [message]="offline() ? 'Kết nối lại để tải dữ liệu từ máy chủ.' : 'Kiểm tra phiên đăng nhập và quyền tra cứu kết quả.'">
+      @if (denied()) {
+        <app-button emptyStateActions variant="secondary" (click)="retryAccess()">Thử lại</app-button>
+      }
+    </app-empty-state>
+  } @else {
+    <form (ngSubmit)="applyFilters()">
+      <app-toolbar>
+        <div toolbarSearch>
+          <label for="explorer-search" class="block text-xs font-semibold mb-1">Mã mẻ, mẫu, SOP hoặc chỉ tiêu</label>
+          <input id="explorer-search" type="search" maxlength="120" [ngModel]="filters().search" (ngModelChange)="updateFilter('search', $event)" name="search"
+            class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800" placeholder="Nhập từ khóa tra cứu" />
+        </div>
+        <div toolbarFilters class="flex flex-wrap gap-2">
+          <label class="text-xs font-semibold">Từ ngày
+            <app-date-picker name="from" [ngModel]="filters().from" (ngModelChange)="updateFilter('from', $event)" ariaLabel="Từ ngày" />
+          </label>
+          <label class="text-xs font-semibold">Đến ngày
+            <app-date-picker name="to" [ngModel]="filters().to" (ngModelChange)="updateFilter('to', $event)" ariaLabel="Đến ngày" />
+          </label>
+        </div>
+        <app-button toolbarActions type="submit">Tra cứu</app-button>
+      </app-toolbar>
+    </form>
+    <div class="grid min-w-0 gap-4 lg:grid-cols-[minmax(260px,1fr)_minmax(0,2fr)]">
+      <section [class.hidden]="!!selected()" class="min-w-0 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-700 dark:bg-slate-900 lg:!block" aria-label="Danh sách mẻ hoàn thành">
+        <div class="flex items-center justify-between gap-2 pb-3">
+          <h2 class="font-bold">Mẻ hoàn thành <span class="text-sm font-normal text-slate-500 dark:text-slate-400">({{ batches().length }} đã tải)</span></h2>
+          <app-button size="sm" variant="ghost" [loading]="listBusy()" (click)="loadList(false)">Tải lại</app-button>
+        </div>
+        @for (warning of listWarnings(); track warning.code) {
+          <p role="status" class="mb-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">{{ warning.message }}</p>
+        }
+        @if (listError()) {
+          <p role="alert" class="mb-2 text-sm text-rose-700 dark:text-rose-300">{{ listError() }}</p>
+        }
+        @if (listBusy() && !batches().length) {
+          <p role="status" class="p-4 text-sm">Đang tải danh sách…</p>
+        } @else if (!batches().length && !listError() && !partial() && !listCursor()) {
+          <app-empty-state title="Không tìm thấy mẻ" message="Thử thay đổi khoảng ngày hoặc từ khóa." />
+        }
+        <div class="space-y-2">
+          @for (batch of batches(); track batch.requestId) {
+            <button type="button" (click)="select(batch.requestId)" [attr.aria-pressed]="selected() === batch.requestId"
+              class="w-full rounded-xl border border-slate-200 p-3 text-left hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+              [class.border-indigo-500]="selected() === batch.requestId">
+              <span class="block break-words font-bold">{{ batch.batchCode }}</span>
+              <span class="block break-words text-sm text-slate-600 dark:text-slate-300">{{ batch.sopName || batch.sopId || 'Chưa ghi nhận SOP' }}</span>
+              <span class="mt-2 flex flex-wrap gap-x-3 text-xs text-slate-500 dark:text-slate-400">
+                <span>{{ batch.effectiveDate || 'Chưa ghi nhận ngày' }}</span><span>{{ batch.sampleCount }} mẫu</span>
+                @if (batch.analyst) { <span>{{ batch.analyst }}</span> }
+              </span>
+            </button>
+          }
+        </div>
+        @if (listCursor()) {
+          <div class="mt-3 flex justify-center"><app-button variant="secondary" [loading]="listBusy()" (click)="loadList(true)">Tải thêm</app-button></div>
+        }
+      </section>
+      <section [class.hidden]="!selected()" class="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900 lg:!block" aria-label="Chi tiết mẻ">
+        @if (selected()) {
+          <div class="mb-3 flex flex-wrap gap-2">
+            <app-button variant="secondary" size="sm" (click)="select('')"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Danh sách</app-button>
+            <app-button variant="ghost" size="sm" [loading]="detailBusy()" (click)="loadDetail()">Tải lại</app-button>
+          </div>
+          @if (detailBusy()) { <p role="status" class="p-4 text-sm">Đang tải chi tiết…</p> }
+          @if (detailError()) { <p role="alert" class="text-sm text-rose-700 dark:text-rose-300">{{ detailError() }}</p> }
+          @if (detail(); as current) {
+            <h2 class="break-words text-lg font-bold">{{ current.batch.batchCode }}</h2>
+            <p class="mt-1 break-words text-sm text-slate-600 dark:text-slate-300">{{ current.batch.sopName || current.batch.sopId }}</p>
+            <div class="my-3 flex flex-wrap gap-2 text-xs">
+              <span class="rounded-full bg-emerald-50 px-3 py-1 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">Hoàn thành</span>
+              <span class="rounded-full bg-slate-100 px-3 py-1 dark:bg-slate-800">{{ current.batch.effectiveDate || 'Chưa ghi nhận ngày' }}</span>
+              <span class="rounded-full bg-slate-100 px-3 py-1 dark:bg-slate-800">{{ current.samples.length }} mẫu có phạm vi xác minh</span>
+            </div>
+            @for (warning of current.warnings; track warning.code) {
+              <p role="status" class="mb-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">{{ warning.message }}</p>
+            }
+            <nav aria-label="Nội dung chi tiết" class="my-4 flex flex-wrap gap-2 border-b border-slate-200 pb-2 dark:border-slate-700">
+              @for (option of tabs; track option.id) {
+                <button type="button" [attr.aria-pressed]="tab() === option.id" (click)="switchTab(option.id)"
+                  class="rounded-xl px-3 py-2 text-sm font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
+                  [class.text-indigo-600]="tab() === option.id" [class.dark:text-indigo-300]="tab() === option.id">{{ option.label }}</button>
+              }
+            </nav>
+            @switch (tab()) {
+              @case ('results') {
+                <app-empty-state title="Chưa có dữ liệu số xác minh" message="Đối chiếu kết quả theo phiên bản PDF đã phát hành." icon="fa-file-circle-check">
+                  <app-button emptyStateActions variant="secondary" (click)="switchTab('pdf')">Xem PDF</app-button>
+                </app-empty-state>
+              }
+              @case ('qc') {
+                <app-empty-state title="Chưa xác minh được QC" message="Dữ liệu QC sẽ được hiển thị khi mapping SOP và snapshot được xác nhận." />
+              }
+              @case ('pdf') {
+                <ng-container [ngTemplateOutlet]="selectedPublicationPanel" />
+                @for (report of current.publications; track $index) {
+                  <ng-container [ngTemplateOutlet]="publicationCard" [ngTemplateOutletContext]="{ $implicit: report }" />
+                  @if (report.seriesId && report.version && report.pdfUrl) {
+                    <app-button size="sm" variant="secondary" (click)="openPublication(report)">Kiểm tra phiên bản phát hành</app-button>
+                  }
+                } @empty {
+                  <app-empty-state title="Chưa có phiếu xác minh phạm vi" message="Không tìm thấy phiếu đủ điều kiện hiển thị." />
+                }
+              }
+              @case ('history') {
+                @if (current.historyOwners.length) {
+                  <label class="text-sm font-semibold">Nguồn lịch sử
+                    <select [ngModel]="historyOwner()" (ngModelChange)="changeOwner($event)" class="ml-2 rounded-xl border border-slate-200 bg-white p-2 dark:border-slate-700 dark:bg-slate-800">
+                      @for (owner of current.historyOwners; track owner.id) {
+                        <option [value]="owner.id">{{ owner.master ? 'Mẻ tổng hợp' : 'Mẻ hiện tại' }}</option>
+                      }
+                    </select>
+                  </label>
+                  <app-button variant="ghost" size="sm" [loading]="historyBusy()" (click)="loadHistory(false)">Tải lại</app-button>
+                  @for (warning of historyWarnings(); track warning.code) {
+                    <p role="status" class="my-2 text-sm text-amber-800 dark:text-amber-200">{{ warning.message }}</p>
+                  }
+                  @if (historyError()) { <p role="alert" class="my-2 text-sm text-rose-700 dark:text-rose-300">{{ historyError() }}</p> }
+                  @if (historyBusy()) { <p role="status" class="my-2 text-sm">Đang tải lịch sử…</p> }
+                  <ng-container [ngTemplateOutlet]="selectedPublicationPanel" />
+                  @for (report of historyItems(); track report.historyId) {
+                    <div class="mb-3">
+                      <p class="text-sm font-semibold break-words">{{ report.seriesId || 'Phiếu toàn mẻ' }} · {{ report.version ? 'v' + report.version : 'Chưa rõ phiên bản' }}</p>
+                      <p class="my-1 text-xs text-slate-500 dark:text-slate-400">{{ report.samples.join(', ') }}</p>
+                      <app-button size="sm" variant="secondary" (click)="openPublication(report)">Xem phiên bản</app-button>
+                    </div>
+                  }
+                  @if (!historyBusy() && !historyError() && !historyItems().length && !historyCursor() && !historyPartial()) {
+                    <app-empty-state title="Chưa có phiên bản đủ điều kiện" />
+                  }
+                  @if (historyCursor()) { <app-button variant="secondary" [loading]="historyBusy()" (click)="loadHistory(true)">Tải thêm lịch sử</app-button> }
+                } @else {
+                  <app-empty-state title="Lịch sử chưa khả dụng" />
+                }
+              }
+            }
+          }
+        } @else {
+          <app-empty-state title="Chọn một mẻ" message="Xem phiếu đã phát hành và lịch sử phiên bản." icon="fa-square-poll-vertical" />
+        }
+      </section>
+    </div>
+  }
+</div>
+<ng-template #selectedPublicationPanel>
+  @if (publicationBusy()) { <p role="status" class="my-2 text-sm">Đang xác minh phiên bản…</p> }
+  @if (publicationError()) { <p role="alert" class="my-2 text-sm text-rose-700 dark:text-rose-300">{{ publicationError() }}</p> }
+  @if (selectedPublication(); as selectedReport) {
+    <section class="my-3 rounded-xl border border-indigo-400 p-3" aria-label="Phiên bản đang xem">
+      <div class="mb-2 flex items-center justify-between gap-2">
+        <h3 class="font-semibold">Phiên bản đang xem</h3>
+        <app-button size="sm" variant="ghost" (click)="closePublication()">Đóng</app-button>
+      </div>
+      <ng-container [ngTemplateOutlet]="publicationCard" [ngTemplateOutletContext]="{ $implicit: selectedReport }" />
+      @for (warning of publicationWarnings(); track warning.code) {
+        <p role="status" class="my-2 text-sm text-amber-800 dark:text-amber-200">{{ warning.message }}</p>
+      }
+    </section>
+  }
+</ng-template>
+<ng-template #publicationCard let-report>
+  <article class="mb-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h3 class="break-words font-bold">{{ report.seriesId || 'Phiếu toàn mẻ' }} · {{ report.version ? 'v' + report.version : 'Chưa rõ phiên bản' }}</h3>
+      @if (report.stale) { <span class="rounded-full bg-amber-50 px-2 py-1 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-200">Phiếu stale</span> }
+    </div>
+    <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Phát hành: {{ report.publishedAt ? (report.publishedAt | date:'dd/MM/yyyy HH:mm':'+0700') : 'Chưa ghi nhận' }}</p>
+    <p class="my-2 break-words text-sm">{{ report.samples.join(', ') }}</p>
+    @if (safePdf(report.pdfUrl); as url) {
+      <a [href]="url" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 dark:text-indigo-300 dark:hover:bg-slate-800">
+        <i class="fa-solid fa-file-pdf" aria-hidden="true"></i> Mở PDF <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>
+      </a>
+    } @else {
+      <p class="text-sm text-slate-500 dark:text-slate-400">Chưa có liên kết PDF hợp lệ.</p>
+    }
+  </article>
+</ng-template>

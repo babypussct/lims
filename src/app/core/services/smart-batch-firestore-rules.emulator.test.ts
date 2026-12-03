@@ -3770,6 +3770,31 @@ test('results integrity: privilege separation blocks worksheet bypass, enforces 
   }));
   await assertFails(deleteDoc(doc(batchADb, `artifacts/${APP_ID}/requests/${reqCompletedId}/history/v1`)));
   await assertFails(deleteDoc(doc(managerDb, `artifacts/${APP_ID}/requests/${reqCompletedId}/history/v1`)));
+  const originalHistory = (await getDoc(doc(batchADb, `artifacts/${APP_ID}/requests/${reqCompletedId}/history/v1`))).data();
+  assert.equal(originalHistory?.['version'], 1);
+  assert.equal(originalHistory?.['pdfUrl'], 'https://example.test/v1.pdf');
+  assert.deepEqual(originalHistory?.['resultDataBackup'], { M01: { val: '5.0' } });
+
+  // A result_view-only account must use the restricted API, not raw collections.
+  const explorerUid = 'result-explorer-only';
+  const explorerEmail = 'result-explorer-only@example.test';
+  await env.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, `artifacts/${APP_ID}/roles_config/role_custom_result_explorer_only`), { permissions: [] });
+    await setDoc(doc(db, `artifacts/${APP_ID}/users/${explorerUid}`), {
+      email: explorerEmail, displayName: 'Explorer Only', role: 'staff', roleId: 'role_custom_result_explorer_only',
+      permissions: [], customPermissions: ['result_view']
+    });
+  });
+  const explorerDb = env.authenticatedContext(explorerUid, { email: explorerEmail }).firestore();
+  for (const path of [
+    `artifacts/${APP_ID}/requests/${reqCompletedId}`,
+    `artifacts/${APP_ID}/results_details/${reqCompletedId}`,
+    `artifacts/${APP_ID}/requests/${reqCompletedId}/history/v1`,
+  ]) {
+    await assertFails(getDoc(doc(explorerDb, path)));
+    await assertFails(updateDoc(doc(explorerDb, path), { status: 'tampered' }));
+  }
 
   // 5. P1 ResultService real transaction acquire/takeover/heartbeat/release with two competing accounts
   const makeResultService = (user: TestUser, db: any) => Object.assign(Object.create(ResultService.prototype), {
