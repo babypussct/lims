@@ -140,7 +140,9 @@ import { claimServiceWorkerRecoveryReload } from './core/utils/service-worker-re
       @if (auth.isPasswordSetupOpen()) {
         <app-password-setup></app-password-setup>
       }
-      <app-forgot-password-modal></app-forgot-password-modal>
+      @defer (when auth.forgotPasswordRequested(); prefetch on idle) {
+        <app-forgot-password-modal></app-forgot-password-modal>
+      }
       @defer (when changelogService.isOpen()) {
         <app-changelog-modal></app-changelog-modal>
       }

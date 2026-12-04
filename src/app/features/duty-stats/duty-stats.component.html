@@ -6,24 +6,24 @@
     icon="fa-user-clock">
   </app-page-header>
 
-  <div class="sticky top-0 z-20 flex shrink-0 gap-1 overflow-x-auto rounded-2xl border border-slate-200/80 bg-slate-100/90 p-1 shadow-sm backdrop-blur-md md:static md:gap-2 md:bg-slate-100 dark:border-slate-800 dark:bg-slate-950/80 md:dark:bg-slate-950">
-    <button type="button" (click)="setActiveView('schedule')"
-      class="inline-flex min-h-[40px] sm:min-h-0 items-center whitespace-nowrap rounded-xl px-3 py-2 sm:py-1.5 text-xs font-black transition active:scale-95"
+  <div [appHorizontalActiveScroll]="activeView()" role="tablist" aria-label="Chế độ xem lịch trực" class="soft-ui-tab-strip sticky top-0 z-20 flex shrink-0 gap-1 overflow-x-auto rounded-2xl border border-slate-200/80 bg-slate-100/90 p-1 shadow-sm backdrop-blur-md md:static md:gap-2 md:bg-slate-100 dark:border-slate-800 dark:bg-slate-950/80 md:dark:bg-slate-950">
+    <button type="button" role="tab" [attr.aria-selected]="activeView() === 'schedule'" (click)="setActiveView('schedule')"
+      class="inline-flex min-h-[44px] shrink-0 sm:min-h-0 items-center whitespace-nowrap rounded-xl px-3 py-2 sm:py-1.5 text-xs font-black transition active:scale-95"
       [class]="activeView() === 'schedule' ? 'border border-slate-200/80 bg-white text-blue-600 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-blue-400' : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'">
       <i class="fa-solid fa-calendar-days mr-2 text-[11px]" aria-hidden="true"></i>Lịch trực
     </button>
-    <button type="button" (click)="setActiveView('staff')"
-      class="inline-flex min-h-[40px] sm:min-h-0 items-center whitespace-nowrap rounded-xl px-3 py-2 sm:py-1.5 text-xs font-black transition active:scale-95"
+    <button type="button" role="tab" [attr.aria-selected]="activeView() === 'staff'" (click)="setActiveView('staff')"
+      class="inline-flex min-h-[44px] shrink-0 sm:min-h-0 items-center whitespace-nowrap rounded-xl px-3 py-2 sm:py-1.5 text-xs font-black transition active:scale-95"
       [class]="activeView() === 'staff' ? 'border border-slate-200/80 bg-white text-blue-600 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-blue-400' : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'">
       <i class="fa-solid fa-users mr-2 text-[11px]" aria-hidden="true"></i>Nhân sự
     </button>
-    <button type="button" (click)="setActiveView('stats')"
-      class="inline-flex min-h-[40px] sm:min-h-0 items-center whitespace-nowrap rounded-xl px-3 py-2 sm:py-1.5 text-xs font-black transition active:scale-95"
+    <button type="button" role="tab" [attr.aria-selected]="activeView() === 'stats'" (click)="setActiveView('stats')"
+      class="inline-flex min-h-[44px] shrink-0 sm:min-h-0 items-center whitespace-nowrap rounded-xl px-3 py-2 sm:py-1.5 text-xs font-black transition active:scale-95"
       [class]="activeView() === 'stats' ? 'border border-slate-200/80 bg-white text-blue-600 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-blue-400' : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'">
       <i class="fa-solid fa-chart-column mr-2 text-[11px]" aria-hidden="true"></i>Thống kê
     </button>
-    <button type="button" (click)="setActiveView('profile')"
-      class="inline-flex min-h-[40px] sm:min-h-0 items-center whitespace-nowrap rounded-xl px-3 py-2 sm:py-1.5 text-xs font-black transition active:scale-95"
+    <button type="button" role="tab" [attr.aria-selected]="activeView() === 'profile'" (click)="setActiveView('profile')"
+      class="inline-flex min-h-[44px] shrink-0 sm:min-h-0 items-center whitespace-nowrap rounded-xl px-3 py-2 sm:py-1.5 text-xs font-black transition active:scale-95"
       [class]="activeView() === 'profile' ? 'border border-slate-200/80 bg-white text-blue-600 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-blue-400' : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'">
       <i class="fa-solid fa-id-card mr-2 text-[11px]" aria-hidden="true"></i>Tường cá nhân
     </button>

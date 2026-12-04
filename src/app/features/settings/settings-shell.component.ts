@@ -1,12 +1,13 @@
 import { CommonModule } from '@angular/common';
-import { AfterViewInit, Component, computed, ElementRef, inject, OnDestroy, signal, viewChild } from '@angular/core';
+import { AfterViewInit, Component, computed, inject, OnDestroy, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { filter } from 'rxjs/operators';
 import { PERMISSIONS, AuthService, getUserRoleLabel } from '../../core/services/auth.service';
 import { StateService } from '../../core/services/state.service';
 import { getAvatarUrl } from '../../shared/utils/utils';
-import { calculateCenteredScrollLeft } from './settings-scroll.utils';
+import { AppSectionSwitcherComponent, type SectionSwitcherItem } from '../../shared/components/ui/section-switcher/section-switcher.component';
+import { HorizontalActiveScrollDirective } from '../../shared/directives/horizontal-active-scroll.directive';
 
 interface SettingsNavItem {
   label: string;
@@ -30,7 +31,7 @@ const ADMIN_PERMISSIONS = [
 @Component({
   selector: 'app-settings-shell',
   standalone: true,
-  imports: [CommonModule, RouterLink, RouterLinkActive, RouterOutlet],
+  imports: [CommonModule, RouterLink, RouterLinkActive, RouterOutlet, AppSectionSwitcherComponent, HorizontalActiveScrollDirective],
   template: `
     <div class="mx-auto w-full max-w-[1500px] px-0 pb-24">
       <section class="fade-in">
@@ -64,7 +65,7 @@ const ADMIN_PERMISSIONS = [
                 </div>
               </div>
 
-              <nav #accountNavContainer aria-label="Điều hướng cấu hình tài khoản" class="flex w-full items-center gap-1 overflow-x-auto rounded-xl bg-gray-50 p-1 custom-scrollbar dark:bg-slate-800 lg:w-auto lg:max-w-[680px]">
+              <nav #accountNavContainer [appHorizontalActiveScroll]="cleanUrl()" aria-label="Điều hướng cấu hình tài khoản" class="soft-ui-tab-strip flex w-full items-center gap-1 overflow-x-auto rounded-xl bg-gray-50 p-1 custom-scrollbar dark:bg-slate-800 lg:w-auto lg:max-w-[680px]">
                 @for (item of accountNavItems(); track item.path) {
                   <a
                     [routerLink]="item.path"
@@ -99,14 +100,23 @@ const ADMIN_PERMISSIONS = [
                 </div>
               </div>
 
-              <nav #adminNavContainer aria-label="Điều hướng quản trị hệ thống" class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto rounded-xl bg-gray-50 p-1 custom-scrollbar dark:bg-slate-800">
+              <div class="block md:hidden">
+                <app-section-switcher
+                  label="Mục quản trị"
+                  ariaLabel="Chọn mục quản trị hệ thống"
+                  [items]="adminSectionSwitcherItems()"
+                  [activeId]="activeAdminSectionPath()"
+                  [placeholder]="currentAdminSectionLabel()"
+                  (selectionChange)="navigateToAdminSection($event)">
+                </app-section-switcher>
+              </div>
+
+              <nav #adminNavContainer [appHorizontalActiveScroll]="cleanUrl()" aria-label="Điều hướng quản trị hệ thống" class="soft-ui-tab-strip hidden md:flex min-w-0 flex-1 items-center gap-1 overflow-x-auto rounded-xl bg-gray-50 p-1 custom-scrollbar dark:bg-slate-800">
                 @for (item of filteredManagerNavItems(); track item.path) {
                   <a
                     [routerLink]="item.path"
-                    routerLinkActive="bg-white text-gray-700 shadow-soft-md dark:bg-slate-900 dark:text-white"
-                    #rlaAdmin="routerLinkActive"
-                    [routerLinkActiveOptions]="{ exact: item.path === '/settings/manager' }"
-                    [attr.aria-current]="rlaAdmin.isActive ? 'page' : null"
+                    [class]="item.path === activeAdminSectionPath() ? 'bg-white text-gray-700 shadow-soft-md dark:bg-slate-900 dark:text-white' : ''"
+                    [attr.aria-current]="item.path === activeAdminSectionPath() ? 'page' : null"
                     [title]="item.description"
                     class="flex min-h-10 shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-slate-500 transition-all hover:text-gray-700 active:scale-95 dark:text-slate-400 dark:hover:text-white sm:min-h-9">
                     <i class="fa-solid text-[11px]" [class]="item.icon" aria-hidden="true"></i>
@@ -134,15 +144,17 @@ const ADMIN_PERMISSIONS = [
           </div>
 
           @if (contextSubNavItems().length > 0) {
-            <div class="mx-3 mt-3 overflow-x-auto px-1 custom-scrollbar sm:mx-6">
-              <nav aria-label="Điều hướng chức năng con" class="inline-flex min-w-max items-center gap-1 rounded-full bg-slate-100/80 p-1 dark:bg-slate-800/80">
+            <div class="mx-3 mt-3 px-1 sm:mx-6">
+              <nav [appHorizontalActiveScroll]="cleanUrl()" aria-label="Điều hướng chức năng con" class="soft-ui-tab-strip inline-flex max-w-full items-center gap-1 rounded-full bg-slate-100/80 p-1 dark:bg-slate-800/80">
                 @for (item of contextSubNavItems(); track item.path) {
                   <a
                     [routerLink]="item.path"
                     routerLinkActive="bg-white text-fuchsia-600 shadow-soft-sm dark:bg-slate-900 dark:text-fuchsia-300"
+                    #rlaSub="routerLinkActive"
                     [routerLinkActiveOptions]="{ exact: true }"
-                    class="inline-flex min-h-10 items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold text-slate-500 transition hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 sm:min-h-8">
-                    <i class="fa-solid text-[9px]" [class]="item.icon" aria-hidden="true"></i>
+                    [attr.aria-current]="rlaSub.isActive ? 'page' : null"
+                    class="inline-flex min-h-10 items-center shrink-0 gap-1.5 rounded-full px-3 py-1.5 text-xs sm:text-[11px] font-bold text-slate-500 transition hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 sm:min-h-8">
+                    <i class="fa-solid text-[10px] sm:text-[9px]" [class]="item.icon" aria-hidden="true"></i>
                     {{ item.label }}
                   </a>
                 }
@@ -167,11 +179,7 @@ export class SettingsShellComponent implements AfterViewInit, OnDestroy {
   readonly searchQuery = signal('');
   readonly currentUrl = signal(this.router.url);
 
-  readonly accountNavContainer = viewChild<ElementRef<HTMLElement>>('accountNavContainer');
-  readonly adminNavContainer = viewChild<ElementRef<HTMLElement>>('adminNavContainer');
-
   private routerSub: Subscription | null = null;
-  private scrollTimer: ReturnType<typeof setTimeout> | null = null;
 
   private readonly accountItems: SettingsNavItem[] = [
     { label: 'Hồ sơ', description: 'Định danh, avatar và quyền hiện có', icon: 'fa-id-badge', path: '/settings/account/profile' },
@@ -244,6 +252,28 @@ export class SettingsShellComponent implements AfterViewInit, OnDestroy {
     return [];
   });
 
+  readonly adminSectionSwitcherItems = computed<readonly SectionSwitcherItem[]>(() =>
+    this.filteredManagerNavItems().map((item) => ({
+      id: item.path,
+      label: item.label,
+      description: item.description,
+      icon: item.icon,
+    })),
+  );
+
+  readonly activeAdminSectionPath = computed(() => {
+    const url = this.cleanUrl();
+    if (url.startsWith('/settings/data/master')) return '/settings/data/master/analytes';
+    if (url.startsWith('/settings/data/backups')) return '/settings/data/backups';
+    if (url.startsWith('/settings/access/')) return '/settings/access/users';
+    if (url.startsWith('/settings/policies/')) return '/settings/policies/consumption';
+    return url;
+  });
+
+  navigateToAdminSection(path: string): void {
+    void this.router.navigateByUrl(path);
+  }
+
   setSearch(event: Event): void {
     this.searchQuery.set((event.target as HTMLInputElement).value);
   }
@@ -253,21 +283,17 @@ export class SettingsShellComponent implements AfterViewInit, OnDestroy {
   }
 
   ngAfterViewInit(): void {
-    this.scheduleScrollActiveIntoView(100);
     this.routerSub = this.router.events
       .pipe(filter((event): event is NavigationEnd => event instanceof NavigationEnd))
       .subscribe(event => {
         this.currentUrl.set(event.urlAfterRedirects);
         this.searchQuery.set('');
-        this.scheduleScrollActiveIntoView(50);
       });
   }
 
   ngOnDestroy(): void {
     this.routerSub?.unsubscribe();
     this.routerSub = null;
-    if (this.scrollTimer) clearTimeout(this.scrollTimer);
-    this.scrollTimer = null;
   }
 
   private canAccessItem(item: SettingsNavItem): boolean {
@@ -275,38 +301,8 @@ export class SettingsShellComponent implements AfterViewInit, OnDestroy {
     return required.length === 0 || required.some(permission => this.auth.hasPermission(permission));
   }
 
-  private cleanUrl(): string {
+  cleanUrl(): string {
     return this.currentUrl().split('?')[0].split('#')[0];
   }
 
-  private scheduleScrollActiveIntoView(delayMs = 0): void {
-    if (this.scrollTimer) clearTimeout(this.scrollTimer);
-    this.scrollTimer = setTimeout(() => this.scrollActiveIntoView(), delayMs);
-  }
-
-  scrollActiveIntoView(): void {
-    this.scrollHorizontalActiveIntoView(this.accountNavContainer()?.nativeElement);
-    this.scrollHorizontalActiveIntoView(this.adminNavContainer()?.nativeElement);
-  }
-
-  private scrollHorizontalActiveIntoView(container?: HTMLElement): void {
-    if (!container) return;
-    const activeItem = container.querySelector<HTMLElement>('[aria-current="page"]');
-    if (!activeItem) return;
-
-    const containerRect = container.getBoundingClientRect();
-    const activeRect = activeItem.getBoundingClientRect();
-    const targetLeft = calculateCenteredScrollLeft({
-      scrollLeft: container.scrollLeft,
-      scrollWidth: container.scrollWidth,
-      containerLeft: containerRect.left,
-      containerWidth: containerRect.width,
-      itemLeft: activeRect.left,
-      itemWidth: activeRect.width,
-    });
-
-    if (Math.abs(targetLeft - container.scrollLeft) > 1) {
-      container.scrollTo({ left: targetLeft, behavior: 'smooth' });
-    }
-  }
 }

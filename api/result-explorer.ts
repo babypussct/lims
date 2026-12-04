@@ -1,23 +1,29 @@
 import { getAuth } from 'firebase-admin/auth';
-import { FieldPath, getFirestore, Timestamp, type DocumentSnapshot, type Firestore, type Transaction } from 'firebase-admin/firestore';
+import { FieldPath, getFirestore, Timestamp, type DocumentSnapshot, type Firestore, type QueryDocumentSnapshot, type Transaction } from 'firebase-admin/firestore';
 import { initializeFirebaseAdminIfNeeded } from './_lib/firebase-admin.js';
 import { configuredBackupAppId } from './_lib/backup-contract.js';
 import type { VercelRequest, VercelResponse } from './_lib/vercel-types.js';
 import { batchItem, canViewResults, cursorBinding, decodeCursor, effectiveDate, eligible, encodeCursor,
-  masterMembers, matchesMetadata, object, publication, reportableSamples, samePublication, string, strings, validDate, validId, verifiedMasterScope,
+  masterMembers, matchesMetadata, MAX_CURSOR_LENGTH, object, publication, reportableSamples, samePublication, string, strings, validDate, validId, verifiedMasterScope,
   type ExplorerPublication, type RecordData } from './_lib/result-explorer.js';
 import { getSafeGoogleUrl } from './_lib/report-url.js';
+import { readPublishedValues } from './_lib/published-report-values.js';
 
 class ExplorerError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
-const READ_BUDGET = 285;
+const LIST_READ_BUDGET = 48;
+const HISTORY_READ_BUDGET = 78;
+const DATE_QUERY_LIMIT = 12;
 const MAX_CHILDREN = 20;
-const SNAPSHOT_WARNING = { code: 'SNAPSHOT_UNVERIFIED', message: 'Chưa có mapping SOP và dữ liệu số được xác minh theo phiên bản này. Vui lòng đối chiếu PDF đã phát hành.' };
+const DATE_FIELDS = ['analysisDate', 'approvedAt', 'timestamp'] as const;
+const BATCH_FIELDS = ['status', '_isDeleted', ...DATE_FIELDS, 'inputs.batchCode', 'sopId', 'sopName', 'user', 'sampleList'];
+const SNAPSHOT_WARNING = { code: 'SNAPSHOT_UNVERIFIED', message: 'Phiên bản này chưa có số liệu đã xác minh để hiển thị. Hãy mở PDF đã phát hành nếu có.' };
 const SCOPE_WARNING = { code: 'SCOPE_UNVERIFIED', message: 'Một số phiếu hoặc liên hệ mẻ tổng hợp chưa có đủ bằng chứng phạm vi. Liên kết liên quan đã được ẩn.' };
 type Warning = { code: string; message: string };
-type Session = { db: Firestore; namespace: string; uid: string; secret: string };
+type ReadUsage = { queries: number; emptyQueries: number; returned: number; documents: number; permission: number; revalidation: number };
+type Session = { db: Firestore; namespace: string; uid: string; secret: string; usage?: ReadUsage; showPublishedValues?: boolean };
 type CursorPosition = RecordData;
 
 function param(req: VercelRequest, key: string, max = 256): string {
@@ -37,7 +43,7 @@ function pageLimit(req: VercelRequest, fallback: number): number {
 }
 
 function cursorPosition(req: VercelRequest, session: Session, binding: string): CursorPosition | null {
-  const raw = param(req, 'cursor', 2048);
+  const raw = param(req, 'cursor', MAX_CURSOR_LENGTH);
   if (!raw) return null;
   try {
     const value = decodeCursor(session.secret, binding, raw);
@@ -48,7 +54,7 @@ function cursorPosition(req: VercelRequest, session: Session, binding: string): 
   }
 }
 
-async function authorize(req: VercelRequest, secret: string): Promise<Session> {
+async function authorize(req: VercelRequest, secret: string, usage: ReadUsage): Promise<Session> {
   const header = req.headers.authorization || '';
   if (!header.startsWith('Bearer ') || !header.slice(7).trim()) throw new ExplorerError(401, 'Vui lòng đăng nhập.');
   initializeFirebaseAdminIfNeeded();
@@ -60,6 +66,7 @@ async function authorize(req: VercelRequest, secret: string): Promise<Session> {
   }
   const namespace = configuredBackupAppId();
   const db = getFirestore();
+  usage.permission++;
   const profileDoc = await db.doc(`artifacts/${namespace}/users/${uid}`).get();
   if (!profileDoc.exists) throw new ExplorerError(403, 'Bạn không có quyền tra cứu kết quả.');
   const profile = object(profileDoc.data());
@@ -67,18 +74,61 @@ async function authorize(req: VercelRequest, secret: string): Promise<Session> {
   const roleId = string(profile['roleId']);
   if (profile['role'] === 'staff' && roleId) {
     if (!validId(roleId)) throw new ExplorerError(403, 'Bạn không có quyền tra cứu kết quả.');
+    usage.permission++;
     const role = await db.doc(`artifacts/${namespace}/roles_config/${roleId}`).get();
     permissions = strings(role.data()?.['permissions']);
   }
   if (!canViewResults(profile, permissions)) throw new ExplorerError(403, 'Bạn không có quyền tra cứu kết quả.');
-  return { db, namespace, uid, secret };
+  return { db, namespace, uid, secret, usage, showPublishedValues: process.env['LIMS_RESULT_EXPLORER_NUMERIC_ENABLED'] === 'true' };
 }
 
 function requests(session: Session) {
   return session.db.collection(`artifacts/${session.namespace}/requests`);
 }
 
-export async function listBatches(req: VercelRequest, session: Session) {
+function countQuery(session: Session, size: number): number {
+  if (session.usage) {
+    session.usage.queries++;
+    session.usage.returned += size;
+    if (!size) session.usage.emptyQueries++;
+  }
+  return Math.max(1, size);
+}
+
+type DateKey = { day: string; id: string; value?: string; seconds?: number; nanoseconds?: number };
+type DateStream = { after: DateKey | null; done: boolean; buffer: QueryDocumentSnapshot[]; readToEnd: boolean };
+
+function dateKey(doc: QueryDocumentSnapshot, field: typeof DATE_FIELDS[number]): DateKey {
+  const value = doc.get(field);
+  if (field === 'analysisDate') {
+    const raw = string(value);
+    const day = raw.slice(0, 10);
+    // No valid date sorts between a malformed long value and its date prefix plus NUL.
+    return { day, id: doc.id, value: raw.length > 128 ? `${day}\0` : raw };
+  }
+  const time = value as Timestamp;
+  const day = new Date(time.toMillis() + 7 * 3600_000).toISOString().slice(0, 10);
+  return { day, id: doc.id, seconds: time.seconds, nanoseconds: time.nanoseconds };
+}
+
+function dateStream(raw: unknown, index: number, from: string, to: string): DateStream {
+  const saved = object(raw);
+  const after = object(saved['after']);
+  const day = string(after['day']);
+  const id = string(after['id']);
+  const seconds = after['seconds'];
+  const nanoseconds = after['nanoseconds'];
+  const value = after['value'];
+  if (typeof saved['done'] !== 'boolean' || (saved['after'] !== null &&
+    (!validId(id) || day.length !== 10 || day < from || day > to ||
+      (index === 0 && (typeof value !== 'string' || value.slice(0, 10) !== day)) ||
+      (index !== 0 && (!Number.isInteger(seconds) || !Number.isInteger(nanoseconds) || Number(nanoseconds) < 0 || Number(nanoseconds) >= 1e9))))) {
+    throw new ExplorerError(400, 'Trang tra cứu không hợp lệ.');
+  }
+  return { after: saved['after'] as DateKey | null, done: saved['done'], buffer: [], readToEnd: false };
+}
+
+function batchFilters(req: VercelRequest) {
   const from = param(req, 'from', 10);
   const to = param(req, 'to', 10);
   const search = param(req, 'search', 120).trim().toLocaleLowerCase('vi');
@@ -86,75 +136,71 @@ export async function listBatches(req: VercelRequest, session: Session) {
   if (!validDate(from) || !validDate(to) || from > to || Date.parse(to) - Date.parse(from) > 89 * 86400_000) {
     throw new ExplorerError(400, 'Chọn khoảng ngày hợp lệ, tối đa 90 ngày.');
   }
-  const binding = cursorBinding(session.uid, session.namespace, ['batches-v2', from, to, search, limit]);
+  return { from, to, search, limit };
+}
+
+export async function listBatches(req: VercelRequest, session: Session) {
+  const { from, to, search, limit } = batchFilters(req);
+  const binding = cursorBinding(session.uid, session.namespace, ['batches-v3', from, to, search, limit]);
   const position = cursorPosition(req, session, binding);
-  const streams = ['analysisDate', 'approvedAt', 'timestamp'] as const;
-  const streamIndex = position ? position['stream'] : 0;
-  const startId = position ? position['id'] : null;
-  const time = object(position?.['time']);
-  if (position && (!validDate(string(position['date'])) || string(position['date']) < from || string(position['date']) > to ||
-      typeof streamIndex !== 'number' || !Number.isInteger(streamIndex) || streamIndex < 0 || streamIndex >= streams.length ||
-      (startId !== null && !validId(string(startId))) ||
-      (streamIndex !== 0 && startId !== null &&
-        (typeof time['seconds'] !== 'number' || !Number.isInteger(time['seconds']) ||
-         typeof time['nanoseconds'] !== 'number' || !Number.isInteger(time['nanoseconds']) ||
-         time['nanoseconds'] < 0 || time['nanoseconds'] >= 1e9)))) {
+  const saved = position?.['streams'];
+  if (position && (!Array.isArray(saved) || saved.length !== DATE_FIELDS.length)) {
     throw new ExplorerError(400, 'Trang tra cứu không hợp lệ.');
   }
-  const startDay = position ? string(position['date']) : to;
-  // Each request belongs to exactly one effective-date stream. Scan in a stable
-  // order within each day, retaining the last scanned key even for sparse searches.
+  const streams = DATE_FIELDS.map((_, index) => dateStream(Array.isArray(saved) ? saved[index] : { after: null, done: false }, index, from, to));
+  const start = new Date(from + 'T00:00:00+07:00');
+  const end = new Date(new Date(to + 'T00:00:00+07:00').getTime() + 86400_000);
+  const fields = search ? [...BATCH_FIELDS, 'targetIds', 'targetNames'] : BATCH_FIELDS;
   return session.db.runTransaction(async transaction => {
-    let remaining = READ_BUDGET;
+    let remaining = LIST_READ_BUDGET;
     const items: ReturnType<typeof batchItem>[] = [];
-    let day = startDay;
-    let stream = Number(streamIndex);
-    let afterId = string(startId);
-    let afterTime = afterId && stream !== 0 ? new Timestamp(Number(time['seconds']), Number(time['nanoseconds'])) : null;
-    while (day >= from && remaining > 0 && items.length < limit) {
-      const start = new Date(day + 'T00:00:00+07:00');
-      const end = new Date(start.getTime() + 86400_000);
-      const field = streams[stream];
-      let query = requests(session).where('status', '==', 'completed');
-      query = (field === 'analysisDate'
-        ? query.where(field, '==', day)
-        : query.where(field, '>=', start).where(field, '<', end).orderBy(field, 'desc'))
-        .orderBy(FieldPath.documentId(), 'desc');
-      if (afterId) query = field === 'analysisDate' ? query.startAfter(afterId) : query.startAfter(afterTime, afterId);
-      const scanSize = Math.min(remaining, Math.max(25, limit - items.length));
-      const result = await transaction.get(query.limit(scanSize)
-        .select('status', '_isDeleted', 'analysisDate', 'approvedAt', 'timestamp',
-          'inputs.batchCode', 'sopId', 'sopName', 'user', 'sampleList', 'targetIds', 'targetNames'));
-      remaining -= Math.max(1, result.size);
-      let scanned = 0;
-      for (const doc of result.docs) {
-        scanned++;
-        const data = object(doc.data());
-        const effective = effectiveDate(data);
-        if (eligible(data) && effective?.date === day && effective.source === field && matchesMetadata(doc.id, data, search)) {
-          items.push(batchItem(doc.id, data));
-          if (items.length === limit) break;
-        }
+    while (items.length < limit) {
+      // A stream with no buffered row can contain any date up to its last consumed date.
+      // Resolve that upper bound before emitting rows from a lower-priority stream.
+      let index = -1;
+      let latest = '';
+      for (let i = 0; i < streams.length; i++) {
+        const stream = streams[i];
+        if (stream.done) continue;
+        const head = stream.buffer[0];
+        const day = head ? dateKey(head, DATE_FIELDS[i]).day : stream.after?.day ?? to;
+        if (day > latest) { index = i; latest = day; }
       }
-      if (scanned < result.size || result.size === scanSize) {
-        const last = result.docs[scanned - 1];
-        afterId = last.id;
-        afterTime = field === 'analysisDate' ? null : last.get(field) as Timestamp;
+      if (index < 0) break;
+      const stream = streams[index];
+      const field = DATE_FIELDS[index];
+      const doc = stream.buffer.shift();
+      if (!doc) {
+        if (!remaining) break;
+        // Leave enough room to inspect all three stream heads on a resumed page.
+        const scanSize = Math.min(remaining, DATE_QUERY_LIMIT, Math.max(8, limit - items.length));
+        let query = requests(session).where('status', '==', 'completed').where(field, '>=', field === 'analysisDate' ? from : start)
+          .where(field, field === 'analysisDate' ? '<=' : '<', field === 'analysisDate' ? to : end)
+          .orderBy(field, 'desc').orderBy(FieldPath.documentId(), 'desc');
+        if (stream.after) {
+          const after = stream.after;
+          const value = field === 'analysisDate' ? after.value : new Timestamp(after.seconds!, after.nanoseconds!);
+          query = query.startAfter(value, after.id);
+        }
+        const result = await transaction.get(query.select(...fields).limit(scanSize));
+        remaining -= countQuery(session, result.size);
+        stream.buffer = result.docs;
+        stream.readToEnd = result.size < scanSize;
+        stream.done = result.empty;
         continue;
       }
-      afterId = '';
-      afterTime = null;
-      stream++;
-      if (stream === streams.length) {
-        stream = 0;
-        day = new Date(Date.parse(day + 'T00:00:00Z') - 86400_000).toISOString().slice(0, 10);
+      stream.after = dateKey(doc, field);
+      if (stream.readToEnd && stream.buffer.length === 0) stream.done = true;
+      const data = object(doc.data());
+      const effective = effectiveDate(data);
+      if (eligible(data) && effective?.source === field && matchesMetadata(doc.id, data, search)) {
+        items.push(batchItem(doc.id, data));
       }
     }
-    const hasMore = day >= from;
+    const hasMore = streams.some(stream => !stream.done);
     const partial = hasMore && remaining <= 0 && items.length < limit;
     return { items, hasMore, completeness: partial ? 'partial' : 'complete',
-      nextCursor: hasMore ? encodeCursor(session.secret, binding, { date: day, stream, id: afterId || null,
-        time: afterTime ? { seconds: afterTime.seconds, nanoseconds: afterTime.nanoseconds } : null }) : null,
+      nextCursor: hasMore ? encodeCursor(session.secret, binding, { streams: streams.map(({ after, done }) => ({ after, done })) }) : null,
       warnings: partial ? [{ code: 'READ_BUDGET', message: 'Chưa quét hết khoảng ngày trong lượt đọc này. Tải thêm để tiếp tục.' }] : [] };
   }, { readOnly: true });
 }
@@ -171,11 +217,30 @@ interface BatchContext {
   warnings: Warning[];
 }
 
-async function readContext(session: Session, tx: Transaction, id: string): Promise<BatchContext> {
-  const root = await tx.get(requests(session).doc(id));
+const SCOPE_FIELDS = ['status', '_isDeleted', 'sampleList', 'parentMasterId', 'childRequestIds', 'isVirtualMaster'];
+const REPORT_FIELDS = ['analysisResultSummary',
+  'analysisResult.reports', 'analysisResult.pdfUrl', 'analysisResult.pdfViewUrl', 'analysisResult.includedSamples',
+  'analysisResult.version', 'analysisResult.publishedAt', 'analysisResult.pdfCreatedAt', 'analysisResult.status',
+  'analysisResult.allReportStatus'];
+const PUBLICATION_FIELDS = ['version', 'reportId', 'prefix', 'includedSamples', 'pdfUrl', 'pdfViewUrl', 'publishedAt', 'pdfCreatedAt', 'status'];
+
+function isReleasedHistory(status: unknown): boolean {
+  return status === undefined || status === 'published' || status === 'stale' || status === 'archived';
+}
+
+async function readRequests(session: Session, tx: Transaction, ids: string[], fieldMask: string[]) {
+  if (!ids.length) return [];
+  if (session.usage) session.usage.documents += ids.length;
+  return tx.getAll(...ids.map(id => requests(session).doc(id)), { fieldMask });
+}
+
+async function readContext(session: Session, tx: Transaction, id: string, view: 'detail' | 'scope' | 'current'): Promise<BatchContext> {
+  const rootFields = view === 'detail' ? [...new Set([...BATCH_FIELDS, ...SCOPE_FIELDS, ...REPORT_FIELDS])]
+    : view === 'current' ? [...SCOPE_FIELDS, ...REPORT_FIELDS] : SCOPE_FIELDS;
+  const [root] = await readRequests(session, tx, [id], rootFields);
   const data = object(root.data());
   if (!root.exists || !eligible(data)) throw new ExplorerError(404, 'Mẻ không còn khả dụng.');
-  const warnings: Warning[] = [SNAPSHOT_WARNING];
+  const warnings: Warning[] = [];
   const watched = [root];
   let ownScope = new Set(reportableSamples(data));
   const parentId = string(data['parentMasterId']);
@@ -187,7 +252,7 @@ async function readContext(session: Session, tx: Transaction, id: string): Promi
       ownScope = new Set();
       warnings.push(SCOPE_WARNING);
     } else {
-      const childDocs = await tx.getAll(...members.map(child => requests(session).doc(child)));
+      const childDocs = await readRequests(session, tx, members, SCOPE_FIELDS);
       watched.push(...childDocs);
       const scope = verifiedMasterScope(id, data, members, new Map(childDocs.filter(child => child.exists)
         .map(child => [child.id, object(child.data())])));
@@ -200,7 +265,7 @@ async function readContext(session: Session, tx: Transaction, id: string): Promi
     if (!validId(parentId) || parentId === id || data['isVirtualMaster'] === true || hasChildren) {
       warnings.push(SCOPE_WARNING);
     } else {
-      const parent = await tx.get(requests(session).doc(parentId));
+      const [parent] = await readRequests(session, tx, [parentId], view === 'scope' ? SCOPE_FIELDS : [...SCOPE_FIELDS, ...REPORT_FIELDS]);
       watched.push(parent);
       const parentData = object(parent.data());
       const members = masterMembers(parentId, parentData, MAX_CHILDREN);
@@ -208,7 +273,7 @@ async function readContext(session: Session, tx: Transaction, id: string): Promi
         warnings.push(SCOPE_WARNING);
       } else {
         const siblingIds = members.filter(member => member !== id);
-        const siblings = siblingIds.length ? await tx.getAll(...siblingIds.map(member => requests(session).doc(member))) : [];
+        const siblings = await readRequests(session, tx, siblingIds, SCOPE_FIELDS);
         watched.push(...siblings);
         const childData = new Map([root, ...siblings].filter(child => child.exists)
           .map(child => [child.id, object(child.data())]));
@@ -223,7 +288,8 @@ async function readContext(session: Session, tx: Transaction, id: string): Promi
 
 /** Check that the eligibility and publication metadata did not change during the read. */
 async function revalidate(session: Session, context: BatchContext): Promise<void> {
-  const current = await session.db.getAll(...context.watched.map(doc => doc.ref));
+  if (session.usage) session.usage.revalidation += context.watched.length;
+  const current = await session.db.getAll(...context.watched.map(doc => doc.ref), { fieldMask: ['status', '_isDeleted'] });
   for (let i = 0; i < current.length; i++) {
     const before = context.watched[i];
     const after = current[i];
@@ -274,7 +340,7 @@ function distinctWarnings(warnings: Warning[]): Warning[] {
 
 export async function batchDetail(session: Session, id: string) {
   const { context, items } = await session.db.runTransaction(async tx => {
-    const context = await readContext(session, tx, id);
+    const context = await readContext(session, tx, id, 'detail');
     return { context, items: currentPublications(context) };
   }, { readOnly: true });
   await revalidate(session, context);
@@ -291,10 +357,14 @@ export async function batchDetail(session: Session, id: string) {
   };
 }
 
-export async function history(req: VercelRequest, session: Session, id: string) {
+function historyOptions(req: VercelRequest, id: string) {
   const ownerId = param(req, 'owner') || id;
   if (!validId(ownerId)) throw new ExplorerError(400, 'Nguồn lịch sử không hợp lệ.');
-  const limit = pageLimit(req, 20);
+  return { ownerId, limit: pageLimit(req, 20) };
+}
+
+export async function history(req: VercelRequest, session: Session, id: string) {
+  const { ownerId, limit } = historyOptions(req, id);
   const binding = cursorBinding(session.uid, session.namespace, ['history-v3', id, ownerId, limit]);
   const position = cursorPosition(req, session, binding);
   if (position && ((position['stream'] !== 'version' && position['stream'] !== 'legacy') ||
@@ -304,15 +374,14 @@ export async function history(req: VercelRequest, session: Session, id: string) 
     throw new ExplorerError(400, 'Trang lịch sử không hợp lệ.');
   }
   const { context, page, nextCursor, hasMore, partial } = await session.db.runTransaction(async tx => {
-    const context = await readContext(session, tx, id);
+    const context = await readContext(session, tx, id, 'scope');
     const owner = context.owners.find(candidate => candidate.doc.id === ownerId && candidate.allowed.size > 0);
     if (!owner) throw new ExplorerError(404, 'Lịch sử không còn khả dụng.');
     const collection = owner.doc.ref.collection('history');
-    const fields = ['version', 'reportId', 'includedSamples', 'pdfUrl', 'pdfViewUrl', 'publishedAt', 'pdfCreatedAt', 'status'];
     const page: ExplorerPublication[] = [];
     const append = (doc: DocumentSnapshot) => {
       const data = object(doc.data());
-      if (data['status'] !== undefined && data['status'] !== 'published' && data['status'] !== 'stale') return;
+      if (!isReleasedHistory(data['status'])) return;
       const series = string(data['reportId']);
       const item = publication(ownerId, validId(series) ? series : null, doc.id, data, owner.allowed);
       if (item) page.push(item);
@@ -320,7 +389,7 @@ export async function history(req: VercelRequest, session: Session, id: string) 
     };
     // Firestore orderBy(version) omits documents with no version. Scan them
     // separately by ascending document ID after the normal version-ordered stream.
-    let remaining = READ_BUDGET - context.watched.length * 2;
+    let remaining = HISTORY_READ_BUDGET - context.watched.length * 2;
     let stream = position?.['stream'] === 'legacy' ? 'legacy' : 'version';
     let afterId = string(position?.['id']);
     let afterVersion = Number(position?.['version']);
@@ -331,9 +400,9 @@ export async function history(req: VercelRequest, session: Session, id: string) 
           .orderBy('version', 'desc').orderBy(FieldPath.documentId(), 'desc')
         : collection.orderBy(FieldPath.documentId(), 'asc');
       if (afterId) query = stream === 'version' ? query.startAfter(afterVersion, afterId) : query.startAfter(afterId);
-      const scanSize = Math.min(remaining, Math.max(25, limit - page.length));
-      const docs = (await tx.get(query.select(...fields).limit(scanSize))).docs;
-      remaining -= Math.max(1, docs.length);
+      const scanSize = Math.min(remaining, Math.max(8, limit - page.length));
+      const docs = (await tx.get(query.select(...PUBLICATION_FIELDS).limit(scanSize))).docs;
+      remaining -= countQuery(session, docs.length);
       let scanned = 0;
       for (const doc of docs) {
         scanned++;
@@ -363,8 +432,7 @@ export async function history(req: VercelRequest, session: Session, id: string) 
   return { items: page, nextCursor, hasMore, completeness: partial ? 'partial' : 'complete', warnings: distinctWarnings(context.warnings) };
 }
 
-/** Resolve one historical publication independently of history pagination. */
-export async function historicalPublication(req: VercelRequest, session: Session, id: string) {
+function publicationOptions(req: VercelRequest, id: string) {
   const ownerId = param(req, 'owner') || id;
   const currentSeries = param(req, 'currentSeries');
   const rawVersion = param(req, 'currentVersion', 16);
@@ -377,30 +445,55 @@ export async function historicalPublication(req: VercelRequest, session: Session
   }
   const historyId = currentMode ? `v${currentVersion}_${currentSeries}` : requestedHistoryId;
   if (!validId(ownerId) || !validId(historyId)) throw new ExplorerError(400, 'Định danh phiên bản không hợp lệ.');
-  const { context, item } = await session.db.runTransaction(async tx => {
-    const context = await readContext(session, tx, id);
+  return { ownerId, currentSeries, currentVersion, currentMode, historyId };
+}
+
+/** Resolve one historical publication independently of history pagination. */
+export async function historicalPublication(req: VercelRequest, session: Session, id: string) {
+  const { ownerId, currentSeries, currentVersion, currentMode, historyId } = publicationOptions(req, id);
+  const { context, item, values, snapshot } = await session.db.runTransaction(async tx => {
+    const context = await readContext(session, tx, id, currentMode ? 'current' : 'scope');
     const owner = context.owners.find(candidate => candidate.doc.id === ownerId && candidate.allowed.size > 0);
     if (!owner) throw new ExplorerError(404, 'Phiên bản không còn khả dụng.');
     const current = currentMode ? currentPublications(context).find(candidate => candidate.ownerRequestId === ownerId &&
       candidate.seriesId === currentSeries && candidate.version === currentVersion) : undefined;
     if (currentMode && !current) throw new ExplorerError(409, 'Phiếu hiện tại đã thay đổi. Hãy tải lại mẻ.');
-    const doc = await tx.get(owner.doc.ref.collection('history').doc(historyId));
+    if (session.usage) session.usage.documents++;
+    const fields = session.showPublishedValues ? [...PUBLICATION_FIELDS, 'publishedValues', 'gasRequestId', 'pdfId'] : PUBLICATION_FIELDS;
+    const [doc] = await tx.getAll(owner.doc.ref.collection('history').doc(historyId), { fieldMask: fields });
     const data = object(doc.data());
-    if (!doc.exists || (data['status'] !== undefined && data['status'] !== 'published' && data['status'] !== 'stale')) {
+    if (!doc.exists || !isReleasedHistory(data['status'])) {
       if (current) throw new ExplorerError(422, 'Chưa tìm thấy lịch sử khớp với phiếu hiện tại. Vui lòng đối chiếu PDF.');
       throw new ExplorerError(404, 'Phiên bản không còn khả dụng.');
     }
     const series = string(data['reportId']);
     const item = publication(ownerId, validId(series) ? series : null, doc.id, data, owner.allowed);
-    if (current && (!item || !samePublication(current, item))) {
+    if (current && (!item || item.archived || !samePublication(current, item))) {
       throw new ExplorerError(422, 'Lịch sử chưa khớp với phiếu hiện tại. Vui lòng đối chiếu PDF.');
     }
     if (!item) throw new ExplorerError(404, 'Phiên bản không còn khả dụng.');
     context.watched.push(doc);
-    return { context, item };
+    const stored = string(data['publishedValues']);
+    const pdfId = string(data['pdfId']);
+    const verified = session.showPublishedValues && !!stored && item.version !== null && !!item.seriesId &&
+      doc.id === `v${item.version}_${item.seriesId}` && !!string(data['gasRequestId']) && !!pdfId &&
+      item.pdfUrl === `https://drive.google.com/file/d/${pdfId}/view`;
+    return { context, item, values: verified ? readPublishedValues(stored, item.samples) : null, snapshot: !!stored };
   }, { readOnly: true });
   await revalidate(session, context);
-  return { publication: item, results: [], qc: [], warnings: distinctWarnings(context.warnings) };
+  if (!values) context.warnings.push(snapshotWarning(session, item, snapshot));
+  if (values && !values.qc.length) context.warnings.push({ code: 'QC_UNVERIFIED', message: 'Chưa thể hiển thị số liệu QC của phiên bản này.' });
+  return {
+    publication: values ? { ...item, sourceKind: 'published-values' as const } : item,
+    results: values?.results ?? [], qc: values?.qc ?? [], warnings: distinctWarnings(context.warnings),
+  };
+}
+
+function snapshotWarning(session: Session, item: ExplorerPublication, snapshot: boolean): Warning {
+  if (!item.pdfUrl) return { code: SNAPSHOT_WARNING.code, message: 'Phiên bản này chưa có số liệu đã xác minh hoặc liên kết PDF hợp lệ.' };
+  if (session.showPublishedValues && snapshot) return { ...SNAPSHOT_WARNING, message: 'Số liệu đã lưu chưa khớp với phiên bản hoặc mẫu phiếu này. Hãy mở PDF đã phát hành.' };
+  if (session.showPublishedValues) return { ...SNAPSHOT_WARNING, message: 'Phiên bản này chưa có bản số liệu đã lưu để hiển thị. Hãy mở PDF đã phát hành.' };
+  return SNAPSHOT_WARNING;
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
@@ -411,21 +504,33 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     res.status(405).json({ error: 'API chỉ hỗ trợ GET.' });
     return;
   }
+  const usage: ReadUsage = { queries: 0, emptyQueries: 0, returned: 0, documents: 0, permission: 0, revalidation: 0 };
+  let operation = 'invalid';
+  let status = 200;
   try {
     const secret = process.env['LIMS_RESULT_EXPLORER_CURSOR_SECRET'] || '';
     if (process.env['LIMS_RESULT_EXPLORER_ENABLED'] !== 'true' || secret.length < 32) {
       throw new ExplorerError(503, 'Tra cứu kết quả chưa được bật cho môi trường này.');
     }
-    const session = await authorize(req, secret);
     const op = param(req, 'op', 24);
+    if (op !== 'batches' && op !== 'batch' && op !== 'history' && op !== 'publication') throw new ExplorerError(400, 'Thao tác tra cứu không hợp lệ.');
+    operation = op;
+    const id = op === 'batches' ? '' : param(req, 'requestId');
+    if (op === 'batches') batchFilters(req);
+    else if (!validId(id)) throw new ExplorerError(400, 'Mã mẻ không hợp lệ.');
+    if (op === 'history') historyOptions(req, id);
+    if (op === 'publication') publicationOptions(req, id);
+    if (op === 'batches' || op === 'history') param(req, 'cursor', MAX_CURSOR_LENGTH);
+    const session = await authorize(req, secret, usage);
     if (op === 'batches') { res.status(200).json(await listBatches(req, session)); return; }
-    if (op !== 'batch' && op !== 'history' && op !== 'publication') throw new ExplorerError(400, 'Thao tác tra cứu không hợp lệ.');
-    const id = param(req, 'requestId');
-    if (!validId(id)) throw new ExplorerError(400, 'Mã mẻ không hợp lệ.');
     if (op === 'batch') { res.status(200).json(await batchDetail(session, id)); return; }
     res.status(200).json(op === 'history' ? await history(req, session, id) : await historicalPublication(req, session, id));
   } catch (error) {
-    if (error instanceof ExplorerError) res.status(error.status).json({ error: error.message });
-    else res.status(503).json({ error: 'Không thể tra cứu lúc này. Vui lòng thử lại.' });
+    status = error instanceof ExplorerError ? error.status : 503;
+    res.status(status).json({ error: error instanceof ExplorerError ? error.message : 'Không thể tra cứu lúc này. Vui lòng thử lại.' });
+  } finally {
+    if (process.env['LIMS_RESULT_EXPLORER_USAGE_LOG'] === 'true' && (status >= 500 || Math.random() < 0.1)) {
+      console.info('result-explorer-usage', { operation, status, ...usage });
+    }
   }
 }

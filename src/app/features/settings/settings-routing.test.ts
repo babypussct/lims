@@ -158,14 +158,13 @@ describe('Settings routing contract', () => {
 
     assert.match(settingsShellSource, /#accountNavContainer/);
     assert.match(settingsShellSource, /#adminNavContainer/);
-    assert.match(settingsShellSource, /accountNavContainer = viewChild/);
-    assert.match(settingsShellSource, /adminNavContainer = viewChild/);
-    assert.match(settingsShellSource, /scrollActiveIntoView/);
-    assert.match(settingsShellSource, /scrollHorizontalActiveIntoView/);
+    assert.match(settingsShellSource, /#accountNavContainer \[appHorizontalActiveScroll\]/);
+    assert.match(settingsShellSource, /#adminNavContainer \[appHorizontalActiveScroll\]/);
+    assert.doesNotMatch(settingsShellSource, /scrollActiveIntoView|scrollHorizontalActiveIntoView/);
     assert.match(settingsShellSource, /NavigationEnd/);
     assert.match(settingsShellSource, /ngAfterViewInit/);
-    assert.match(settingsShellSource, /getBoundingClientRect/);
-    assert.match(settingsShellSource, /calculateCenteredScrollLeft/);
+    assert.match(settingsShellSource, /\[placeholder\]="currentAdminSectionLabel\(\)"/);
+    assert.match(settingsShellSource, /\[attr\.aria-current\]="item\.path === activeAdminSectionPath\(\)/);
     assert.doesNotMatch(settingsShellSource, /calculateVisibleScrollTop/);
     assert.doesNotMatch(settingsShellSource, /offsetLeft/);
   });

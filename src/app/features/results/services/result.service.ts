@@ -13,6 +13,7 @@ import { DailyChecklistEntry } from '../../../core/models/daily-checklist.model'
 import { buildDailyChecklistEntry } from '../../../core/utils/daily-checklist-projection';
 import { buildGeneratePdfRequestId, publicationInputSignature, publicationRevision, stableStringify } from './report-request-id';
 import { ReportPublicationJob, publicationJobDigest, publicationJobPayload, assertPublicationJobSize } from './report-publication-job';
+import { capturePublishedValues } from '../../../shared/utils/published-report-values';
 import { getSafeGoogleUrl, sanitizeReportMapUrls } from '../../../shared/utils/report-url';
 import {
   buildReportCoverage,
@@ -1348,6 +1349,9 @@ export class ResultService {
         resultDataBackup: JSON.parse(JSON.stringify(backup.resultData || {})),
         status: 'published'
       };
+      const publishedValues = ['SOP-03', 'trifluralin-gcms'].includes(job.sourceSopId)
+        ? capturePublishedValues(payload, job.includedSamples) : undefined;
+      const historyWithValues = publishedValues ? { ...historyData, publishedValues } : historyData;
       const saved = await this.saveDraft(
         requestId,
         updatePayload,
@@ -1355,7 +1359,8 @@ export class ResultService {
         true,
         newStatus === 'completed' ? 'published' : 'publish_partial',
         'publish',
-        { id: historyDocId, data: historyData, expectedRevision: revision, job, legacy: legacyHistory, onCommitted }
+        { id: historyDocId, data: publishedValues && new TextEncoder().encode(JSON.stringify(historyWithValues)).length <= 900 * 1024
+          ? historyWithValues : historyData, expectedRevision: revision, job, legacy: legacyHistory, onCommitted }
       );
       if (!saved) {
         // A transaction may have committed even if the client lost its acknowledgement.

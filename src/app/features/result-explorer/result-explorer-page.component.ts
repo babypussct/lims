@@ -11,8 +11,9 @@ import { AppToolbarComponent } from '../../shared/components/ui/toolbar/toolbar.
 import { AppButtonComponent } from '../../shared/components/ui/button/button.component';
 import { AppEmptyStateComponent } from '../../shared/components/ui/empty-state/empty-state.component';
 import { AppDatePickerComponent } from '../../shared/components/ui/date-picker/date-picker.component';
-import { ExplorerApiError, ExplorerBatch, ExplorerDetail, ExplorerFilters, ExplorerPublication, ExplorerWarning, ResultExplorerApiService } from './result-explorer-api.service';
+import { ExplorerApiError, ExplorerBatch, ExplorerDetail, ExplorerFilters, ExplorerPage, ExplorerPublication, ExplorerWarning, ResultExplorerApiService } from './result-explorer-api.service';
 import { getSafeGoogleUrl } from '../../shared/utils/report-url';
+import type { PublishedValue } from '../../shared/utils/published-report-values';
 
 function vnDate(offset = 0): string {
   return new Date(Date.now() + (7 * 3600 + offset * 86400) * 1000).toISOString().slice(0, 10);
@@ -38,6 +39,8 @@ export class ResultExplorerPageComponent {
   readonly detail = signal<ExplorerDetail | null>(null);
   readonly historyItems = signal<ExplorerPublication[]>([]);
   readonly selectedPublication = signal<ExplorerPublication | null>(null);
+  readonly resultValues = signal<PublishedValue[]>([]);
+  readonly qcValues = signal<PublishedValue[]>([]);
   readonly publicationBusy = signal(false);
   readonly publicationError = signal('');
   readonly publicationWarnings = signal<ExplorerWarning[]>([]);
@@ -46,6 +49,8 @@ export class ResultExplorerPageComponent {
   readonly listCursor = signal<string | null>(null);
   readonly historyCursor = signal<string | null>(null);
   readonly listBusy = signal(false);
+  readonly listLoaded = signal(false);
+  readonly showList = computed(() => !this.selected() || this.listLoaded());
   readonly detailBusy = signal(false);
   readonly historyBusy = signal(false);
   readonly listError = signal('');
@@ -69,6 +74,7 @@ export class ResultExplorerPageComponent {
   private publicationRequest?: AbortController;
   private appliedFilters: ExplorerFilters | null = null;
   private activeId = '';
+  private readonly historyPages = new Map<string, ExplorerPage<ExplorerPublication>>();
 
   constructor() {
     combineLatest([this.route.paramMap, this.route.queryParamMap]).pipe(takeUntilDestroyed(this.destroy)).subscribe(([params, query]) => {
@@ -107,20 +113,30 @@ export class ResultExplorerPageComponent {
     void this.router.navigate(id ? ['/result-explorer', id] : ['/result-explorer'], { queryParams: this.appliedFilters || this.filters() });
   }
   switchTab(tab: typeof this.tabs[number]['id']): void {
-    if (tab !== this.tab()) this.closePublication();
+    if (tab !== this.tab() && this.publicationBusy()) this.closePublication();
     this.tab.set(tab);
-    if (tab === 'history' && this.historyOwner() && !this.historyItems().length && !this.historyCursor() && !this.historyBusy()) void this.loadHistory(false);
+    if (tab === 'history' && this.historyOwner() && !this.historyPages.has(this.historyOwner()) && !this.historyBusy()) void this.loadHistory(false);
   }
   changeOwner(owner: string): void {
+    if (owner === this.historyOwner()) return;
     this.closePublication();
+    this.historyRequest?.abort();
     this.historyOwner.set(owner);
-    void this.loadHistory(false);
+    const cached = this.historyPages.get(owner);
+    if (cached) {
+      this.setHistoryPage(cached);
+      this.historyError.set('');
+      this.historyBusy.set(false);
+    } else {
+      this.historyBusy.set(false);
+      void this.loadHistory(false);
+    }
   }
   private syncRoute(): void {
     const current = this.appliedFilters || this.filters();
     const key = JSON.stringify(current);
-    if (key !== this.listKey) { this.listKey = key; void this.loadList(false); }
     const id = this.selected();
+    if (!id && key !== this.listKey) void this.loadList(false);
     if (id !== this.activeId) { this.activeId = id; void this.loadDetail(); }
   }
   private listKey = '';
@@ -128,6 +144,7 @@ export class ResultExplorerPageComponent {
     this.listRequest?.abort(); this.detailRequest?.abort(); this.historyRequest?.abort();
     this.closePublication();
     this.listKey = ''; this.activeId = '';
+    this.historyPages.clear(); this.listLoaded.set(false);
     this.batches.set([]); this.detail.set(null); this.historyItems.set([]);
     this.listCursor.set(null); this.historyCursor.set(null); this.historyOwner.set('');
     this.listWarnings.set([]); this.historyWarnings.set([]); this.partial.set(false); this.historyPartial.set(false);
@@ -141,25 +158,39 @@ export class ResultExplorerPageComponent {
     }
     return error instanceof ExplorerApiError ? error.message : 'Không thể kết nối. Vui lòng thử lại.';
   }
+  private invalidateDetail(error: unknown): boolean {
+    if (!(error instanceof ExplorerApiError) || ![404, 409].includes(error.status)) return false;
+    this.detail.set(null);
+    this.historyPages.clear();
+    this.closePublication();
+    this.detailError.set(error.message);
+    return true;
+  }
   retryAccess(): void { this.deniedUid.set(null); }
 
   async loadList(more: boolean): Promise<void> {
-    if (!this.allowed() || (more && !this.listCursor())) return;
+    if (!this.allowed() || (more && (!this.listCursor() || this.listBusy()))) return;
+    const filters = this.appliedFilters || this.filters();
+    const key = JSON.stringify(filters);
+    if (!more && this.listBusy() && this.listKey === key) return;
+    this.listKey = key;
     const cursor = more ? this.listCursor() : null;
     this.listRequest?.abort();
     const request = this.listRequest = new AbortController();
     if (!more) { this.batches.set([]); this.listCursor.set(null); this.partial.set(false); this.listWarnings.set([]); }
     this.listBusy.set(true); this.listError.set('');
     try {
-      const page = await this.api.batches(this.appliedFilters || this.filters(), cursor, request.signal);
+      const page = await this.api.batches(filters, cursor, request.signal);
       if (request.signal.aborted || !this.allowed()) return;
       this.batches.update(items => [...new Map([...items, ...page.items].map(item => [item.requestId, item])).values()]);
+      this.listLoaded.set(true);
       this.listCursor.set(page.nextCursor); this.partial.set(page.completeness === 'partial'); this.listWarnings.set(page.warnings);
     } catch (error) { if (!request.signal.aborted) this.listError.set(this.errorMessage(error)); }
     finally { if (!request.signal.aborted) this.listBusy.set(false); }
   }
   async loadDetail(): Promise<void> {
     this.detailRequest?.abort(); this.historyRequest?.abort();
+    this.historyPages.clear();
     this.closePublication(); this.historyPartial.set(false);
     this.detail.set(null); this.historyItems.set([]); this.historyOwner.set(''); this.historyCursor.set(null);
     this.historyWarnings.set([]); this.historyError.set(''); this.historyBusy.set(false); this.detailError.set(''); this.detailBusy.set(false);
@@ -181,38 +212,53 @@ export class ResultExplorerPageComponent {
   }
   async loadHistory(more: boolean): Promise<void> {
     const owner = this.historyOwner();
-    if (!owner || !this.detail() || !this.allowed() || (more && !this.historyCursor())) return;
+    if (!owner || !this.detail() || !this.allowed() || this.historyBusy() || (more && !this.historyCursor())) return;
     const cursor = more ? this.historyCursor() : null;
     this.historyRequest?.abort();
     const request = this.historyRequest = new AbortController();
-    if (!more) { this.closePublication(); this.historyItems.set([]); this.historyCursor.set(null); this.historyWarnings.set([]); this.historyPartial.set(false); }
+    if (!more) { this.historyPages.delete(owner); this.closePublication(); this.historyItems.set([]); this.historyCursor.set(null); this.historyWarnings.set([]); this.historyPartial.set(false); }
     this.historyBusy.set(true); this.historyError.set('');
     try {
       const page = await this.api.history(this.selected(), owner, cursor, request.signal);
       if (request.signal.aborted || !this.allowed()) return;
-      this.historyItems.update(items => [...new Map([...items, ...page.items].map(item => [item.historyId, item])).values()]);
-      this.historyCursor.set(page.nextCursor); this.historyWarnings.set(page.warnings);
-      this.historyPartial.set(page.completeness === 'partial');
+      const items = [...new Map([...this.historyItems(), ...page.items].map(item => [item.historyId, item])).values()];
+      const current = { ...page, items };
+      this.historyPages.set(owner, current);
+      this.setHistoryPage(current);
     } catch (error) {
       if (!request.signal.aborted) {
-        this.historyError.set(this.errorMessage(error));
-        if (error instanceof ExplorerApiError && [404, 409].includes(error.status)) void this.loadDetail();
+        if (!this.invalidateDetail(error)) this.historyError.set(this.errorMessage(error));
       }
     } finally { if (!request.signal.aborted) this.historyBusy.set(false); }
+  }
+
+  private setHistoryPage(page: ExplorerPage<ExplorerPublication>): void {
+    this.historyItems.set(page.items);
+    this.historyCursor.set(page.nextCursor);
+    this.historyWarnings.set(page.warnings);
+    this.historyPartial.set(page.completeness === 'partial');
   }
 
   closePublication(): void {
     this.publicationRequest?.abort();
     this.selectedPublication.set(null);
+    this.resultValues.set([]);
+    this.qcValues.set([]);
     this.publicationBusy.set(false);
     this.publicationError.set('');
     this.publicationWarnings.set([]);
   }
 
-  async openPublication(report: ExplorerPublication): Promise<void> {
-    if ((!report.historyId && (!report.seriesId || report.version === null || !report.pdfUrl)) || !this.allowed() || !this.detail()) return;
+  async openPublication(report: ExplorerPublication, tab?: 'results' | 'qc'): Promise<void> {
+    if (!this.allowed() || !this.detail() || this.publicationBusy() && this.pendingPublication === report) return;
     this.closePublication();
+    if (!report.historyId && (!report.seriesId || report.version === null || !report.pdfUrl)) {
+      this.selectedPublication.set(report);
+      if (tab) this.tab.set(tab);
+      return;
+    }
     const request = this.publicationRequest = new AbortController();
+    this.pendingPublication = report;
     this.publicationBusy.set(true);
     try {
       const result = report.historyId
@@ -220,14 +266,22 @@ export class ResultExplorerPageComponent {
         : await this.api.currentPublication(this.selected(), report.ownerRequestId, report.seriesId!, report.version!, request.signal);
       if (request.signal.aborted || !this.allowed()) return;
       this.selectedPublication.set(result.publication);
+      this.resultValues.set(result.results ?? []);
+      this.qcValues.set(result.qc ?? []);
       this.publicationWarnings.set(result.warnings);
+      if (tab) this.tab.set(tab);
     } catch (error) {
       if (!request.signal.aborted) {
+        if (this.invalidateDetail(error)) return;
         this.publicationError.set(this.errorMessage(error));
-        if (error instanceof ExplorerApiError && [404, 409].includes(error.status)) {
-          void this.loadDetail();
+        if (error instanceof ExplorerApiError && error.status === 422 && report.pdfUrl) {
+          this.selectedPublication.set(report);
+          this.publicationWarnings.set([{ code: 'SNAPSHOT_UNVERIFIED', message: error.message }]);
+          this.publicationError.set('');
+          if (tab) this.tab.set(tab);
         }
       }
     } finally { if (!request.signal.aborted) this.publicationBusy.set(false); }
   }
+  private pendingPublication?: ExplorerPublication;
 }

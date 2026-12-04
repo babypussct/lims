@@ -66,12 +66,15 @@ test('publication requires explicit scope and rejects PDF conflicts and raw back
 test('cursor is bound to identity, namespace, filters and cannot be modified', () => {
   const secret = 'fixture-secret-32-characters-long';
   const binding = cursorBinding('uid', 'namespace', ['batches', '2026-12-01']);
-  const cursor = encodeCursor(secret, binding, { date: '2026-12-01', id: null });
-  assert.deepEqual(decodeCursor(secret, binding, cursor), { date: '2026-12-01', id: null });
+  const position = { date: '2026-12-01', id: 'filtered-record' };
+  const cursor = encodeCursor(secret, binding, position);
+  assert.deepEqual(decodeCursor(secret, binding, cursor), position);
+  assert.equal(Buffer.from(cursor.slice(3), 'base64url').includes('filtered-record'), false);
   assert.throws(() => decodeCursor(secret, cursorBinding('other', 'namespace', ['batches', '2026-12-01']), cursor));
   assert.throws(() => decodeCursor(secret, cursorBinding('uid', 'other', ['batches', '2026-12-01']), cursor));
   assert.throws(() => decodeCursor(secret, cursorBinding('uid', 'namespace', ['batches', '2026-12-02']), cursor));
   assert.throws(() => decodeCursor(secret, binding, 'x' + cursor));
+  assert.throws(() => decodeCursor(secret, binding, cursor.slice(0, 60) + (cursor[60] === 'A' ? 'B' : 'A') + cursor.slice(61)));
   for (const id of ['../other', 'a/b', 'a\\b', '.', '..', '']) assert.equal(validId(id), false);
 });
 

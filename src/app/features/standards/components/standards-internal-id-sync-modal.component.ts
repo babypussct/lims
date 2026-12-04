@@ -13,6 +13,7 @@ import {
 import { ConfirmationService } from '../../../core/services/confirmation.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { AppModalShellComponent } from '../../../shared/components/ui/modal-shell/modal-shell.component';
+import { HorizontalActiveScrollDirective } from '../../../shared/directives/horizontal-active-scroll.directive';
 import {
   calculateInternalIdApplySummary,
   countTargetCodes,
@@ -41,7 +42,7 @@ export type { CorrectionValidationResult };
 @Component({
   selector: 'app-standards-internal-id-sync-modal',
   standalone: true,
-  imports: [CommonModule, FormsModule, AppModalShellComponent],
+  imports: [CommonModule, FormsModule, AppModalShellComponent, HorizontalActiveScrollDirective],
   template: `
     @if (isOpen()) {
       <app-modal-shell
@@ -177,9 +178,9 @@ export type { CorrectionValidationResult };
                   </div>
                   <span aria-live="polite" class="text-[11px] font-bold text-slate-500 dark:text-slate-400">Hiển thị {{filteredItemCount()}} mục phù hợp</span>
                 </div>
-                <div class="flex items-center gap-1 overflow-x-auto pb-0.5 text-[11px] font-bold" role="group" aria-label="Bộ lọc đồng bộ mã nội bộ">
+                <div [appHorizontalActiveScroll]="activeFilter()" class="soft-ui-tab-strip flex items-center gap-1 overflow-x-auto pb-0.5 text-[11px] font-bold" role="group" aria-label="Bộ lọc đồng bộ mã nội bộ">
                   @for (option of filterOptions; track option.key) {
-                    <button type="button" [attr.aria-pressed]="activeFilter() === option.key" (click)="setFilter(option.key)" [class]="filterClass(option.key)" [title]="option.description">
+                    <button type="button" [attr.aria-pressed]="activeFilter() === option.key" (click)="setFilter(option.key)" [class]="filterClass(option.key)" class="shrink-0" [title]="option.description">
                       <i [class]="option.icon + ' mr-1'" aria-hidden="true"></i>{{option.label}} ({{filterCount(option.key)}})
                     </button>
                   }
@@ -570,7 +571,7 @@ export type { CorrectionValidationResult };
                 </span>
               </div>
 
-              <div class="flex items-center gap-1 overflow-x-auto pb-0.5 text-[11px] font-bold" role="group" aria-label="Bộ lọc sổ mã quản lý">
+              <div [appHorizontalActiveScroll]="registryFilter()" class="soft-ui-tab-strip flex items-center gap-1 overflow-x-auto pb-0.5 text-[11px] font-bold" role="group" aria-label="Bộ lọc sổ mã quản lý">
                 <button
                   type="button"
                   [attr.aria-pressed]="registryFilter() === 'ALL'"

@@ -1,19 +1,22 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { getSafeGoogleUrl } from './report-url.js';
 
 export type RecordData = Record<string, unknown>;
+export const MAX_CURSOR_LENGTH = 6144;
 export type DateSource = 'analysisDate' | 'approvedAt' | 'timestamp';
 export interface EffectiveDate { date: string; source: DateSource }
 export interface ExplorerPublication {
   ownerRequestId: string;
   seriesId: string | null;
   version: number | null;
+  groupLabel?: string;
   historyId: string | null;
   samples: string[];
   pdfUrl: string | null;
   publishedAt: string | null;
   stale: boolean;
-  sourceKind: 'pdf-only';
+  archived?: boolean;
+  sourceKind: 'pdf-only' | 'published-values';
 }
 
 export function object(value: unknown): RecordData {
@@ -136,13 +139,18 @@ export function publication(owner: string, series: string | null, historyId: str
   const rawSamples = data['includedSamples'];
   if (!Array.isArray(rawSamples) || !rawSamples.length || rawSamples.some(s => typeof s !== 'string' || !allowed.has(s))) return null;
   const version = data['version'];
+  const prefix = string(data['prefix']);
+  const groupLabel = prefix === 'ALL' ? 'Phiếu toàn mẻ' : prefix === '_NO_PREFIX_' ? 'Mẫu không tiền tố'
+    : /^[A-Z]$/.test(prefix) ? `Nhóm ${prefix}` : undefined;
   return {
     ownerRequestId: owner, seriesId: series, historyId,
     version: typeof version === 'number' && Number.isSafeInteger(version) && version > 0 ? version : null,
+    ...(groupLabel ? { groupLabel } : {}),
     samples: [...new Set(rawSamples as string[])],
     pdfUrl: safePdf(data),
     publishedAt: publicationDate(data),
     stale: data['status'] === 'stale' || data['allReportStatus'] === 'stale',
+    ...(data['status'] === 'archived' ? { archived: true } : {}),
     sourceKind: 'pdf-only',
   };
 }
@@ -160,19 +168,28 @@ export function cursorBinding(uid: string, namespace: string, input: unknown): s
   return createHash('sha256').update(JSON.stringify([uid, namespace, input])).digest('hex');
 }
 
+function cursorKey(secret: string): Buffer {
+  return createHash('sha256').update('lims-result-explorer-cursor\0').update(secret).digest();
+}
+
 export function encodeCursor(secret: string, binding: string, position: unknown): string {
-  const payload = Buffer.from(JSON.stringify({ binding, position, expires: Date.now() + 15 * 60_000 })).toString('base64url');
-  return payload + '.' + createHmac('sha256', secret).update(payload).digest('base64url');
+  const nonce = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', cursorKey(secret), nonce);
+  cipher.setAAD(Buffer.from(binding));
+  const payload = Buffer.concat([cipher.update(JSON.stringify({ position, expires: Date.now() + 15 * 60_000 }), 'utf8'), cipher.final()]);
+  return 'v1.' + Buffer.concat([nonce, cipher.getAuthTag(), payload]).toString('base64url');
 }
 
 export function decodeCursor(secret: string, binding: string, cursor: string): unknown {
-  if (cursor.length > 2048) throw new Error('Invalid cursor');
-  const [payload, signature, extra] = cursor.split('.');
-  if (!payload || !signature || extra !== undefined) throw new Error('Invalid cursor');
-  const expected = createHmac('sha256', secret).update(payload).digest();
-  const actual = Buffer.from(signature, 'base64url');
-  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) throw new Error('Invalid cursor');
-  const value = object(JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')));
-  if (value['binding'] !== binding || typeof value['expires'] !== 'number' || value['expires'] <= Date.now()) throw new Error('Invalid cursor');
+  if (cursor.length > MAX_CURSOR_LENGTH || !/^v1\.[A-Za-z0-9_-]+$/.test(cursor)) throw new Error('Invalid cursor');
+  const encoded = cursor.slice(3);
+  const packed = Buffer.from(encoded, 'base64url');
+  if (packed.length <= 28 || packed.toString('base64url') !== encoded) throw new Error('Invalid cursor');
+  const decipher = createDecipheriv('aes-256-gcm', cursorKey(secret), packed.subarray(0, 12));
+  decipher.setAAD(Buffer.from(binding));
+  decipher.setAuthTag(packed.subarray(12, 28));
+  const json = Buffer.concat([decipher.update(packed.subarray(28)), decipher.final()]).toString('utf8');
+  const value = object(JSON.parse(json));
+  if (typeof value['expires'] !== 'number' || value['expires'] <= Date.now()) throw new Error('Invalid cursor');
   return value['position'];
 }

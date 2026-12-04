@@ -2,12 +2,14 @@
   "$schema": "./node_modules/@angular/service-worker/config/schema.json",
   "index": "/index.html",
   "appData": {
-    "version": "v26.12.03-b04",
-    "title": "Mở tra cứu phiếu kết quả đã phát hành",
+    "version": "v26.12.04-b01",
+    "title": "Cải tiến điều hướng và tra cứu kết quả",
     "features": [
-      "Tài khoản có quyền tra cứu có thể tìm mẻ hoàn thành và xem PDF cùng lịch sử phiên bản.",
-      "Tra cứu theo khoảng ngày và thông tin mẫu, SOP hoặc chỉ tiêu.",
-      "Đối chiếu phiếu đang phát hành với lịch sử và hiển thị cảnh báo khi thiếu dữ liệu đã xác minh."
+      "Điều hướng responsive nhất quán và tối ưu lượt đọc tra cứu kết quả.",
+      "Lưu snapshot số liệu Trifluralin theo phiên bản phiếu phát hành; hiển thị theo cấu hình tính năng.",
+      "Section Switcher hỗ trợ bàn phím và focus; tự cuộn đến bộ lọc vừa chọn.",
+      "Giảm truy vấn Firestore, tải lịch sử khi cần và tái sử dụng dữ liệu đã tải.",
+      "Giữ tên mục quản trị khi tìm kiếm và cập nhật trạng thái mép cuộn khi nội dung đổi kích thước."
     ]
   },
   "assetGroups": [

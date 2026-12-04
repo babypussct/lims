@@ -1,10 +1,11 @@
 import { Component, Input, Output, EventEmitter } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { HorizontalActiveScrollDirective } from '../../../shared/directives/horizontal-active-scroll.directive';
 
 @Component({
   selector: 'app-result-prefix-tabs',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, HorizontalActiveScrollDirective],
   templateUrl: './result-prefix-tabs.component.html'
 })
 export class ResultPrefixTabsComponent {

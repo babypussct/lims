@@ -23,6 +23,7 @@ import {
 import { StandardService } from '../standard.service';
 import { timestampToDate } from '../../../shared/utils/timestamp';
 import { AppModalShellComponent } from '../../../shared/components/ui/modal-shell/modal-shell.component';
+import { HorizontalActiveScrollDirective } from '../../../shared/directives/horizontal-active-scroll.directive';
 
 type CleanupStatus = 'pending' | 'loading' | 'ready' | 'review' | 'success' | 'error';
 type CleanupFilter = 'all' | 'safe' | 'review' | 'blocked' | 'success';
@@ -63,7 +64,7 @@ interface CasIssueRecord {
 @Component({
   selector: 'app-standards-data-cleanup-modal',
   standalone: true,
-  imports: [CommonModule, FormsModule, AppModalShellComponent],
+  imports: [CommonModule, FormsModule, AppModalShellComponent, HorizontalActiveScrollDirective],
   template: `
     @if (isOpen()) {
       <app-modal-shell
@@ -111,19 +112,19 @@ interface CasIssueRecord {
                 </button>
               </div>
             </div>
-            <div class="flex items-center gap-1 overflow-x-auto pb-0.5 text-[11px] font-bold">
-              <button (click)="setWorkspace('valid')" [class]="workspaceClass('valid')">Danh pháp CAS hợp lệ ({{groups().length}})</button>
-              <button (click)="setWorkspace('placeholder')" [class]="workspaceClass('placeholder')">Nhãn giữ chỗ ({{placeholderCasCount()}})</button>
-              <button (click)="setWorkspace('date_corrupted')" [class]="workspaceClass('date_corrupted')">CAS dạng ngày ({{dateCorruptedCasCount()}})</button>
-              <button (click)="setWorkspace('invalid')" [class]="workspaceClass('invalid')">CAS lỗi khác ({{invalidCasCount()}})</button>
+            <div [appHorizontalActiveScroll]="workspace()" role="tablist" aria-label="Loại dữ liệu CAS" class="soft-ui-tab-strip flex items-center gap-1 overflow-x-auto pb-0.5 text-[11px] font-bold">
+              <button type="button" role="tab" [attr.aria-selected]="workspace() === 'valid'" (click)="setWorkspace('valid')" [class]="workspaceClass('valid')" class="shrink-0">Danh pháp CAS hợp lệ ({{groups().length}})</button>
+              <button type="button" role="tab" [attr.aria-selected]="workspace() === 'placeholder'" (click)="setWorkspace('placeholder')" [class]="workspaceClass('placeholder')" class="shrink-0">Nhãn giữ chỗ ({{placeholderCasCount()}})</button>
+              <button type="button" role="tab" [attr.aria-selected]="workspace() === 'date_corrupted'" (click)="setWorkspace('date_corrupted')" [class]="workspaceClass('date_corrupted')" class="shrink-0">CAS dạng ngày ({{dateCorruptedCasCount()}})</button>
+              <button type="button" role="tab" [attr.aria-selected]="workspace() === 'invalid'" (click)="setWorkspace('invalid')" [class]="workspaceClass('invalid')" class="shrink-0">CAS lỗi khác ({{invalidCasCount()}})</button>
             </div>
             @if (workspace() === 'valid') {
-              <div class="flex items-center gap-1 overflow-x-auto pb-0.5 text-[11px] font-bold">
-                <button (click)="setFilter('all')" [class]="filterClass('all')">Tất cả ({{groups().length}})</button>
-                <button (click)="setFilter('safe')" [class]="filterClass('safe')">An toàn ({{safeCount()}})</button>
-                <button (click)="setFilter('review')" [class]="filterClass('review')">Cần duyệt ({{mediumRiskCount()}})</button>
-                <button (click)="setFilter('blocked')" [class]="filterClass('blocked')">Rủi ro cao ({{highRiskCount()}})</button>
-                <button (click)="setFilter('success')" [class]="filterClass('success')">Đã lưu ({{successCount()}})</button>
+              <div [appHorizontalActiveScroll]="statusFilter()" role="group" aria-label="Lọc mức độ rủi ro" class="soft-ui-tab-strip flex items-center gap-1 overflow-x-auto pb-0.5 text-[11px] font-bold">
+                <button type="button" [attr.aria-pressed]="statusFilter() === 'all'" (click)="setFilter('all')" [class]="filterClass('all')" class="shrink-0">Tất cả ({{groups().length}})</button>
+                <button type="button" [attr.aria-pressed]="statusFilter() === 'safe'" (click)="setFilter('safe')" [class]="filterClass('safe')" class="shrink-0">An toàn ({{safeCount()}})</button>
+                <button type="button" [attr.aria-pressed]="statusFilter() === 'review'" (click)="setFilter('review')" [class]="filterClass('review')" class="shrink-0">Cần duyệt ({{mediumRiskCount()}})</button>
+                <button type="button" [attr.aria-pressed]="statusFilter() === 'blocked'" (click)="setFilter('blocked')" [class]="filterClass('blocked')" class="shrink-0">Rủi ro cao ({{highRiskCount()}})</button>
+                <button type="button" [attr.aria-pressed]="statusFilter() === 'success'" (click)="setFilter('success')" [class]="filterClass('success')" class="shrink-0">Đã lưu ({{successCount()}})</button>
               </div>
             }
           </section>

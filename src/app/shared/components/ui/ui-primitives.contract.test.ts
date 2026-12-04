@@ -149,4 +149,30 @@ describe('shared UI primitive contracts', () => {
 
     assert.match(button, /this\.size\(\) === 'sm' \? 'h-10 px-3 text-sm sm:h-9'/);
   });
+
+  it('provides shared mobile section switcher, tab/chip strip CSS, and active-tab auto-scroll contracts', () => {
+    const barrel = read('./index.ts');
+    const switcher = read('./section-switcher/section-switcher.component.ts');
+    const toolbar = read('./toolbar/toolbar.component.ts');
+    const directive = read('../../directives/horizontal-active-scroll.directive.ts');
+    const styles = read('../../../../styles.css');
+
+    assert.match(barrel, /export \* from '\.\/section-switcher\/section-switcher\.component'/);
+    assert.match(switcher, /role="listbox"/);
+    assert.match(switcher, /role="option"/);
+    assert.match(switcher, /min-h-\[44px\]/);
+    assert.match(switcher, /keydown\.escape/);
+    assert.doesNotMatch(switcher, /\bfixed\b[^\n]{0,120}\binset-0\b/);
+
+    assert.match(toolbar, /stickyMode = input<'all' \| 'desktop'>\('all'\)/);
+    assert.match(toolbar, /\[class\.md:sticky\]="sticky\(\) && stickyMode\(\) === 'desktop'"/);
+
+    assert.match(directive, /\[appHorizontalActiveScroll\]/);
+    assert.match(directive, /calculateCenteredScrollLeft/);
+    assert.match(directive, /computeHorizontalScrollEdges/);
+
+    assert.match(styles, /\.soft-ui-tab-strip\b/);
+    assert.match(styles, /\.soft-ui-chip-wrap\b/);
+    assert.match(styles, /min-height:\s*2\.75rem;/);
+  });
 });

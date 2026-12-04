@@ -72,6 +72,7 @@
               "rgbcolor",
               "dompurify",
               "pdfmake",
+              "pako",
               "jsbarcode",
               "qrcode",
               "dijkstrajs",

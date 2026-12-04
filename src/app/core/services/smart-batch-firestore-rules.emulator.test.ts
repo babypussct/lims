@@ -3394,10 +3394,10 @@ test('publication commits results and immutable history atomically and rolls bac
   const requestId = 'atomic-publication';
   const requestRef = doc(db, `artifacts/${APP_ID}/requests/${requestId}`);
   const detailRef = doc(db, `artifacts/${APP_ID}/results_details/${requestId}`);
-  const historyRef = doc(db, `artifacts/${APP_ID}/requests/${requestId}/history/v1`);
+  const historyRef = doc(db, `artifacts/${APP_ID}/requests/${requestId}/history/v1_ALL_M01`);
   await env.withSecurityRulesDisabled(async context => {
     await setDoc(doc(context.firestore(), requestRef.path), {
-      sopId: 'SOP-01', sopName: 'SOP-01', status: 'draft', sampleList: ['M01'],
+      sopId: 'SOP-03', sopName: 'SOP-03', status: 'draft', sampleList: ['M01'],
       lastUpdated: Timestamp.now()
     });
   });
@@ -3415,7 +3415,7 @@ test('publication commits results and immutable history atomically and rolls bac
   const reserve = async (version: number) => {
     const job = {
       requestId: `pdf:v3:atomic-publication:v${version}:test`, batchRequestId: requestId,
-      ownerUid: users.batchA.uid, sourceDigest: 'a'.repeat(64), sourceSopId: 'SOP-01',
+      ownerUid: users.batchA.uid, sourceDigest: 'a'.repeat(64), sourceSopId: 'SOP-03',
       payloadJson: '{}', page1Json: '{}', prefix: 'ALL', includedSamples: ['M01'],
       reportId: 'ALL_M01', version, state: 'pending' as const,
     };
@@ -3438,14 +3438,15 @@ test('publication commits results and immutable history atomically and rolls bac
   await assertFails(updateDoc(jobRef, { state: 'abandoned', abandonedBy: users.batchA.uid, abandonedAt: serverTimestamp() }));
   let committedRevision: string | undefined;
   const history = {
-    id: 'v1',
+    id: 'v1_ALL_M01',
     job,
     expectedRevision: await revision(),
     onCommitted: (value: string) => { committedRevision = value; },
     data: { ...reportFields, version: 1, publishedAt: new Date().toISOString(),
       publishedBy: users.batchA.displayName, status: 'published',
-      resultDataBackup: { M01: { value: '1' } } }
+      resultDataBackup: { M01: { value: '1' } }, publishedValues: '{"schema":"trifluralin-gcms-v1"}' }
   };
+  await assertFails(setDoc(historyRef, history.data));
   assert.equal(await service.saveDraft(requestId, {
     status: 'completed', version: 1, reports, resultData: { M01: { value: '1' } }
   }, false, true, 'published', 'publish', history), true);
@@ -3454,6 +3455,8 @@ test('publication commits results and immutable history atomically and rolls bac
   assert.equal(committedRevision, await revision());
   assert.deepEqual((await getDoc(detailRef)).data()?.resultData, history.data.resultDataBackup);
   assert.deepEqual((await getDoc(historyRef)).data()?.resultDataBackup, history.data.resultDataBackup);
+  assert.equal((await getDoc(historyRef)).data()?.publishedValues, history.data.publishedValues);
+  await assertFails(updateDoc(historyRef, { publishedValues: 'changed' }));
 
   await updateDoc(requestRef, {
     status: 'draft', resultStatusReason: 'manual_edit', lastUpdated: serverTimestamp()

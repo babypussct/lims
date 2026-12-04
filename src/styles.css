@@ -463,6 +463,60 @@
   color: #f1f5f9; /* slate-100 */
 }
 
+/* Shared horizontal tab/chip strip: prevents mobile flex-shrink text overlap
+   without altering generic .overflow-x-auto table/data containers. */
+@layer components {
+  .soft-ui-tab-strip {
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+  }
+
+  .soft-ui-tab-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  .soft-ui-tab-strip > :is(button, a, .soft-ui-tab-strip__item) {
+    flex-shrink: 0;
+    min-width: max-content;
+    white-space: nowrap;
+    scroll-snap-align: start;
+  }
+
+  .soft-ui-tab-strip[data-scroll-end='true']:not([data-scroll-start='true']) {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent 100%);
+  }
+
+  .soft-ui-tab-strip[data-scroll-start='true']:not([data-scroll-end='true']) {
+    -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent 100%);
+    mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent 100%);
+  }
+
+  .soft-ui-tab-strip[data-scroll-start='true'][data-scroll-end='true'] {
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 calc(100% - 24px), transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 calc(100% - 24px), transparent 100%);
+  }
+
+  /* Wrapping filter chip bar: keeps chips readable and touch-friendly across rows. */
+  .soft-ui-chip-wrap > :is(button, a, .soft-ui-chip-wrap__item) {
+    flex-shrink: 0;
+    min-width: max-content;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 767px) {
+  .soft-ui-app-shell :is(.soft-ui-tab-strip, .soft-ui-chip-wrap) > :is(button, a, .soft-ui-tab-strip__item, .soft-ui-chip-wrap__item) {
+    min-width: max-content;
+    min-height: 2.75rem; /* 44px minimum mobile touch target */
+    overflow-wrap: normal;
+  }
+}
+
 .soft-ui-toolbar {
   background: var(--soft-ui-panel);
   border: 0 !important;

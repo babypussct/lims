@@ -75,14 +75,26 @@
 
             <!-- 2. Detailed Data Tabs -->
             <div class="flex-1 flex flex-col min-h-0 bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 lg:overflow-hidden">
-                <div class="flex border-b border-slate-100 dark:border-slate-700 px-3 sm:px-6 pt-3 sm:pt-4 shrink-0 gap-5 sm:gap-8 bg-white dark:bg-slate-800 overflow-x-auto">
-                <button (click)="activeTab.set('logs')" 
-                    class="min-h-[44px] sm:min-h-0 pb-3 text-xs font-bold border-b-2 transition flex items-center gap-2 uppercase tracking-wide whitespace-nowrap active:scale-95"
+                <!-- Mobile Section Switcher (< md) -->
+                <div class="block md:hidden border-b border-slate-100 dark:border-slate-700 p-3 bg-white dark:bg-slate-800 shrink-0">
+                    <app-section-switcher
+                        label="Mục báo cáo"
+                        ariaLabel="Chọn mục báo cáo quản trị"
+                        [items]="reportTabItems()"
+                        [activeId]="activeTab()"
+                        (selectionChange)="setActiveTab($event)">
+                    </app-section-switcher>
+                </div>
+
+                <!-- Tablet/Desktop Tab Strip (>= md) -->
+                <div [appHorizontalActiveScroll]="activeTab()" role="tablist" aria-label="Các mục báo cáo quản trị" class="soft-ui-tab-strip hidden md:flex border-b border-slate-100 dark:border-slate-700 px-3 sm:px-6 pt-3 sm:pt-4 shrink-0 gap-5 sm:gap-8 bg-white dark:bg-slate-800">
+                <button type="button" role="tab" [attr.aria-selected]="activeTab() === 'logs'" (click)="activeTab.set('logs')"
+                    class="min-h-[44px] sm:min-h-0 shrink-0 pb-3 text-xs font-bold border-b-2 transition flex items-center gap-2 uppercase tracking-wide whitespace-nowrap active:scale-95"
                     [class]="activeTab() === 'logs' ? 'border-blue-600 dark:border-blue-500 text-blue-700 dark:text-blue-400' : 'border-transparent text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300'">
                     <i class="fa-solid fa-clock-rotate-left"></i> 1. Nhật ký hoạt động
                 </button>
-                <button (click)="activeTab.set('nxt')" 
-                    class="min-h-[44px] sm:min-h-0 pb-3 text-xs font-bold border-b-2 transition flex items-center gap-2 uppercase tracking-wide whitespace-nowrap active:scale-95"
+                <button type="button" role="tab" [attr.aria-selected]="activeTab() === 'nxt'" (click)="activeTab.set('nxt')"
+                    class="min-h-[44px] sm:min-h-0 shrink-0 pb-3 text-xs font-bold border-b-2 transition flex items-center gap-2 uppercase tracking-wide whitespace-nowrap active:scale-95"
                     [class]="activeTab() === 'nxt' ? 'border-emerald-600 dark:border-emerald-500 text-emerald-700 dark:text-emerald-400' : 'border-transparent text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300'">
                     @if (selectedSopId() === 'all') {
                         <i class="fa-solid fa-boxes-packing"></i> 2. Báo cáo NXT (kho)
@@ -90,24 +102,21 @@
                         <i class="fa-solid fa-list-check"></i> 2. Chi tiết xuất kho
                     }
                 </button>
-                <button (click)="activeTab.set('consumption')"
-                    class="min-h-[44px] sm:min-h-0 pb-3 text-xs font-bold border-b-2 transition flex items-center gap-2 uppercase tracking-wide whitespace-nowrap active:scale-95"
+                <button type="button" role="tab" [attr.aria-selected]="activeTab() === 'consumption'" (click)="activeTab.set('consumption')"
+                    class="min-h-[44px] sm:min-h-0 shrink-0 pb-3 text-xs font-bold border-b-2 transition flex items-center gap-2 uppercase tracking-wide whitespace-nowrap active:scale-95"
                     [class]="activeTab() === 'consumption' ? 'border-orange-600 dark:border-orange-500 text-orange-700 dark:text-orange-400' : 'border-transparent text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300'">
                     <i class="fa-solid fa-flask"></i> 3. Tiêu hao & biểu đồ
                 </button>
-                <button (click)="activeTab.set('sops')"
-                    class="min-h-[44px] sm:min-h-0 pb-3 text-xs font-bold border-b-2 transition flex items-center gap-2 uppercase tracking-wide whitespace-nowrap active:scale-95"
+                <button type="button" role="tab" [attr.aria-selected]="activeTab() === 'sops'" (click)="activeTab.set('sops')"
+                    class="min-h-[44px] sm:min-h-0 shrink-0 pb-3 text-xs font-bold border-b-2 transition flex items-center gap-2 uppercase tracking-wide whitespace-nowrap active:scale-95"
                     [class]="activeTab() === 'sops' ? 'border-fuchsia-600 dark:border-fuchsia-500 text-fuchsia-700 dark:text-fuchsia-400' : 'border-transparent text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300'">
                     <i class="fa-solid fa-list-ol"></i> 4. Tần suất SOP
                 </button>
-                <button (click)="activeTab.set('standards')"
-                    class="min-h-[44px] sm:min-h-0 pb-3 text-xs font-bold border-b-2 transition flex items-center gap-2 uppercase tracking-wide whitespace-nowrap active:scale-95"
+                <button type="button" role="tab" [attr.aria-selected]="activeTab() === 'standards'" (click)="activeTab.set('standards')"
+                    class="min-h-[44px] sm:min-h-0 shrink-0 pb-3 text-xs font-bold border-b-2 transition flex items-center gap-2 uppercase tracking-wide whitespace-nowrap active:scale-95"
                     [class]="activeTab() === 'standards' ? 'border-fuchsia-600 dark:border-fuchsia-500 text-fuchsia-700 dark:text-fuchsia-400' : 'border-transparent text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300'">
                         <i class="fa-solid fa-heart-pulse"></i> 5. Sức khỏe & truy xuất
                     </button>
-                    <div class="ml-auto pr-6 flex items-center gap-2">
-                         <!-- Export button moved to filter header -->
-                    </div>
                 </div>
 
                 <div class="flex-1 lg:overflow-y-auto p-0 relative bg-white dark:bg-slate-800 custom-scrollbar lg:h-full">

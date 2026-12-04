@@ -10,7 +10,14 @@ import { formatDate, formatNum, cleanName, getAvatarUrl } from '../../shared/uti
 import { Log } from '../../core/models/log.model';
 import { DateRangeFilterComponent } from '../../shared/components/date-range-filter/date-range-filter.component';
 import { ExportModalComponent } from '../../shared/components/export-modal/export-modal.component';
-import { AppButtonComponent, AppPageHeaderComponent, AppToolbarComponent } from '../../shared/components/ui';
+import {
+  AppButtonComponent,
+  AppPageHeaderComponent,
+  AppSectionSwitcherComponent,
+  AppToolbarComponent,
+  type SectionSwitcherItem,
+} from '../../shared/components/ui';
+import { HorizontalActiveScrollDirective } from '../../shared/directives/horizontal-active-scroll.directive';
 import { timestampToDate, timestampToMillis } from '../../shared/utils/timestamp';
 import { ToastService } from '../../core/services/toast.service';
 import { ConfirmationService } from '../../core/services/confirmation.service';
@@ -70,7 +77,9 @@ interface ReportSnapshot {
     ExportModalComponent,
     AppButtonComponent,
     AppPageHeaderComponent,
+    AppSectionSwitcherComponent,
     AppToolbarComponent,
+    HorizontalActiveScrollDirective,
   ],
   templateUrl: './statistics.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -117,6 +126,24 @@ export class StatisticsComponent {
   }
 
   activeTab = signal<'logs' | 'consumption' | 'sops' | 'nxt' | 'standards'>('logs');
+
+  readonly reportTabItems = computed<readonly SectionSwitcherItem[]>(() => [
+    { id: 'logs', label: '1. Nhật ký hoạt động', icon: 'fa-clock-rotate-left' },
+    {
+      id: 'nxt',
+      label: this.selectedSopId() === 'all' ? '2. Báo cáo NXT (kho)' : '2. Chi tiết xuất kho',
+      icon: this.selectedSopId() === 'all' ? 'fa-boxes-packing' : 'fa-list-check',
+    },
+    { id: 'consumption', label: '3. Tiêu hao & biểu đồ', icon: 'fa-flask' },
+    { id: 'sops', label: '4. Tần suất SOP', icon: 'fa-list-ol' },
+    { id: 'standards', label: '5. Sức khỏe & truy xuất', icon: 'fa-heart-pulse' },
+  ]);
+
+  setActiveTab(tabId: string): void {
+    if (tabId === 'logs' || tabId === 'nxt' || tabId === 'consumption' || tabId === 'sops' || tabId === 'standards') {
+      this.activeTab.set(tabId);
+    }
+  }
   
   startDate = signal<string>(this.getFirstDayOfMonth());
   endDate = signal<string>(this.getToday());

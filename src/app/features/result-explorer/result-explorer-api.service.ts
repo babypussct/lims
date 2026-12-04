@@ -1,5 +1,6 @@
 import { inject, Injectable } from '@angular/core';
 import { AuthService } from '../../core/services/auth.service';
+import type { PublishedValue } from '../../shared/utils/published-report-values';
 
 export interface ExplorerWarning { code: string; message: string }
 export interface ExplorerBatch {
@@ -17,11 +18,19 @@ export interface ExplorerPublication {
   seriesId: string | null;
   historyId: string | null;
   version: number | null;
+  groupLabel?: string;
   samples: string[];
   pdfUrl: string | null;
   publishedAt: string | null;
   stale: boolean;
-  sourceKind: 'pdf-only';
+  archived?: boolean;
+  sourceKind: 'pdf-only' | 'published-values';
+}
+export interface ExplorerPublicationDetail {
+  publication: ExplorerPublication;
+  results: PublishedValue[];
+  qc: PublishedValue[];
+  warnings: ExplorerWarning[];
 }
 export interface ExplorerPage<T> {
   items: T[];
@@ -60,17 +69,19 @@ export class ResultExplorerApiService {
   }
 
   publication(requestId: string, owner: string, historyId: string, signal: AbortSignal) {
-    return this.get<{ publication: ExplorerPublication; warnings: ExplorerWarning[] }>({ op: 'publication', requestId, owner, historyId }, signal);
+    return this.get<ExplorerPublicationDetail>({ op: 'publication', requestId, owner, historyId }, signal);
   }
 
   currentPublication(requestId: string, owner: string, series: string, version: number, signal: AbortSignal) {
-    return this.get<{ publication: ExplorerPublication; warnings: ExplorerWarning[] }>({ op: 'publication', requestId, owner,
+    return this.get<ExplorerPublicationDetail>({ op: 'publication', requestId, owner,
       currentSeries: series, currentVersion: String(version) }, signal);
   }
 
   private async get<T>(params: Record<string, string>, signal: AbortSignal): Promise<T> {
+    signal.throwIfAborted();
     const uid = this.auth.currentUserUid();
     const token = await this.auth.getIdToken();
+    signal.throwIfAborted();
     if (!uid || !token || uid !== this.auth.currentUserUid()) {
       throw new ExplorerApiError(401, 'Vui lòng đăng nhập lại.');
     }

@@ -20,6 +20,7 @@ import { timestampToLocalDateKey } from '../../shared/utils/timestamp';
 import { ActivityEventService } from '../../core/services/activity-event.service';
 import { openInNewTab } from '../../shared/utils/browser-navigation';
 import { AppButtonComponent, AppEmptyStateComponent, AppPageHeaderComponent, AppToolbarComponent } from '../../shared/components/ui';
+import { HorizontalActiveScrollDirective } from '../../shared/directives/horizontal-active-scroll.directive';
 
 import { ReportHubModalComponent } from './components/report-hub-modal.component';
 import { MergeRunsModalComponent } from './components/merge-runs-modal.component';
@@ -42,6 +43,7 @@ import { isRunCandidateCompatibleForMerge, MergeRunsValidation, validateMergeRun
     AppPageHeaderComponent,
     AppToolbarComponent,
     RequestHistoryLoaderComponent,
+    HorizontalActiveScrollDirective,
   ],
   template: `
     <div class="min-h-full flex flex-col fade-in relative p-4 md:p-6">
@@ -127,33 +129,36 @@ import { isRunCandidateCompatibleForMerge, MergeRunsValidation, validateMergeRun
           </div>
 
           <!-- Horizontal Quick Filters (SOP pills + Operational Alerts) -->
-          <div class="flex items-center gap-1.5 overflow-x-auto custom-scrollbar py-0.5 min-w-0">
+          <div [appHorizontalActiveScroll]="quickFilter() + '|' + selectedSopId()" class="soft-ui-tab-strip flex items-center gap-1.5 overflow-x-auto custom-scrollbar py-0.5 min-w-0">
             @if (staleRunsCount() > 0) {
               <button type="button" (click)="toggleQuickFilter('stale')"
+                      [attr.aria-pressed]="quickFilter() === 'stale'"
                       [class]="quickFilter() === 'stale'
                         ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
                         : 'bg-amber-50/80 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border-amber-200/80 dark:border-amber-900/40 hover:bg-amber-100/70'"
-                      class="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold transition cursor-pointer">
+                      class="min-h-[44px] sm:min-h-0 shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold transition cursor-pointer">
                 <i class="fa-solid fa-rotate text-[10px]" aria-hidden="true"></i>
                 <span>Cần xuất lại PDF ({{ staleRunsCount() }})</span>
               </button>
             }
             @if (lockedRunsCount() > 0) {
               <button type="button" (click)="toggleQuickFilter('locked')"
+                      [attr.aria-pressed]="quickFilter() === 'locked'"
                       [class]="quickFilter() === 'locked'
                         ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
                         : 'bg-rose-50/80 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 border-rose-200/80 dark:border-rose-900/40 hover:bg-rose-100/70'"
-                      class="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold transition cursor-pointer">
+                      class="min-h-[44px] sm:min-h-0 shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold transition cursor-pointer">
                 <i class="fa-solid fa-lock text-[10px]" aria-hidden="true"></i>
                 <span>Đang bị khóa ({{ lockedRunsCount() }})</span>
               </button>
             }
             @if (mergedRunsCount() > 0) {
               <button type="button" (click)="toggleQuickFilter('merged')"
+                      [attr.aria-pressed]="quickFilter() === 'merged'"
                       [class]="quickFilter() === 'merged'
                         ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
                         : 'bg-indigo-50/80 dark:bg-indigo-950/30 text-indigo-700 dark:text-indigo-300 border-indigo-200/80 dark:border-indigo-900/40 hover:bg-indigo-100/70'"
-                      class="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold transition cursor-pointer">
+                      class="min-h-[44px] sm:min-h-0 shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold transition cursor-pointer">
                 <i class="fa-solid fa-code-merge text-[10px]" aria-hidden="true"></i>
                 <span>Mẻ tổng hợp ({{ mergedRunsCount() }})</span>
               </button>
@@ -161,10 +166,11 @@ import { isRunCandidateCompatibleForMerge, MergeRunsValidation, validateMergeRun
             @for (item of sopDistribution(); track item.id) {
               <button type="button"
                       (click)="toggleSopFilter(item.id)"
+                      [attr.aria-pressed]="selectedSopId() === item.id"
                       [class]="selectedSopId() === item.id
                         ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
                         : 'bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-slate-200/80 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'"
-                      class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-bold transition cursor-pointer whitespace-nowrap">
+                      class="min-h-[44px] sm:min-h-0 shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-bold transition cursor-pointer whitespace-nowrap">
                 <span>{{ item.name }}</span>
                 <span class="opacity-80 tabular-nums">{{ item.count }}</span>
               </button>
@@ -676,15 +682,16 @@ import { isRunCandidateCompatibleForMerge, MergeRunsValidation, validateMergeRun
                 <span class="font-black text-slate-800 dark:text-slate-100">{{ pageEndIndex() }}</span>
                 / {{ displayedRuns().length }} mẻ
               </div>
-              <div class="flex max-w-full items-center gap-1.5 overflow-x-auto custom-scrollbar">
+              <div [appHorizontalActiveScroll]="activePage()" class="soft-ui-tab-strip flex max-w-full items-center gap-1.5 overflow-x-auto custom-scrollbar">
                 <button type="button" (click)="previousPage()" aria-label="Trang trước"
                         [disabled]="activePage() === 1"
-                        class="w-10 h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 disabled:opacity-40 disabled:cursor-not-allowed hover:border-indigo-400 dark:hover:border-indigo-700 transition sm:w-9 sm:h-9">
+                        class="w-10 h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 disabled:opacity-40 disabled:cursor-not-allowed hover:border-indigo-400 dark:hover:border-indigo-700 transition shrink-0 sm:w-9 sm:h-9">
                   <i class="fa-solid fa-chevron-left text-[10px]" aria-hidden="true"></i>
                 </button>
                 @for (page of visiblePageNumbers(); track page) {
                   <button type="button" (click)="setPage(page)"
-                          class="min-w-10 h-10 px-2 rounded-xl border text-[11px] font-black transition sm:min-w-8 sm:h-8"
+                          [attr.aria-pressed]="activePage() === page"
+                          class="min-w-10 h-10 px-2 rounded-xl border text-[11px] font-black transition shrink-0 sm:min-w-8 sm:h-8"
                           [class]="activePage() === page
                             ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
                             : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-400 dark:hover:border-indigo-700'">
@@ -693,7 +700,7 @@ import { isRunCandidateCompatibleForMerge, MergeRunsValidation, validateMergeRun
                 }
                 <button type="button" (click)="nextPage()" aria-label="Trang sau"
                         [disabled]="activePage() === totalPages()"
-                        class="w-10 h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 disabled:opacity-40 disabled:cursor-not-allowed hover:border-indigo-400 dark:hover:border-indigo-700 transition sm:w-9 sm:h-9">
+                        class="w-10 h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 disabled:opacity-40 disabled:cursor-not-allowed hover:border-indigo-400 dark:hover:border-indigo-700 transition shrink-0 sm:w-9 sm:h-9">
                   <i class="fa-solid fa-chevron-right text-[10px]" aria-hidden="true"></i>
                 </button>
               </div>

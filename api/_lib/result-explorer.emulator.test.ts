@@ -4,7 +4,8 @@ import { deleteApp, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { batchDetail, historicalPublication, history, listBatches } from '../result-explorer.js';
 import type { VercelRequest } from './vercel-types.js';
-import { cursorBinding, encodeCursor } from './result-explorer.js';
+import { cursorBinding, decodeCursor, encodeCursor } from './result-explorer.js';
+import { capturePublishedValues } from '../../src/app/shared/utils/published-report-values.js';
 
 test('Result Explorer reads paginated completed requests and scoped history without changing documents', async () => {
   assert.match(process.env['FIRESTORE_EMULATOR_HOST'] || '', /^(127\.0\.0\.1|localhost):\d+$/);
@@ -14,8 +15,16 @@ test('Result Explorer reads paginated completed requests and scoped history with
   const session = { db, namespace, uid: 'fixture-user', secret: 'fixture-secret-32-characters-long' };
   const requests = db.collection(`artifacts/${namespace}/requests`);
   const req = (query: VercelRequest['query']): VercelRequest => ({ method: 'GET', headers: {}, query });
+  const assertAdvanced = (next: string | null, previous: string | null, binding: string) => {
+    if (next && previous) assert.notDeepEqual(decodeCursor(session.secret, binding, next), decodeCursor(session.secret, binding, previous));
+  };
   const pdfUrl = 'https://drive.google.com/file/d/abcdefghijk/view';
   try {
+    const usage = { queries: 0, emptyQueries: 0, returned: 0, documents: 0, permission: 0, revalidation: 0 };
+    const empty = await listBatches(req({ from: '2026-11-01', to: '2026-11-30' }), { ...session, usage });
+    assert.equal(empty.nextCursor, null);
+    assert.equal(usage.queries, 3);
+    assert.equal(usage.emptyQueries, 3);
     const write = db.batch();
     const expected: string[] = [];
     for (let day = 1; day <= 3; day++) {
@@ -53,10 +62,22 @@ test('Result Explorer reads paginated completed requests and scoped history with
     do {
       const page = await listBatches(req({ from: '2026-10-01', to: '2026-10-03', limit: '25', ...(cursor ? { cursor } : {}) }), session);
       all.push(...page.items.map(item => item.requestId));
+      assertAdvanced(page.nextCursor, cursor, cursorBinding(session.uid, namespace, ['batches-v3', '2026-10-01', '2026-10-03', '', 25]));
       cursor = page.nextCursor;
       assert.ok(all.length <= expected.length);
     } while (cursor);
     assert.deepEqual(all, expected.sort().reverse());
+
+    const gap = db.batch();
+    gap.set(requests.doc('gap-08'), { status: 'completed', analysisDate: '2026-10-08' });
+    gap.set(requests.doc('gap-09-fallback'), { status: 'completed', analysisDate: '2026-10-09?', approvedAt: new Date('2026-10-08T17:00:00Z') });
+    gap.set(requests.doc('gap-09-primary'), { status: 'completed', analysisDate: '2026-10-09', timestamp: new Date('2026-10-12T01:00:00Z') });
+    gap.set(requests.doc('gap-10-fallback'), { status: 'completed', timestamp: new Date('2026-10-10T16:59:59Z') });
+    gap.set(requests.doc('gap-11-fallback'), { status: 'completed', approvedAt: new Date('2026-10-10T17:00:00Z') });
+    await gap.commit();
+    const gapPage = await listBatches(req({ from: '2026-10-08', to: '2026-10-11' }), session);
+    assert.deepEqual(gapPage.items.map(item => item.requestId), ['gap-11-fallback', 'gap-10-fallback', 'gap-09-primary', 'gap-09-fallback', 'gap-08']);
+
     const dense = db.batch();
     const denseDay = '2026-10-04';
     const sameTime = new Date(denseDay + 'T01:00:00Z');
@@ -75,17 +96,28 @@ test('Result Explorer reads paginated completed requests and scoped history with
     do {
       const page = await listBatches(req({ from: denseDay, to: denseDay, limit: '50', ...(cursor ? { cursor } : {}) }), session);
       denseIds.push(...page.items.map(item => item.requestId));
+      assertAdvanced(page.nextCursor, cursor, cursorBinding(session.uid, namespace, ['batches-v3', denseDay, denseDay, '', 50]));
       assert.ok(denseIds.length <= 313);
       cursor = page.nextCursor;
     } while (cursor);
     assert.deepEqual(denseIds, [...Array.from({ length: 310 }, (_, i) => `dense-${String(309 - i).padStart(3, '0')}`),
       'fallback-b', 'fallback-a', 'timestamp-only']);
-    const rarePage = await listBatches(req({ from: denseDay, to: denseDay, search: 'rare-sample', limit: '1' }), session);
+    const rareFilters = { from: denseDay, to: denseDay, search: 'rare-sample', limit: '1' };
+    const rarePage = await listBatches(req(rareFilters), session);
     assert.equal(rarePage.completeness, 'partial');
     assert.deepEqual(rarePage.items, []);
     assert.ok(rarePage.nextCursor);
-    const found = await listBatches(req({ from: denseDay, to: denseDay, search: 'rare-sample', limit: '1', cursor: rarePage.nextCursor! }), session);
-    assert.deepEqual(found.items.map(item => item.requestId), ['dense-000']);
+    const rareIds: string[] = [];
+    cursor = rarePage.nextCursor;
+    for (let attempt = 0; cursor && !rareIds.length && attempt < 15; attempt++) {
+      const usage = { queries: 0, emptyQueries: 0, returned: 0, documents: 0, permission: 0, revalidation: 0 };
+      const found = await listBatches(req({ ...rareFilters, cursor }), { ...session, usage });
+      assert.ok(usage.returned + usage.emptyQueries <= 48);
+      rareIds.push(...found.items.map(item => item.requestId));
+      assertAdvanced(found.nextCursor, cursor, cursorBinding(session.uid, namespace, ['batches-v3', denseDay, denseDay, 'rare-sample', 1]));
+      cursor = found.nextCursor;
+    }
+    assert.deepEqual(rareIds, ['dense-000']);
     const detail = await batchDetail(session, 'a');
     assert.deepEqual(detail.publications.map(p => p.seriesId), ['single']);
     assert.equal(detail.publications[0].ownerRequestId, 'master');
@@ -101,6 +133,7 @@ test('Result Explorer reads paginated completed requests and scoped history with
       versions.push(...page.items.map(item => item.version));
       legacyIds.push(...page.items.filter(item => item.version === null).map(item => item.historyId!));
       if (page.items.some(item => item.version === null)) assert.ok(page.warnings.some(w => w.code === 'HISTORY_LEGACY_VERSION'));
+      assertAdvanced(page.nextCursor, cursor, cursorBinding(session.uid, namespace, ['history-v3', 'a', 'master', 20]));
       cursor = page.nextCursor;
       assert.ok(versions.length <= 107);
     } while (cursor);
@@ -158,6 +191,38 @@ test('Result Explorer reads paginated completed requests and scoped history with
     assert.deepEqual(revisedDetail.results, []);
     assert.deepEqual(revisedDetail.qc, []);
     assert.equal(JSON.stringify(revisedDetail).includes('999'), false);
+
+    const pdfForVersion = (version: number) => `https://drive.google.com/file/d/trifluralinPdf${version}/view`;
+    const valueReport = { status: 'completed', version: 2, includedSamples: ['M01', 'M02', 'M03'], prefix: 'ALL', pdfUrl: pdfForVersion(2) };
+    const numericRequest = requests.doc('numeric');
+    await numericRequest.set({ status: 'completed', sopId: 'SOP-03', sampleList: valueReport.includedSamples,
+      analysisResultSummary: { reports: { all: valueReport } } });
+    await db.collection(`artifacts/${namespace}/results_details`).doc('numeric').set({ resultData: { M01: { kqTrifluralin: '999' } } });
+    for (const version of [1, 2]) {
+      const publishedValues = capturePublishedValues({ sopId: 'trifluralin-gcms', samples: [
+        { maSoMau: 'Blank', kqTrifluralin: '' }, { maSoMau: 'Spike', kqTrifluralin: '4.30' },
+        { maSoMau: 'M01', kqTrifluralin: version === 1 ? 0 : 'ND' }, { maSoMau: 'M02', kqTrifluralin: '<0.50' },
+        { maSoMau: 'M03', kqTrifluralin: '' }, { maSoMau: 'FINAL', kqTrifluralin: '3.20' },
+      ] }, valueReport.includedSamples);
+      assert.ok(publishedValues);
+      await numericRequest.collection('history').doc(`v${version}_all`).set({ ...valueReport, status: version === 1 ? 'archived' : 'published', version,
+        reportId: 'all', gasRequestId: `numeric-${version}`, pdfUrl: pdfForVersion(version), pdfId: `trifluralinPdf${version}`, publishedValues });
+    }
+    const valuesSession = { ...session, showPublishedValues: true };
+    const version1 = await historicalPublication(req({ historyId: 'v1_all' }), valuesSession, 'numeric');
+    const version2 = await historicalPublication(req({ currentSeries: 'all', currentVersion: '2' }), valuesSession, 'numeric');
+    assert.deepEqual(version1.results.map(row => row.value), ['0', '<0.50', '']);
+    assert.equal(version1.publication.archived, true);
+    assert.equal(version1.publication.pdfUrl, pdfForVersion(1));
+    assert.deepEqual(version2.results.map(row => row.value), ['ND', '<0.50', '']);
+    assert.equal(version2.publication.pdfUrl, pdfForVersion(2));
+    assert.equal(version2.qc.find(row => row.label === 'FINAL')?.value, '3.20');
+    assert.equal(version2.publication.sourceKind, 'published-values');
+    assert.equal(JSON.stringify(version2).includes('publishedValues'), false);
+    assert.equal((await historicalPublication(req({ historyId: 'v1_all' }), session, 'numeric')).publication.sourceKind, 'pdf-only');
+    const v1Ref = numericRequest.collection('history').doc('v1_all');
+    await v1Ref.update({ pdfId: 'mismatchedPdfId' });
+    assert.deepEqual((await historicalPublication(req({ historyId: 'v1_all' }), valuesSession, 'numeric')).results, []);
     await requests.doc('b').update({ status: 'approved' });
     assert.deepEqual((await batchDetail(session, 'a')).publications, []);
     await assert.rejects(history(req({ owner: 'master' }), session, 'a'), { status: 404 });

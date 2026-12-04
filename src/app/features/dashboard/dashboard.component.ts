@@ -13,6 +13,7 @@ import { formatNum, getAvatarUrl } from '../../shared/utils/utils';
 import { SkeletonComponent } from '../../shared/components/skeleton/skeleton.component';
 import { DateRangeFilterComponent } from '../../shared/components/date-range-filter/date-range-filter.component';
 import { AppButtonComponent, AppEmptyStateComponent, AppPageHeaderComponent } from '../../shared/components/ui';
+import { HorizontalActiveScrollDirective } from '../../shared/directives/horizontal-active-scroll.directive';
 import { timestampToDate, timestampToLocalDateKey } from '../../shared/utils/timestamp';
 import { ActivityFeedService } from '../../core/services/activity-feed.service';
 import {
@@ -58,6 +59,7 @@ import { ChangelogService } from '../../core/services/changelog.service';
     AppButtonComponent,
     AppEmptyStateComponent,
     AppPageHeaderComponent,
+    HorizontalActiveScrollDirective,
   ],
   templateUrl: './dashboard.component.html',
   styles: []

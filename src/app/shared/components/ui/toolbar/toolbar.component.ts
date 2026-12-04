@@ -9,9 +9,12 @@ import { Component, input } from '@angular/core';
   template: `
     <div
       class="soft-ui-toolbar mx-0 mb-3 sm:mb-4 bg-white px-3 py-2.5 dark:bg-slate-900 sm:px-5 sm:py-3"
-      [class.sticky]="sticky()"
-      [class.top-0]="sticky()"
-      [class.z-20]="sticky()"
+      [class.sticky]="sticky() && stickyMode() === 'all'"
+      [class.top-0]="sticky() && stickyMode() === 'all'"
+      [class.z-20]="sticky() && stickyMode() === 'all'"
+      [class.md:sticky]="sticky() && stickyMode() === 'desktop'"
+      [class.md:top-0]="sticky() && stickyMode() === 'desktop'"
+      [class.md:z-20]="sticky() && stickyMode() === 'desktop'"
     >
       <div class="flex flex-col gap-3 lg:flex-row lg:items-center">
         <div class="min-w-0 flex-1">
@@ -29,4 +32,5 @@ import { Component, input } from '@angular/core';
 })
 export class AppToolbarComponent {
   sticky = input(false);
+  stickyMode = input<'all' | 'desktop'>('all');
 }

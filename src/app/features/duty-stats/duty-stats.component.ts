@@ -11,6 +11,7 @@ import {
   AppToolbarComponent,
 } from '../../shared/components/ui';
 import { ModalA11yDirective } from '../../shared/directives/modal-a11y.directive';
+import { HorizontalActiveScrollDirective } from '../../shared/directives/horizontal-active-scroll.directive';
 import type {
   DutyPersonStat,
   DutyScheduleDraft,
@@ -76,6 +77,7 @@ interface DutyCalendarCell {
     AppPageHeaderComponent,
     AppToolbarComponent,
     ModalA11yDirective,
+    HorizontalActiveScrollDirective,
     DutyAssignmentModalComponent,
     DutyScheduleImageExportComponent,
     DutyShiftSwapPanelComponent,

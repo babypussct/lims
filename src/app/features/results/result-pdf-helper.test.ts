@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { capturePublishedValues, readPublishedValues } from '../../shared/utils/published-report-values';
 import {
   buildChloroformPdfPayload,
   buildDichlorvosPdfPayload,
@@ -34,8 +35,17 @@ test('Trifluralin candidate mapping preserves published sample scope, zero, qual
     ['Blank', 0], ['Spike', '5.00'], ['A001', 0], ['A002', 'ND'], ['A003', '<0.50'],
     ['A004', ''], ['A005', ''], ['FINAL', '4.75'],
   ]);
-  // The renderer collapses N/A and blank into the same cell. Historical
-  // extraction cannot infer a distinct printed value from that cell alone.
+  const scope = ['A001', 'A002', 'A003', 'A004', 'A005'];
+  const snapshot = capturePublishedValues(payload, scope);
+  assert.ok(snapshot);
+  const values = readPublishedValues(snapshot, scope);
+  assert.deepEqual(values?.results.map(row => [row.label, row.value, row.unit]), [
+    ['A001', '0', 'µg/kg'], ['A002', 'ND', 'µg/kg'], ['A003', '<0.50', 'µg/kg'],
+    ['A004', '', 'µg/kg'], ['A005', '', 'µg/kg'],
+  ]);
+  assert.deepEqual(values?.qc.map(row => [row.label, row.value]), [['Blank', '0'], ['Spike', '5.00'], ['FINAL', '4.75']]);
+  assert.equal(capturePublishedValues(payload, [...scope, 'B001']), undefined);
+  assert.equal(readPublishedValues(snapshot, [...scope.slice(1), 'B001']), null);
 });
 
 function buildPayload(sampleList: string[]) {

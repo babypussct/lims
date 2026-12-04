@@ -8,24 +8,34 @@ import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
 import { AuthService } from '../../core/services/auth.service';
 import { ResultExplorerPageComponent } from './result-explorer-page.component';
-import { ExplorerApiError, ResultExplorerApiService, type ExplorerBatch, type ExplorerPage, type ExplorerPublication, type ExplorerWarning } from './result-explorer-api.service';
+import { ExplorerApiError, ResultExplorerApiService, type ExplorerBatch, type ExplorerDetail, type ExplorerPage, type ExplorerPublication, type ExplorerPublicationDetail } from './result-explorer-api.service';
 
-function fixture() {
+function fixture(initialId?: string) {
   const uid = signal<string | null>('user-a');
   const permission = signal(true);
   const queryParamMap = new BehaviorSubject(convertToParamMap({ from: '2026-12-01', to: '2026-12-03' }));
-  const paramMap = new BehaviorSubject(convertToParamMap({}));
+  const paramMap = new BehaviorSubject(convertToParamMap(initialId ? { id: initialId } : {}));
   const calls: { signal: AbortSignal; resolve: (page: ExplorerPage<ExplorerBatch>) => void; reject: (error: Error) => void }[] = [];
+  const detailCalls: string[] = [];
+  const historyCalls: string[] = [];
   const publicationCalls: { signal: AbortSignal; owner: string; series: string; version: number;
-    resolve: (result: { publication: ExplorerPublication; warnings: ExplorerWarning[] }) => void }[] = [];
+    resolve: (result: ExplorerPublicationDetail) => void }[] = [];
   const injector = Injector.create({ providers: [
     { provide: AuthService, useValue: { currentUserUid: uid, hasPermission: () => permission() } },
     { provide: ActivatedRoute, useValue: { paramMap, queryParamMap } },
     { provide: Router, useValue: { navigate: async () => true } },
     { provide: ResultExplorerApiService, useValue: { batches: (_filters: unknown, _cursor: unknown, request: AbortSignal) =>
       new Promise<ExplorerPage<ExplorerBatch>>((resolve, reject) => calls.push({ signal: request, resolve, reject })),
+      batch: async (id: string): Promise<ExplorerDetail> => {
+        detailCalls.push(id);
+        return { batch: page(id).items[0], samples: [], publications: [], historyOwners: [{ id, master: false }], warnings: [] };
+      },
+      history: async (_id: string, owner: string): Promise<ExplorerPage<ExplorerPublication>> => {
+        historyCalls.push(owner);
+        return { items: [], nextCursor: null, hasMore: false, completeness: 'complete', warnings: [] };
+      },
       currentPublication: (_id: string, owner: string, series: string, version: number, request: AbortSignal) =>
-        new Promise<{ publication: ExplorerPublication; warnings: ExplorerWarning[] }>(resolve =>
+        new Promise<ExplorerPublicationDetail>(resolve =>
           publicationCalls.push({ signal: request, owner, series, version, resolve })) } },
     { provide: ChangeDetectionScheduler, useValue: { notify() {}, runningTick: false } },
     PendingTasksInternal, { provide: EffectScheduler, useClass: MicrotaskEffectScheduler },
@@ -34,7 +44,7 @@ function fixture() {
   const flush = () => injector.get(EffectScheduler).flush();
   component.setOffline(false);
   flush();
-  return { component, uid, permission, queryParamMap, calls, publicationCalls, flush, destroy: () => injector.destroy() };
+  return { component, uid, permission, paramMap, queryParamMap, calls, detailCalls, historyCalls, publicationCalls, flush, destroy: () => injector.destroy() };
 }
 
 function page(id: string): ExplorerPage<ExplorerBatch> {
@@ -55,18 +65,60 @@ test('current publication selection uses owner, series and version and clears wa
     assert.deepEqual([call.owner, call.series, call.version], ['owner', 'group', 2]);
     f.component.switchTab('qc');
     assert.equal(call.signal.aborted, true);
-    call.resolve({ publication: historical, warnings: [{ code: 'OLD', message: 'old' }] });
+    call.resolve({ publication: historical, results: [], qc: [], warnings: [{ code: 'OLD', message: 'old' }] });
     await pending;
     assert.equal(f.component.selectedPublication(), null);
     assert.deepEqual(f.component.publicationWarnings(), []);
     f.component.switchTab('pdf');
     const selected = f.component.openPublication(report);
-    f.publicationCalls[1].resolve({ publication: historical, warnings: [{ code: 'SNAPSHOT_UNVERIFIED', message: 'PDF-only' }] });
+    f.publicationCalls[1].resolve({ publication: historical, results: [], qc: [], warnings: [{ code: 'SNAPSHOT_UNVERIFIED', message: 'PDF-only' }] });
     await selected;
     assert.equal(f.component.selectedPublication()?.historyId, 'v2_group');
     assert.equal(f.component.publicationWarnings()[0].code, 'SNAPSHOT_UNVERIFIED');
     f.component.closePublication();
     assert.deepEqual(f.component.publicationWarnings(), []);
+  } finally { f.destroy(); }
+});
+
+test('deep links read only the selected batch and an empty history loads once', async () => {
+  const f = fixture('direct');
+  try {
+    await Promise.resolve();
+    assert.deepEqual(f.detailCalls, ['direct']);
+    assert.equal(f.calls.length, 0);
+    f.component.switchTab('history');
+    await Promise.resolve();
+    f.component.switchTab('pdf');
+    f.component.switchTab('history');
+    assert.deepEqual(f.historyCalls, ['direct']);
+    await f.component.loadHistory(false);
+    assert.deepEqual(f.historyCalls, ['direct', 'direct']);
+    f.paramMap.next(convertToParamMap({}));
+    assert.equal(f.calls.length, 1);
+  } finally { f.destroy(); }
+});
+
+test('result and QC tabs use the same selected version and do not load it twice', async () => {
+  const f = fixture('batch');
+  try {
+    await Promise.resolve();
+    const base: ExplorerPublication = { ownerRequestId: 'batch', seriesId: 'group', historyId: null, version: 1,
+      samples: ['S1'], pdfUrl: 'https://drive.google.com/file/d/abcdefghijk/view', publishedAt: null, stale: false, sourceKind: 'pdf-only' };
+    for (const version of [1, 2]) {
+      const report = { ...base, version };
+      const pending = f.component.openPublication(report, 'results');
+      const result = { label: 'S1', analyte: 'Trifluralin', unit: 'µg/kg', value: version === 1 ? '0' : 'ND' };
+      const qc = { ...result, label: 'Blank' };
+      f.publicationCalls[version - 1].resolve({ publication: { ...report, historyId: `v${version}_group`, sourceKind: 'published-values' },
+        results: [result], qc: [qc], warnings: [] });
+      await pending;
+      assert.equal(f.component.tab(), 'results');
+      assert.deepEqual(f.component.resultValues(), [result]);
+      f.component.switchTab('qc');
+      assert.equal(f.component.selectedPublication()?.version, version);
+      assert.deepEqual(f.component.qcValues(), [qc]);
+      assert.equal(f.publicationCalls.length, version);
+    }
   } finally { f.destroy(); }
 });
 

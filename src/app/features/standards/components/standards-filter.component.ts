@@ -3,11 +3,12 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { StandardDeviceCode, StandardDeviceOption, StandardTagOption } from '../../../core/models/standard.model';
 import { formatMethodOptionLabel, formatMethodOptionLabelCompact, formatStockSummary, StockSummaryResult } from '../services/standard-tag.utils';
+import { HorizontalActiveScrollDirective } from '../../../shared/directives/horizontal-active-scroll.directive';
 
 @Component({
   selector: 'app-standards-filter',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, HorizontalActiveScrollDirective],
   template: `
     <div class="p-2 border-b border-slate-50 dark:border-slate-700 flex flex-col gap-2 bg-slate-50/30 dark:bg-slate-800/50">
        <div class="flex flex-col gap-2 lg:flex-row">
@@ -114,19 +115,21 @@ import { formatMethodOptionLabel, formatMethodOptionLabelCompact, formatStockSum
                                    <span class="text-[9px] font-bold text-fuchsia-500 dark:text-fuchsia-400">{{filteredMethodOptions().length}} phương pháp phù hợp</span>
                                }
                            </div>
-                           <div class="flex gap-1.5 overflow-x-auto pb-1 custom-scrollbar sm:flex-wrap sm:overflow-visible sm:pb-0">
+                           <div [appHorizontalActiveScroll]="deviceFilter()" role="group" aria-label="Lọc theo kỹ thuật phân tích" class="soft-ui-tab-strip flex gap-1.5 overflow-x-auto pb-1 custom-scrollbar sm:flex-wrap sm:overflow-visible sm:pb-0">
                                <button
                                    type="button"
+                                   [attr.aria-pressed]="deviceFilter() === 'all'"
                                    (click)="selectDeviceFacet('all')"
                                    [ngClass]="deviceFilter() === 'all' ? 'border-fuchsia-200 bg-fuchsia-50 text-fuchsia-700 dark:border-fuchsia-800 dark:bg-fuchsia-900/30 dark:text-fuchsia-300' : 'border-slate-200 bg-white text-slate-500 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:border-slate-600'"
-                                   class="shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-black transition"
+                                   class="min-h-[44px] sm:min-h-0 shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-black transition"
                                >Tất cả <span class="ml-1 opacity-60">{{tagOptions().length}}</span></button>
                                @for (device of visibleDeviceOptions(); track device.code) {
                                    <button
                                        type="button"
+                                       [attr.aria-pressed]="deviceFilter() === device.code"
                                        (click)="selectDeviceFacet(device.code)"
                                        [ngClass]="deviceFilter() === device.code ? 'border-fuchsia-200 bg-fuchsia-50 text-fuchsia-700 dark:border-fuchsia-800 dark:bg-fuchsia-900/30 dark:text-fuchsia-300' : 'border-slate-200 bg-white text-slate-500 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:border-slate-600'"
-                                       class="shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-black transition"
+                                       class="min-h-[44px] sm:min-h-0 shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-black transition"
                                    >{{device.label}} <span class="ml-1 opacity-60">{{deviceMethodCount(device.code)}}</span></button>
                                }
                            </div>

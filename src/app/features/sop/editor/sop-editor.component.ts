@@ -27,6 +27,7 @@ import { Subject, of } from 'rxjs';
 import { AppButtonComponent } from '../../../shared/components/ui/button/button.component';
 import { AppModalShellComponent } from '../../../shared/components/ui/modal-shell/modal-shell.component';
 import { AppPageHeaderComponent } from '../../../shared/components/ui/page-header/page-header.component';
+import { HorizontalActiveScrollDirective } from '../../../shared/directives/horizontal-active-scroll.directive';
 
 const STANDARD_VARS = [
     { value: 'total_n', label: 'Biến: Tổng số mẫu (n_sample + n_qc)' },
@@ -37,7 +38,7 @@ const STANDARD_VARS = [
 @Component({
   selector: 'app-sop-editor',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, AppButtonComponent, AppModalShellComponent, AppPageHeaderComponent],
+  imports: [CommonModule, ReactiveFormsModule, AppButtonComponent, AppModalShellComponent, AppPageHeaderComponent, HorizontalActiveScrollDirective],
   templateUrl: './sop-editor.component.html',
   styles: [`
     :host {

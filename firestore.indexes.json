@@ -488,6 +488,11 @@
       "indexes": []
     },
     {
+      "collectionGroup": "history",
+      "fieldPath": "publishedValues",
+      "indexes": []
+    },
+    {
       "collectionGroup": "logs",
       "fieldPath": "printData",
       "indexes": []

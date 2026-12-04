@@ -22,6 +22,7 @@ import { timestampToDate } from '../../../shared/utils/timestamp';
 import { AppUiProgressComponent } from '../../../shared/components/ui/progress/progress.component';
 import { AppUiTimelineComponent } from '../../../shared/components/ui/timeline/timeline.component';
 import { TimelineItem } from '../../../shared/components/ui/timeline/timeline.model';
+import { HorizontalActiveScrollDirective } from '../../../shared/directives/horizontal-active-scroll.directive';
 import {
   BatchReportsProjection,
   ReportCardProjection,
@@ -45,6 +46,7 @@ export interface PdfPaneModalEvent {
     FormsModule,
     AppUiProgressComponent,
     AppUiTimelineComponent,
+    HorizontalActiveScrollDirective,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -55,22 +57,26 @@ export interface PdfPaneModalEvent {
       <!-- Top Pane Header & Tabs -->
       <div class="px-3 sm:px-4 py-3 border-b border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/30 shrink-0 space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="inline-flex max-w-full overflow-x-auto items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
+          <div [appHorizontalActiveScroll]="activeTab()" role="tablist" aria-label="Xem trước và lịch sử báo cáo" class="soft-ui-tab-strip inline-flex max-w-full overflow-x-auto items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
             <button type="button"
+                    role="tab"
+                    [attr.aria-selected]="activeTab() === 'preview'"
                     (click)="activeTab.set('preview')"
                     [class]="activeTab() === 'preview'
                       ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs font-bold'
                       : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 font-semibold'"
-                    class="min-h-[38px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs whitespace-nowrap transition inline-flex items-center gap-1.5">
+                    class="min-h-[44px] sm:min-h-0 shrink-0 px-3 py-1.5 rounded-lg text-xs whitespace-nowrap transition inline-flex items-center gap-1.5">
               <i class="fa-solid fa-file-pdf text-rose-500 text-[11px]" aria-hidden="true"></i>
               <span>Xem trước PDF</span>
             </button>
             <button type="button"
+                    role="tab"
+                    [attr.aria-selected]="activeTab() === 'reports'"
                     (click)="activeTab.set('reports')"
                     [class]="activeTab() === 'reports'
                       ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs font-bold'
                       : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 font-semibold'"
-                    class="min-h-[38px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs whitespace-nowrap transition inline-flex items-center gap-1.5">
+                    class="min-h-[44px] sm:min-h-0 shrink-0 px-3 py-1.5 rounded-lg text-xs whitespace-nowrap transition inline-flex items-center gap-1.5">
               <i class="fa-solid fa-layer-group text-indigo-500 text-[11px]" aria-hidden="true"></i>
               <span>Báo cáo &amp; Lịch sử ({{ proj.cards.length }})</span>
               @if (proj.hasStaleReport) {

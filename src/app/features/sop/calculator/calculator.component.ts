@@ -33,6 +33,7 @@ import { SampleDescriptionMap, SampleDescriptionMaster, SampleDescriptionSnapsho
 import { getSampleDescriptionSnapshot, setSampleDescriptionSnapshot, subsetSampleDescriptionMap } from '../../../shared/utils/sample-description.utils';
 import { SampleDescriptionMasterService } from '../../config/sample-description-master.service';
 import { AppButtonComponent, AppDatePickerComponent, AppEmptyStateComponent, AppPageHeaderComponent, AppToolbarComponent } from '../../../shared/components/ui';
+import { HorizontalActiveScrollDirective } from '../../../shared/directives/horizontal-active-scroll.directive';
 import { A4DocumentPreviewComponent } from '../../../shared/components/a4-document-preview/a4-document-preview.component';
 import { A4Document } from '../../../shared/utils/a4-document';
 import { buildSopConfigDocument } from '../../../shared/utils/business-print-documents';
@@ -66,6 +67,7 @@ interface EditInventoryDiff {
     AppEmptyStateComponent,
     AppPageHeaderComponent,
     AppToolbarComponent,
+    HorizontalActiveScrollDirective,
     A4DocumentPreviewComponent,
   ],
   templateUrl: './calculator.component.html'

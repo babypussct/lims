@@ -946,7 +946,7 @@ service cloud.firestore {
         request.resource.data.lastUpdated == request.time;
     }
 
-    function validReleaseLockFields(changed, email) {
+    function validReleaseLockFields(email) {
       return email != '' &&
         currentLockerEmail(resource.data) == email &&
         !('lockedBy' in request.resource.data) &&
@@ -964,7 +964,7 @@ service cloud.firestore {
           'lockTakeoverFrom', 'lockTakeoverByUid', 'lockTakeoverAt'
         ]) && (
           validHeartbeatFields(changed, email) ||
-          validReleaseLockFields(changed, email) ||
+          validReleaseLockFields(email) ||
           validAcquireLockFields(appId, changed, email) ||
           validTakeoverLockFields(appId, changed, email)
         );
@@ -1059,7 +1059,7 @@ service cloud.firestore {
 
     function validResultDetailWrite(appId, docId) {
       let reqPath = /databases/$(database)/documents/artifacts/$(appId)/requests/$(docId);
-      let reqAfter = existsAfter(reqPath) ? getAfter(reqPath).data : null;
+      let reqAfter = existsAfter(reqPath) ? getAfter(reqPath).data : {};
       return request.resource.data.get('requestId', docId) == docId &&
         existsAfter(reqPath) &&
         ['approved', 'draft', 'completed'].hasAny([reqAfter.get('status', '')]) &&
@@ -1077,9 +1077,19 @@ service cloud.firestore {
         );
     }
 
+    function validPublishedHistoryValues(appId, reqId, histId, data, reqData) {
+      let jobPath = /databases/$(database)/documents/artifacts/$(appId)/requests/$(reqId)/publication_jobs/active;
+      let job = getAfter(jobPath).data;
+      return data.status == 'published' && data.publishedValues is string && data.publishedValues.size() <= 16384 &&
+        reqData.get('sopId', '') in ['SOP-03', 'trifluralin-gcms'] &&
+        job.state == 'committed' && job.committedAt == request.time && job.historyId == histId &&
+        job.requestId == data.gasRequestId && job.version == data.version && job.reportId == data.reportId &&
+        job.includedSamples == data.includedSamples && job.pdfId == data.pdfId;
+    }
+
     function validResultHistoryCreate(appId, reqId, histId) {
       let reqPath = /databases/$(database)/documents/artifacts/$(appId)/requests/$(reqId);
-      let reqData = exists(reqPath) ? get(reqPath).data : null;
+      let reqData = exists(reqPath) ? get(reqPath).data : {};
       let data = request.resource.data;
       return isActiveUser(appId) && hasPermission(appId, 'batch_run') &&
         exists(reqPath) &&
@@ -1091,7 +1101,7 @@ service cloud.firestore {
           'version', 'prefix', 'reportId', 'pdfUrl', 'pdfViewUrl', 'docsUrl',
           'pdfFileName', 'publishedAt', 'publishedBy', 'includedSamples',
           'page1DataBackup', 'resultDataBackup', 'status', 'archivedAt',
-          'gasRequestId', 'docId', 'pdfId'
+          'gasRequestId', 'docId', 'pdfId', 'publishedValues'
         ]) &&
         (!('gasRequestId' in data) || (
           data.gasRequestId is string && data.gasRequestId.size() <= 200 &&
@@ -1099,6 +1109,7 @@ service cloud.firestore {
           data.pdfId is string && data.pdfId.matches('^[A-Za-z0-9_-]{10,}$') &&
           data.docId != data.pdfId
         )) &&
+        (!('publishedValues' in data) || validPublishedHistoryValues(appId, reqId, histId, data, reqData)) &&
         data.get('version', 0) is number && data.get('version', 0) >= 1 &&
         data.get('publishedAt', '') is string && data.get('publishedAt', '').size() > 0 &&
         data.get('publishedBy', '') is string && data.get('publishedBy', '').size() > 0 &&

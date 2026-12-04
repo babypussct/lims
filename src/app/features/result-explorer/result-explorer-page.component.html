@@ -26,7 +26,8 @@
         <app-button toolbarActions type="submit">Tra cứu</app-button>
       </app-toolbar>
     </form>
-    <div class="grid min-w-0 gap-4 lg:grid-cols-[minmax(260px,1fr)_minmax(0,2fr)]">
+    <div class="grid min-w-0 gap-4" [class]="showList() ? 'lg:grid-cols-[minmax(260px,1fr)_minmax(0,2fr)]' : ''">
+      @if (showList()) {
       <section [class.hidden]="!!selected()" class="min-w-0 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-700 dark:bg-slate-900 lg:!block" aria-label="Danh sách mẻ hoàn thành">
         <div class="flex items-center justify-between gap-2 pb-3">
           <h2 class="font-bold">Mẻ hoàn thành <span class="text-sm font-normal text-slate-500 dark:text-slate-400">({{ batches().length }} đã tải)</span></h2>
@@ -61,6 +62,7 @@
           <div class="mt-3 flex justify-center"><app-button variant="secondary" [loading]="listBusy()" (click)="loadList(true)">Tải thêm</app-button></div>
         }
       </section>
+      }
       <section [class.hidden]="!selected()" class="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900 lg:!block" aria-label="Chi tiết mẻ">
         @if (selected()) {
           <div class="mb-3 flex flex-wrap gap-2">
@@ -87,22 +89,29 @@
                   [class.text-indigo-600]="tab() === option.id" [class.dark:text-indigo-300]="tab() === option.id">{{ option.label }}</button>
               }
             </nav>
+            <ng-container [ngTemplateOutlet]="selectedPublicationPanel" />
             @switch (tab()) {
               @case ('results') {
-                <app-empty-state title="Chưa có dữ liệu số xác minh" message="Đối chiếu kết quả theo phiên bản PDF đã phát hành." icon="fa-file-circle-check">
-                  <app-button emptyStateActions variant="secondary" (click)="switchTab('pdf')">Xem PDF</app-button>
-                </app-empty-state>
+                @if (resultValues().length) {
+                  <ng-container [ngTemplateOutlet]="valuesTable" [ngTemplateOutletContext]="{ $implicit: resultValues(), label: 'Mẫu' }" />
+                } @else if (!selectedPublication() && !publicationBusy()) {
+                  <ng-container [ngTemplateOutlet]="choosePublication" [ngTemplateOutletContext]="{ $implicit: current.publications, targetTab: 'results' }" />
+                } @else if (selectedPublication() && !publicationWarnings().length) {
+                  <p class="my-2 text-sm">Chưa thể hiển thị số liệu của phiên bản này.</p>
+                }
               }
               @case ('qc') {
-                <app-empty-state title="Chưa xác minh được QC" message="Dữ liệu QC sẽ được hiển thị khi mapping SOP và snapshot được xác nhận." />
+                @if (qcValues().length) {
+                  <ng-container [ngTemplateOutlet]="valuesTable" [ngTemplateOutletContext]="{ $implicit: qcValues(), label: 'Mẫu QC' }" />
+                } @else if (!selectedPublication() && !publicationBusy()) {
+                  <ng-container [ngTemplateOutlet]="choosePublication" [ngTemplateOutletContext]="{ $implicit: current.publications, targetTab: 'qc' }" />
+                } @else if (selectedPublication() && !publicationWarnings().length) {
+                  <p class="my-2 text-sm">Chưa thể hiển thị QC của phiên bản này.</p>
+                }
               }
               @case ('pdf') {
-                <ng-container [ngTemplateOutlet]="selectedPublicationPanel" />
                 @for (report of current.publications; track $index) {
-                  <ng-container [ngTemplateOutlet]="publicationCard" [ngTemplateOutletContext]="{ $implicit: report }" />
-                  @if (report.seriesId && report.version && report.pdfUrl) {
-                    <app-button size="sm" variant="secondary" (click)="openPublication(report)">Kiểm tra phiên bản phát hành</app-button>
-                  }
+                  <ng-container [ngTemplateOutlet]="publicationCard" [ngTemplateOutletContext]="{ $implicit: report, showResults: true }" />
                 } @empty {
                   <app-empty-state title="Chưa có phiếu xác minh phạm vi" message="Không tìm thấy phiếu đủ điều kiện hiển thị." />
                 }
@@ -122,13 +131,8 @@
                   }
                   @if (historyError()) { <p role="alert" class="my-2 text-sm text-rose-700 dark:text-rose-300">{{ historyError() }}</p> }
                   @if (historyBusy()) { <p role="status" class="my-2 text-sm">Đang tải lịch sử…</p> }
-                  <ng-container [ngTemplateOutlet]="selectedPublicationPanel" />
                   @for (report of historyItems(); track report.historyId) {
-                    <div class="mb-3">
-                      <p class="text-sm font-semibold break-words">{{ report.seriesId || 'Phiếu toàn mẻ' }} · {{ report.version ? 'v' + report.version : 'Chưa rõ phiên bản' }}</p>
-                      <p class="my-1 text-xs text-slate-500 dark:text-slate-400">{{ report.samples.join(', ') }}</p>
-                      <app-button size="sm" variant="secondary" (click)="openPublication(report)">Xem phiên bản</app-button>
-                    </div>
+                    <ng-container [ngTemplateOutlet]="publicationCard" [ngTemplateOutletContext]="{ $implicit: report, showResults: true }" />
                   }
                   @if (!historyBusy() && !historyError() && !historyItems().length && !historyCursor() && !historyPartial()) {
                     <app-empty-state title="Chưa có phiên bản đủ điều kiện" />
@@ -163,11 +167,12 @@
     </section>
   }
 </ng-template>
-<ng-template #publicationCard let-report>
+<ng-template #publicationCard let-report let-showResults="showResults">
   <article class="mb-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h3 class="break-words font-bold">{{ report.seriesId || 'Phiếu toàn mẻ' }} · {{ report.version ? 'v' + report.version : 'Chưa rõ phiên bản' }}</h3>
-      @if (report.stale) { <span class="rounded-full bg-amber-50 px-2 py-1 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-200">Phiếu stale</span> }
+      <h3 class="break-words font-bold">{{ report.groupLabel || (report.seriesId ? 'Phiếu kết quả' : 'Phiếu toàn mẻ') }} · {{ report.version ? 'v' + report.version : 'Chưa rõ phiên bản' }}</h3>
+      @if (report.stale) { <span class="rounded-full bg-amber-50 px-2 py-1 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-200">Phiếu cần cập nhật</span> }
+      @if (report.archived) { <span class="rounded-full bg-slate-100 px-2 py-1 text-xs dark:bg-slate-800">Phiếu lưu trữ</span> }
     </div>
     <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Phát hành: {{ report.publishedAt ? (report.publishedAt | date:'dd/MM/yyyy HH:mm':'+0700') : 'Chưa ghi nhận' }}</p>
     <p class="my-2 break-words text-sm">{{ report.samples.join(', ') }}</p>
@@ -178,5 +183,35 @@
     } @else {
       <p class="text-sm text-slate-500 dark:text-slate-400">Chưa có liên kết PDF hợp lệ.</p>
     }
+    @if (showResults) {
+      <app-button size="sm" variant="secondary" (click)="openPublication(report, 'results')">Xem số liệu phiên bản</app-button>
+    }
   </article>
+</ng-template>
+<ng-template #choosePublication let-reports let-targetTab="targetTab">
+  @for (report of reports; track $index) {
+    <div class="my-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+      <div class="min-w-0 break-words">
+        <p class="font-semibold">{{ report.groupLabel || 'Phiếu kết quả' }} · {{ report.version ? 'v' + report.version : 'Chưa rõ phiên bản' }}</p>
+        <p class="text-sm text-slate-500 dark:text-slate-400">{{ report.samples.join(', ') }}</p>
+      </div>
+      <app-button size="sm" variant="secondary" (click)="openPublication(report, targetTab)">Chọn phiếu</app-button>
+    </div>
+  } @empty {
+    <app-empty-state title="Chưa có phiếu đủ điều kiện" />
+  }
+</ng-template>
+<ng-template #valuesTable let-values let-label="label">
+  <div class="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
+    <table class="w-full text-left text-sm">
+      <thead class="bg-slate-50 dark:bg-slate-800">
+        <tr><th scope="col" class="p-3">{{ label }}</th><th scope="col" class="p-3">Chỉ tiêu</th><th scope="col" class="p-3">Kết quả</th><th scope="col" class="p-3">Đơn vị</th></tr>
+      </thead>
+      <tbody class="divide-y divide-slate-200 dark:divide-slate-700">
+        @for (row of values; track $index) {
+          <tr><th scope="row" class="break-words p-3 font-semibold">{{ row.label }}</th><td class="p-3">{{ row.analyte }}</td><td class="p-3 tabular-nums">{{ row.value || '—' }}</td><td class="p-3">{{ row.unit }}</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
 </ng-template>

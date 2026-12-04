@@ -22,12 +22,13 @@ import { AppPageHeaderComponent } from '../../shared/components/ui/page-header/p
 import { AppButtonComponent } from '../../shared/components/ui/button/button.component';
 import { AppModalShellComponent } from '../../shared/components/ui/modal-shell/modal-shell.component';
 import { ResultPdfReportPaneComponent, PdfPaneModalEvent } from '../results/components/result-pdf-report-pane.component';
+import { HorizontalActiveScrollDirective } from '../../shared/directives/horizontal-active-scroll.directive';
 import { canUserEditResults, isRunActivelyLockedByOthers } from '../results/services/result-write-guard';
 
 @Component({
   selector: 'app-batch-detail-view',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, AppPageHeaderComponent, AppButtonComponent, AppModalShellComponent, ResultPdfReportPaneComponent],
+  imports: [CommonModule, FormsModule, RouterModule, AppPageHeaderComponent, AppButtonComponent, AppModalShellComponent, ResultPdfReportPaneComponent, HorizontalActiveScrollDirective],
   template: `
     <div class="min-h-full lg:h-full flex flex-col animate-fade-in p-3 sm:p-4 lg:p-6 space-y-3 sm:space-y-4 lg:space-y-5">
       
@@ -197,20 +198,22 @@ import { canUserEditResults, isRunActivelyLockedByOthers } from '../results/serv
                 
                 <!-- Prefix filter tabs -->
                 @if (detectedPrefixes().length > 1) {
-                  <div class="flex items-center bg-slate-100 dark:bg-slate-950 p-0.5 rounded-lg border border-slate-200/60 dark:border-slate-800/80 sm:ml-2 overflow-x-auto max-w-full sm:max-w-none custom-scrollbar shrink-0">
-                    <button (click)="changeActiveFilter('ALL')"
+                  <div [appHorizontalActiveScroll]="activeFilter()" role="group" aria-label="Lọc tiền tố mẫu" class="soft-ui-tab-strip flex items-center bg-slate-100 dark:bg-slate-950 p-0.5 rounded-lg border border-slate-200/60 dark:border-slate-800/80 sm:ml-2 overflow-x-auto max-w-full sm:max-w-none custom-scrollbar shrink-0">
+                    <button type="button" (click)="changeActiveFilter('ALL')"
+                            [attr.aria-pressed]="activeFilter() === 'ALL'"
                             [class]="activeFilter() === 'ALL'
                               ? 'px-2.5 sm:px-2 py-1.5 sm:py-1 text-[10px] sm:text-[9px] font-black bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 rounded shadow-xs'
                               : 'px-2.5 sm:px-2 py-1.5 sm:py-1 text-[10px] sm:text-[9px] font-bold text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'"
-                            class="min-h-[36px] sm:min-h-0 transition duration-150 shrink-0">
+                            class="min-h-[44px] sm:min-h-0 transition duration-150 shrink-0">
                       Tất Cả
                     </button>
                     @for (prefix of detectedPrefixes(); track prefix) {
-                      <button (click)="changeActiveFilter(prefix)"
+                      <button type="button" (click)="changeActiveFilter(prefix)"
+                              [attr.aria-pressed]="activeFilter() === prefix"
                               [class]="activeFilter() === prefix
                                 ? 'px-2.5 sm:px-2 py-1.5 sm:py-1 text-[10px] sm:text-[9px] font-black bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 rounded shadow-xs'
                                 : 'px-2.5 sm:px-2 py-1.5 sm:py-1 text-[10px] sm:text-[9px] font-bold text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'"
-                              class="min-h-[36px] sm:min-h-0 transition duration-150 shrink-0">
+                              class="min-h-[44px] sm:min-h-0 transition duration-150 shrink-0">
                         {{ prefix === '' ? 'Không' : prefix }}
                       </button>
                     }
@@ -220,13 +223,14 @@ import { canUserEditResults, isRunActivelyLockedByOthers } from '../results/serv
               
               <!-- Sample tabs for 3b -->
               @if (config()?.formType === 'type3b') {
-                <div class="flex items-center gap-1.5 overflow-x-auto max-w-full sm:max-w-[60%] custom-scrollbar pb-1 sm:pb-0">
+                <div [appHorizontalActiveScroll]="activeSampleCode()" role="group" aria-label="Chọn mẫu phân tích" class="soft-ui-tab-strip flex items-center gap-1.5 overflow-x-auto max-w-full sm:max-w-[60%] custom-scrollbar pb-1 sm:pb-0">
                   @for (sample of run()?.sampleList; track sample; let idx = $index) {
-                    <button (click)="activeSampleCode.set(sample)"
+                    <button type="button" (click)="activeSampleCode.set(sample)"
+                            [attr.aria-pressed]="activeSampleCode() === sample"
                             [class]="activeSampleCode() === sample
                               ? 'bg-indigo-600 text-white font-bold shadow-md shadow-indigo-500/20 border-transparent'
                               : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'"
-                            class="min-h-[40px] sm:min-h-0 px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-lg text-xs sm:text-[11px] flex items-center gap-1.5 shrink-0 transition-all duration-200">
+                            class="min-h-[44px] sm:min-h-0 px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-lg text-xs sm:text-[11px] flex items-center gap-1.5 shrink-0 transition-all duration-200">
                       <span class="font-mono">{{ sample }}</span>
                     </button>
                   }
