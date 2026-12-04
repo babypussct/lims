@@ -2,7 +2,29 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.04-b01
+## Phiên bản hiện tại: v26.12.04-b02
+
+### v26.12.04-b02
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Điều hướng responsive nhất quán và tối ưu lượt đọc tra cứu kết quả.
+
+#### ✨ Tính Năng Mới
+
+- Lưu snapshot số liệu Trifluralin theo phiên bản phiếu phát hành; hiển thị theo cấu hình tính năng.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Section Switcher hỗ trợ bàn phím và focus; tự cuộn đến bộ lọc vừa chọn.
+- Giảm truy vấn Firestore, tải lịch sử khi cần và tái sử dụng dữ liệu đã tải.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Giữ tên mục quản trị khi tìm kiếm và cập nhật trạng thái mép cuộn khi nội dung đổi kích thước.
+- Loại bỏ cơ chế tự cuộn trùng lặp ở Settings.
+- Củng cố kiểm tra dữ liệu phiên bản phiếu và cursor phân trang.
+- Sửa đường dẫn nạp module trong kiểm thử tích hợp Result Explorer trên CI.
 
 ### v26.12.04-b01
 

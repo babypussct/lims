@@ -13,6 +13,7 @@
   "fixes": [
     "Giữ tên mục quản trị khi tìm kiếm và cập nhật trạng thái mép cuộn khi nội dung đổi kích thước.",
     "Loại bỏ cơ chế tự cuộn trùng lặp ở Settings.",
-    "Củng cố kiểm tra dữ liệu phiên bản phiếu và cursor phân trang."
+    "Củng cố kiểm tra dữ liệu phiên bản phiếu và cursor phân trang.",
+    "Sửa đường dẫn nạp module trong kiểm thử tích hợp Result Explorer trên CI."
   ]
 }

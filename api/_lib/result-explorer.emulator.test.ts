@@ -5,7 +5,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { batchDetail, historicalPublication, history, listBatches } from '../result-explorer.js';
 import type { VercelRequest } from './vercel-types.js';
 import { cursorBinding, decodeCursor, encodeCursor } from './result-explorer.js';
-import { capturePublishedValues } from '../../src/app/shared/utils/published-report-values.js';
+import { capturePublishedValues } from './published-report-values.js';
 
 test('Result Explorer reads paginated completed requests and scoped history without changing documents', async () => {
   assert.match(process.env['FIRESTORE_EMULATOR_HOST'] || '', /^(127\.0\.0\.1|localhost):\d+$/);

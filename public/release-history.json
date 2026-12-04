@@ -1,5 +1,27 @@
 [
   {
+    "version": "v26.12.04-b02",
+    "date": "4/12/2026",
+    "title": "Cải tiến điều hướng và tra cứu kết quả",
+    "highlights": [
+      "Điều hướng responsive nhất quán và tối ưu lượt đọc tra cứu kết quả."
+    ],
+    "features": [
+      "Lưu snapshot số liệu Trifluralin theo phiên bản phiếu phát hành; hiển thị theo cấu hình tính năng."
+    ],
+    "improvements": [
+      "Section Switcher hỗ trợ bàn phím và focus; tự cuộn đến bộ lọc vừa chọn.",
+      "Giảm truy vấn Firestore, tải lịch sử khi cần và tái sử dụng dữ liệu đã tải."
+    ],
+    "fixes": [
+      "Giữ tên mục quản trị khi tìm kiếm và cập nhật trạng thái mép cuộn khi nội dung đổi kích thước.",
+      "Loại bỏ cơ chế tự cuộn trùng lặp ở Settings.",
+      "Củng cố kiểm tra dữ liệu phiên bản phiếu và cursor phân trang.",
+      "Sửa đường dẫn nạp module trong kiểm thử tích hợp Result Explorer trên CI."
+    ],
+    "releaseOrder": 26120400002
+  },
+  {
     "version": "v26.12.04-b01",
     "date": "4/12/2026",
     "title": "Cải tiến điều hướng và tra cứu kết quả",

@@ -2,7 +2,7 @@
   "$schema": "./node_modules/@angular/service-worker/config/schema.json",
   "index": "/index.html",
   "appData": {
-    "version": "v26.12.04-b01",
+    "version": "v26.12.04-b02",
     "title": "Cải tiến điều hướng và tra cứu kết quả",
     "features": [
       "Điều hướng responsive nhất quán và tối ưu lượt đọc tra cứu kết quả.",
