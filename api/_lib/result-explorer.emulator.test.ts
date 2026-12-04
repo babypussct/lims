@@ -75,7 +75,10 @@ test('Result Explorer reads paginated completed requests and scoped history with
     gap.set(requests.doc('gap-10-fallback'), { status: 'completed', timestamp: new Date('2026-10-10T16:59:59Z') });
     gap.set(requests.doc('gap-11-fallback'), { status: 'completed', approvedAt: new Date('2026-10-10T17:00:00Z') });
     await gap.commit();
+    const gapFirst = await listBatches(req({ from: '2026-10-08', to: '2026-10-11', limit: '4' }), session);
+    assert.deepEqual(gapFirst.scan, { from: '2026-10-08', to: '2026-10-11', checkedFrom: '2026-10-10', remainingTo: '2026-10-09' });
     const gapPage = await listBatches(req({ from: '2026-10-08', to: '2026-10-11' }), session);
+    assert.deepEqual(gapPage.scan, { from: '2026-10-08', to: '2026-10-11', checkedFrom: '2026-10-08', remainingTo: null });
     assert.deepEqual(gapPage.items.map(item => item.requestId), ['gap-11-fallback', 'gap-10-fallback', 'gap-09-primary', 'gap-09-fallback', 'gap-08']);
 
     const dense = db.batch();
@@ -105,6 +108,7 @@ test('Result Explorer reads paginated completed requests and scoped history with
     const rareFilters = { from: denseDay, to: denseDay, samples: 'rare-sample, UNMATCHED', limit: '1' };
     const rarePage = await listBatches(req(rareFilters), session);
     assert.equal(rarePage.completeness, 'partial');
+    assert.deepEqual(rarePage.scan, { from: denseDay, to: denseDay, checkedFrom: null, remainingTo: denseDay });
     assert.deepEqual(rarePage.items, []);
     assert.ok(rarePage.nextCursor);
     const rareIds: string[] = [];

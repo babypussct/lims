@@ -203,11 +203,29 @@ export async function listBatches(req: VercelRequest, session: Session) {
         items.push(batchItem(doc.id, data));
       }
     }
-    const hasMore = streams.some(stream => !stream.done);
+    // Every unfinished stream resumes at its saved position. The newest of
+    // those positions is an inclusive upper bound for the remaining dates.
+    let remainingTo = streams.reduce<string | null>((latest, stream) => {
+      if (stream.done) return latest;
+      const day = stream.after?.day ?? to;
+      return latest === null || day > latest ? day : latest;
+    }, null);
+    if (remainingTo !== null && !validDate(remainingTo)) {
+      // A legacy analysisDate prefix may sort between two valid dates.
+      const bound = remainingTo;
+      let day = new Date(to).getTime();
+      do {
+        day -= 86400_000;
+        remainingTo = new Date(day).toISOString().slice(0, 10);
+      } while (remainingTo > bound);
+    }
+    const hasMore = remainingTo !== null;
+    const checkedFrom = remainingTo === null ? from : remainingTo === to ? null :
+      new Date(Date.parse(remainingTo) + 86400_000).toISOString().slice(0, 10);
     const partial = hasMore && remaining <= 0 && items.length < limit;
-    return { items, hasMore, completeness: partial ? 'partial' : 'complete',
+    return { items, hasMore, scan: { from, to, checkedFrom, remainingTo }, completeness: partial ? 'partial' : 'complete',
       nextCursor: hasMore ? encodeCursor(session.secret, binding, { streams: streams.map(({ after, done }) => ({ after, done })) }) : null,
-      warnings: partial ? [{ code: 'READ_BUDGET', message: 'Chưa quét hết khoảng ngày trong lượt đọc này. Tải thêm để tiếp tục.' }] : [] };
+      warnings: partial ? [{ code: 'READ_BUDGET', message: 'Lượt này đã chạm giới hạn đọc.' }] : [] };
   }, { readOnly: true });
 }
 

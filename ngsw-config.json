@@ -2,12 +2,11 @@
   "$schema": "./node_modules/@angular/service-worker/config/schema.json",
   "index": "/index.html",
   "appData": {
-    "version": "v26.12.04-b03",
-    "title": "Wizard tra cứu kết quả",
+    "version": "v26.12.04-b04",
+    "title": "Hiển thị phạm vi tra cứu và mốc tải thêm",
     "features": [
-      "Chọn tiêu chí, nhập điều kiện và xác nhận trước khi tải danh sách mẻ hoàn thành.",
-      "Kết hợp nhiều mã mẫu, mã mẻ, SOP, chỉ tiêu và khoảng ngày trong cùng lượt tra cứu.",
-      "Tái sử dụng trang kết quả khi quay lại từ chi tiết. Hiển thị trạng thái riêng khi mới kiểm tra một phần khoảng ngày."
+      "Xem khoảng ngày đã kiểm tra và ngày bắt đầu của lượt tải tiếp theo.",
+      "Hiển thị giới hạn mỗi lượt và xác nhận khi đã kiểm tra hết phạm vi tra cứu mẻ."
     ]
   },
   "assetGroups": [

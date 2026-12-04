@@ -1,13 +1,11 @@
 {
-  "title": "Wizard tra cứu kết quả",
+  "title": "Hiển thị phạm vi tra cứu và mốc tải thêm",
   "highlights": [
-    "Chọn tiêu chí, nhập điều kiện và xác nhận trước khi tải danh sách mẻ hoàn thành."
+    "Xem khoảng ngày đã kiểm tra và ngày bắt đầu của lượt tải tiếp theo."
   ],
-  "features": [
-    "Kết hợp nhiều mã mẫu, mã mẻ, SOP, chỉ tiêu và khoảng ngày trong cùng lượt tra cứu."
-  ],
+  "features": [],
   "improvements": [
-    "Tái sử dụng trang kết quả khi quay lại từ chi tiết. Hiển thị trạng thái riêng khi mới kiểm tra một phần khoảng ngày."
+    "Hiển thị giới hạn mỗi lượt và xác nhận khi đã kiểm tra hết phạm vi tra cứu mẻ."
   ],
   "fixes": []
 }

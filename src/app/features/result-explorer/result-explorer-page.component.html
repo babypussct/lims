@@ -107,6 +107,23 @@
             <app-button size="sm" variant="ghost" [loading]="listBusy()" (click)="loadList(false)">Tải lại</app-button>
           </div>
         </div>
+        @if (listScope(); as scope) {
+          <div class="mb-3 space-y-1 rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-800" role="status">
+            <p><strong>Phạm vi tra cứu</strong> {{ scope.from | date:'dd/MM/yyyy' }} – {{ scope.to | date:'dd/MM/yyyy' }}</p>
+            @if (listScan(); as scan) {
+              @if (scan.remainingTo === null) {
+                <p>Đã kiểm tra hết phạm vi.</p>
+              } @else {
+                @if (scan.checkedFrom; as checkedFrom) {
+                  <p><strong>Đã kiểm tra hết</strong> {{ checkedFrom | date:'dd/MM/yyyy' }} – {{ scan.to | date:'dd/MM/yyyy' }}</p>
+                } @else {
+                  <p>Chưa kiểm tra hết ngày nào trong khoảng đã chọn.</p>
+                }
+                <p><strong>Phần còn lại</strong> {{ scan.from | date:'dd/MM/yyyy' }} – {{ scan.remainingTo | date:'dd/MM/yyyy' }}</p>
+              }
+            }
+          </div>
+        }
         @for (warning of listWarnings(); track warning.code) {
           <p role="status" class="mb-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">{{ warning.message }}</p>
         }
@@ -135,7 +152,16 @@
           }
         </div>
         @if (listCursor()) {
-          <div class="mt-3 flex justify-center"><app-button variant="secondary" [loading]="listBusy()" (click)="loadList(true)">Tải thêm</app-button></div>
+          <div class="mt-3 space-y-2 text-center">
+            @if (listScan(); as scan) {
+              <p class="text-sm text-slate-600 dark:text-slate-300">
+                Tiếp tục từ ngày {{ scan.remainingTo | date:'dd/MM/yyyy' }} về ngày {{ scan.from | date:'dd/MM/yyyy' }},
+                kể cả dữ liệu chưa kiểm tra hết trong ngày bắt đầu. Mỗi lượt trả tối đa 25 mẻ phù hợp
+                và có thể dừng sớm khi chạm giới hạn đọc.
+              </p>
+            }
+            <app-button variant="secondary" [loading]="listBusy()" (click)="loadList(true)">Tải thêm</app-button>
+          </div>
         }
       </section>
       }

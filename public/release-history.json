@@ -1,5 +1,19 @@
 [
   {
+    "version": "v26.12.04-b04",
+    "date": "4/12/2026",
+    "title": "Hiển thị phạm vi tra cứu và mốc tải thêm",
+    "highlights": [
+      "Xem khoảng ngày đã kiểm tra và ngày bắt đầu của lượt tải tiếp theo."
+    ],
+    "features": [],
+    "improvements": [
+      "Hiển thị giới hạn mỗi lượt và xác nhận khi đã kiểm tra hết phạm vi tra cứu mẻ."
+    ],
+    "fixes": [],
+    "releaseOrder": 26120400004
+  },
+  {
     "version": "v26.12.04-b03",
     "date": "4/12/2026",
     "title": "Wizard tra cứu kết quả",

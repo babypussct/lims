@@ -11,7 +11,7 @@ import { AppPageHeaderComponent } from '../../shared/components/ui/page-header/p
 import { AppButtonComponent } from '../../shared/components/ui/button/button.component';
 import { AppEmptyStateComponent } from '../../shared/components/ui/empty-state/empty-state.component';
 import { AppDatePickerComponent } from '../../shared/components/ui/date-picker/date-picker.component';
-import { ExplorerApiError, ExplorerBatch, ExplorerDetail, ExplorerFilters, ExplorerPage, ExplorerPublication, ExplorerWarning, ResultExplorerApiService } from './result-explorer-api.service';
+import { ExplorerApiError, ExplorerBatch, ExplorerBatchScan, ExplorerDetail, ExplorerFilters, ExplorerPage, ExplorerPublication, ExplorerWarning, ResultExplorerApiService } from './result-explorer-api.service';
 import { getSafeGoogleUrl } from '../../shared/utils/report-url';
 import type { PublishedValue } from '../../shared/utils/published-report-values';
 
@@ -82,6 +82,8 @@ export class ResultExplorerPageComponent {
   readonly publicationWarnings = signal<ExplorerWarning[]>([]);
   readonly listWarnings = signal<ExplorerWarning[]>([]);
   readonly historyWarnings = signal<ExplorerWarning[]>([]);
+  readonly listScan = signal<ExplorerBatchScan | null>(null);
+  readonly listScope = computed(() => this.confirmed() ? this.appliedFilters : null);
   readonly listCursor = signal<string | null>(null);
   readonly historyCursor = signal<string | null>(null);
   readonly listBusy = signal(false);
@@ -205,6 +207,7 @@ export class ResultExplorerPageComponent {
     this.chosen.set([]); this.filters.set(defaultFilters());
     this.historyPages.clear();
     this.batches.set([]); this.detail.set(null); this.historyItems.set([]);
+    this.listScan.set(null);
     this.listCursor.set(null); this.historyCursor.set(null); this.historyOwner.set('');
     this.listWarnings.set([]); this.historyWarnings.set([]); this.partial.set(false); this.historyPartial.set(false);
     this.listBusy.set(false); this.detailBusy.set(false); this.historyBusy.set(false);
@@ -233,12 +236,13 @@ export class ResultExplorerPageComponent {
     const cursor = more ? this.listCursor() : null;
     this.listRequest?.abort();
     const request = this.listRequest = new AbortController();
-    if (!more) { this.batches.set([]); this.listCursor.set(null); this.partial.set(false); this.listWarnings.set([]); }
+    if (!more) { this.batches.set([]); this.listCursor.set(null); this.listScan.set(null); this.partial.set(false); this.listWarnings.set([]); }
     this.listBusy.set(true); this.listError.set('');
     try {
       const page = await this.api.batches(filters, cursor, request.signal);
       if (request.signal.aborted || !this.allowed()) return;
       this.batches.update(items => [...new Map([...items, ...page.items].map(item => [item.requestId, item])).values()]);
+      this.listScan.set(page.scan ?? null);
       this.listCursor.set(page.nextCursor); this.partial.set(page.completeness === 'partial'); this.listWarnings.set(page.warnings);
     } catch (error) { if (!request.signal.aborted) this.listError.set(this.errorMessage(error)); }
     finally { if (!request.signal.aborted) this.listBusy.set(false); }

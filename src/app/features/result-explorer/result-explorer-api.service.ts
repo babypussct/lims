@@ -39,6 +39,13 @@ export interface ExplorerPage<T> {
   completeness: 'complete' | 'partial';
   warnings: ExplorerWarning[];
 }
+export interface ExplorerBatchScan {
+  from: string;
+  to: string;
+  checkedFrom: string | null;
+  remainingTo: string | null;
+}
+
 export interface ExplorerDetail {
   batch: ExplorerBatch;
   samples: string[];
@@ -57,7 +64,7 @@ export class ResultExplorerApiService {
   private readonly auth = inject(AuthService);
 
   batches(filters: ExplorerFilters, cursor: string | null, signal: AbortSignal) {
-    return this.get<ExplorerPage<ExplorerBatch>>({ op: 'batches', ...filters, ...(cursor ? { cursor } : {}) }, signal);
+    return this.get<ExplorerPage<ExplorerBatch> & { scan?: ExplorerBatchScan }>({ op: 'batches', ...filters, ...(cursor ? { cursor } : {}) }, signal);
   }
 
   batch(requestId: string, signal: AbortSignal) {
