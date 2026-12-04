@@ -9,14 +9,14 @@ import { BehaviorSubject } from 'rxjs';
 import { StateService } from '../../core/services/state.service';
 import { AuthService } from '../../core/services/auth.service';
 import { ResultExplorerPageComponent } from './result-explorer-page.component';
-import { ExplorerApiError, ResultExplorerApiService, type ExplorerBatch, type ExplorerDetail, type ExplorerPage, type ExplorerPublication, type ExplorerPublicationDetail } from './result-explorer-api.service';
+import { ExplorerApiError, ResultExplorerApiService, type ExplorerBatch, type ExplorerDetail, type ExplorerFilters, type ExplorerPage, type ExplorerPublication, type ExplorerPublicationDetail } from './result-explorer-api.service';
 
 function fixture(initialId?: string) {
   const uid = signal<string | null>('user-a');
   const permission = signal(true);
   const queryParamMap = new BehaviorSubject(convertToParamMap({ from: '2026-12-01', to: '2026-12-03' }));
   const paramMap = new BehaviorSubject(convertToParamMap(initialId ? { id: initialId } : {}));
-  const calls: { signal: AbortSignal; resolve: (page: ExplorerPage<ExplorerBatch>) => void; reject: (error: Error) => void }[] = [];
+  const calls: { filters: ExplorerFilters; signal: AbortSignal; resolve: (page: ExplorerPage<ExplorerBatch>) => void; reject: (error: Error) => void }[] = [];
   const detailCalls: string[] = [];
   const historyCalls: string[] = [];
   const publicationCalls: { signal: AbortSignal; owner: string; series: string; version: number;
@@ -26,8 +26,8 @@ function fixture(initialId?: string) {
     { provide: AuthService, useValue: { currentUserUid: uid, hasPermission: () => permission() } },
     { provide: ActivatedRoute, useValue: { paramMap, queryParamMap } },
     { provide: Router, useValue: { navigate: async () => true } },
-    { provide: ResultExplorerApiService, useValue: { batches: (_filters: unknown, _cursor: unknown, request: AbortSignal) =>
-      new Promise<ExplorerPage<ExplorerBatch>>((resolve, reject) => calls.push({ signal: request, resolve, reject })),
+    { provide: ResultExplorerApiService, useValue: { batches: (filters: ExplorerFilters, _cursor: unknown, request: AbortSignal) =>
+      new Promise<ExplorerPage<ExplorerBatch>>((resolve, reject) => calls.push({ filters, signal: request, resolve, reject })),
       batch: async (id: string): Promise<ExplorerDetail> => {
         detailCalls.push(id);
         return { batch: page(id).items[0], samples: [], publications: [], historyOwners: [{ id, master: false }], warnings: [] };
@@ -215,6 +215,22 @@ test('wizard edits and reconnects never trigger list reads before confirmation',
     f.flush();
     assert.equal(f.calls.length, 2);
     assert.equal(f.component.allowed(), true);
+  } finally { f.destroy(); }
+});
+
+test('wizard defaults to this month and sends the selected scope only for valid dates', () => {
+  const f = fixture();
+  try {
+    const today = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+    const from = today.slice(0, 7) + '-01';
+    assert.deepEqual(f.component.filters(), { from, to: today, search: '' });
+    f.component.scope.set('unfinished');
+    f.component.updateFilter('to', '2099-01-01');
+    f.search();
+    assert.equal(f.calls.length, 0);
+    f.component.chooseMonth();
+    f.search();
+    assert.deepEqual(f.calls[0].filters, { from, to: today, search: '', scope: 'unfinished' });
   } finally { f.destroy(); }
 });
 

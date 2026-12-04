@@ -68,6 +68,12 @@ test('Result Explorer reads paginated completed requests and scoped history with
     } while (cursor);
     assert.deepEqual(all, expected.sort().reverse());
 
+    const unfinished = await listBatches(req({ from: '2026-10-01', to: '2026-10-03', scope: 'unfinished' }), session);
+    assert.deepEqual(unfinished.items.map(item => [item.requestId, item.completed]), [['reopened', false]]);
+    assert.equal((await batchDetail(session, 'reopened', 'approved')).batch.completed, false);
+    await assert.rejects(batchDetail(session, 'reopened'), { status: 404 });
+    await assert.rejects(listBatches(req({ from: '2099-01-01', to: '2099-01-02' }), session), { status: 400 });
+
     const gap = db.batch();
     gap.set(requests.doc('gap-08'), { status: 'completed', analysisDate: '2026-10-08' });
     gap.set(requests.doc('gap-09-fallback'), { status: 'completed', analysisDate: '2026-10-09?', approvedAt: new Date('2026-10-08T17:00:00Z') });

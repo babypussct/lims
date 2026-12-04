@@ -2,11 +2,12 @@
   "$schema": "./node_modules/@angular/service-worker/config/schema.json",
   "index": "/index.html",
   "appData": {
-    "version": "v26.12.04-b04",
-    "title": "Hiển thị phạm vi tra cứu và mốc tải thêm",
+    "version": "v26.12.04-b05",
+    "title": "Tra cứu theo tháng và trạng thái mẻ",
     "features": [
-      "Xem khoảng ngày đã kiểm tra và ngày bắt đầu của lượt tải tiếp theo.",
-      "Hiển thị giới hạn mỗi lượt và xác nhận khi đã kiểm tra hết phạm vi tra cứu mẻ."
+      "Mặc định tra cứu từ đầu tháng đến ngày hiện tại.",
+      "Chọn phạm vi mẻ đã hoàn thành hoặc mẻ chưa hoàn thành.",
+      "Chặn chọn ngày tra cứu trong tương lai."
     ]
   },
   "assetGroups": [

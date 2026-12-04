@@ -1,5 +1,5 @@
 <div class="space-y-4 text-slate-800 dark:text-slate-100">
-  <app-page-header title="Tra cứu kết quả" subtitle="Mẻ hoàn thành · Phiếu đã phát hành" icon="fa-magnifying-glass" />
+  <app-page-header title="Tra cứu kết quả" subtitle="Mẻ phân tích và phiếu đã phát hành" icon="fa-magnifying-glass" />
   @if (!allowed()) {
     <app-empty-state icon="fa-lock" [title]="offline() ? 'Đang ngoại tuyến' : 'Tra cứu chưa khả dụng'"
       [message]="offline() ? 'Kết nối lại để tải dữ liệu từ máy chủ.' : 'Kiểm tra phiên đăng nhập và quyền tra cứu kết quả.'">
@@ -16,6 +16,17 @@
           }
         </ol>
         @if (step() === 1) {
+          <fieldset class="space-y-2">
+            <legend class="text-sm font-semibold">Phạm vi</legend>
+            <div class="flex flex-wrap gap-2">
+              @for (option of ['completed', 'unfinished']; track option) {
+                <label class="flex items-center gap-2 rounded-xl border px-3 py-2 text-sm dark:border-slate-700">
+                  <input type="radio" name="scope" [value]="option" [ngModel]="scope()" (ngModelChange)="scope.set($event)" />
+                  {{ option === 'completed' ? scopeLabels.completed : scopeLabels.unfinished }}
+                </label>
+              }
+            </div>
+          </fieldset>
           <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             @for (option of criteria; track option.key) {
               <button type="button" (click)="toggleCriterion(option.key)" [attr.aria-pressed]="chosen().includes(option.key)"
@@ -53,16 +64,17 @@
             <fieldset class="space-y-2">
               <legend class="text-sm font-semibold">Khoảng ngày (tối đa 90 ngày)</legend>
               <div class="flex flex-wrap gap-2">
+                <app-button size="sm" variant="secondary" (click)="chooseMonth()">Tháng này</app-button>
                 @for (days of [1, 7, 30, 90]; track days) {
                   <app-button size="sm" variant="secondary" (click)="chooseDates(days)">{{ days === 1 ? 'Hôm nay' : days + ' ngày' }}</app-button>
                 }
               </div>
               <div class="flex flex-wrap gap-3">
                 <label class="text-sm">Từ ngày
-                  <app-date-picker name="from" [ngModel]="filters().from" (ngModelChange)="updateFilter('from', $event)" ariaLabel="Từ ngày" />
+                  <app-date-picker name="from" [max]="today()" [ngModel]="filters().from" (ngModelChange)="updateFilter('from', $event)" ariaLabel="Từ ngày" />
                 </label>
                 <label class="text-sm">Đến ngày
-                  <app-date-picker name="to" [ngModel]="filters().to" (ngModelChange)="updateFilter('to', $event)" ariaLabel="Đến ngày" />
+                  <app-date-picker name="to" [max]="today()" [ngModel]="filters().to" (ngModelChange)="updateFilter('to', $event)" ariaLabel="Đến ngày" />
                 </label>
               </div>
             </fieldset>
@@ -78,10 +90,10 @@
             <dt class="font-semibold">Khoảng ngày</dt>
             @if (chosen().includes('dates')) {
               <dd>{{ filters().from | date:'dd/MM/yyyy' }} – {{ filters().to | date:'dd/MM/yyyy' }}</dd>
-            } @else { <dd>30 ngày gần nhất</dd> }
+            } @else { <dd>{{ month().from | date:'dd/MM/yyyy' }} – {{ month().to | date:'dd/MM/yyyy' }}</dd> }
             <dt class="font-semibold">Chế độ</dt>
             <dd>{{ chosen().includes('search') ? 'Từ khóa gần đúng; các tiêu chí mã khớp chính xác' : 'Khớp chính xác' }}</dd>
-            <dt class="font-semibold">Phạm vi</dt><dd>Mẻ đã hoàn thành</dd>
+            <dt class="font-semibold">Phạm vi</dt><dd>{{ scopeLabels[scope()] }}</dd>
           </dl>
         }
         <div class="flex flex-wrap justify-end gap-2">
@@ -99,9 +111,9 @@
     @if (selected() || confirmed()) {
     <div class="grid min-w-0 gap-4" [class]="showList() ? 'lg:grid-cols-[minmax(260px,1fr)_minmax(0,2fr)]' : ''">
       @if (showList()) {
-      <section [class.hidden]="!!selected()" class="min-w-0 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-700 dark:bg-slate-900 lg:!block" aria-label="Danh sách mẻ hoàn thành">
+      <section [class.hidden]="!!selected()" class="min-w-0 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-700 dark:bg-slate-900 lg:!block" aria-label="Danh sách mẻ phân tích">
         <div class="flex items-center justify-between gap-2 pb-3">
-          <h2 class="font-bold">Mẻ hoàn thành <span class="text-sm font-normal text-slate-500 dark:text-slate-400">({{ batches().length }} đã tải)</span></h2>
+          <h2 class="font-bold">{{ scopeLabels[listScope()?.scope || 'completed'] }} <span class="text-sm font-normal text-slate-500 dark:text-slate-400">({{ batches().length }} đã tải)</span></h2>
           <div class="flex flex-wrap gap-2">
             @if (!selected()) { <app-button size="sm" variant="secondary" (click)="editConditions()">Sửa điều kiện</app-button> }
             <app-button size="sm" variant="ghost" [loading]="listBusy()" (click)="loadList(false)">Tải lại</app-button>
@@ -177,13 +189,20 @@
             <h2 class="break-words text-lg font-bold">{{ current.batch.batchCode }}</h2>
             <p class="mt-1 break-words text-sm text-slate-600 dark:text-slate-300">{{ current.batch.sopName || current.batch.sopId }}</p>
             <div class="my-3 flex flex-wrap gap-2 text-xs">
-              <span class="rounded-full bg-emerald-50 px-3 py-1 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">Hoàn thành</span>
+              <span class="rounded-full bg-emerald-50 px-3 py-1 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">{{ current.batch.completed === false ? 'Chưa hoàn thành' : 'Hoàn thành' }}</span>
               <span class="rounded-full bg-slate-100 px-3 py-1 dark:bg-slate-800">{{ current.batch.effectiveDate || 'Chưa ghi nhận ngày' }}</span>
-              <span class="rounded-full bg-slate-100 px-3 py-1 dark:bg-slate-800">{{ current.samples.length }} mẫu có phạm vi xác minh</span>
+              @if (current.batch.completed === false) {
+                <span class="rounded-full bg-slate-100 px-3 py-1 dark:bg-slate-800">{{ current.batch.sampleCount }} mẫu</span>
+              } @else {
+                <span class="rounded-full bg-slate-100 px-3 py-1 dark:bg-slate-800">{{ current.samples.length }} mẫu có phạm vi xác minh</span>
+              }
             </div>
             @for (warning of current.warnings; track warning.code) {
               <p role="status" class="mb-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">{{ warning.message }}</p>
             }
+            @if (current.batch.completed === false) {
+              <p class="text-sm">Mẻ đang chờ hoàn thành để tra cứu phiếu kết quả.</p>
+            } @else {
             <nav aria-label="Nội dung chi tiết" class="my-4 flex flex-wrap gap-2 border-b border-slate-200 pb-2 dark:border-slate-700">
               @for (option of tabs; track option.id) {
                 <button type="button" [attr.aria-pressed]="tab() === option.id" (click)="switchTab(option.id)"
@@ -244,6 +263,7 @@
                   <app-empty-state title="Lịch sử chưa khả dụng" />
                 }
               }
+            }
             }
           }
         } @else {

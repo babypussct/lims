@@ -1,5 +1,21 @@
 [
   {
+    "version": "v26.12.04-b05",
+    "date": "4/12/2026",
+    "title": "Tra cứu theo tháng và trạng thái mẻ",
+    "highlights": [
+      "Mặc định tra cứu từ đầu tháng đến ngày hiện tại."
+    ],
+    "features": [
+      "Chọn phạm vi mẻ đã hoàn thành hoặc mẻ chưa hoàn thành."
+    ],
+    "improvements": [
+      "Chặn chọn ngày tra cứu trong tương lai."
+    ],
+    "fixes": [],
+    "releaseOrder": 26120400005
+  },
+  {
     "version": "v26.12.04-b04",
     "date": "4/12/2026",
     "title": "Hiển thị phạm vi tra cứu và mốc tải thêm",

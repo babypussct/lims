@@ -128,13 +128,20 @@ function dateStream(raw: unknown, index: number, from: string, to: string): Date
   return { after: saved['after'] as DateKey | null, done: saved['done'], buffer: [], readToEnd: false };
 }
 
+function batchScope(req: VercelRequest): 'completed' | 'approved' {
+  const scope = param(req, 'scope', 16);
+  if (!scope || scope === 'completed') return 'completed';
+  if (scope === 'unfinished') return 'approved';
+  throw new ExplorerError(400, 'Phạm vi tra cứu không hợp lệ.');
+}
+
 function batchFilters(req: VercelRequest) {
   const from = param(req, 'from', 10);
   const to = param(req, 'to', 10);
   const search = param(req, 'search', 120).trim().toLocaleLowerCase('vi');
   const limit = pageLimit(req, 25);
-  if (!validDate(from) || !validDate(to) || from > to || Date.parse(to) - Date.parse(from) > 89 * 86400_000) {
-    throw new ExplorerError(400, 'Chọn khoảng ngày hợp lệ, tối đa 90 ngày.');
+  if (!validDate(from) || !validDate(to) || from > to || to > new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10) || Date.parse(to) - Date.parse(from) > 89 * 86400_000) {
+    throw new ExplorerError(400, 'Chọn khoảng ngày hợp lệ, tối đa 90 ngày và không sau hôm nay.');
   }
   const groups = {} as Record<MetadataGroup, string[]>;
   for (const group of metadataGroups) {
@@ -142,12 +149,12 @@ function batchFilters(req: VercelRequest) {
     if (codes.length > 20) throw new ExplorerError(400, 'Mỗi tiêu chí nhận tối đa 20 giá trị.');
     groups[group] = [...new Set(codes)].sort();
   }
-  return { from, to, search, limit, groups };
+  return { from, to, search, limit, groups, status: batchScope(req) };
 }
 
 export async function listBatches(req: VercelRequest, session: Session) {
-  const { from, to, search, limit, groups } = batchFilters(req);
-  const binding = cursorBinding(session.uid, session.namespace, ['batches-v4', from, to, search, limit, groups]);
+  const { from, to, search, limit, groups, status } = batchFilters(req);
+  const binding = cursorBinding(session.uid, session.namespace, ['batches-v4', from, to, search, limit, groups, ...(status === 'approved' ? [status] : [])]);
   const position = cursorPosition(req, session, binding);
   const saved = position?.['streams'];
   if (position && (!Array.isArray(saved) || saved.length !== DATE_FIELDS.length)) {
@@ -180,7 +187,7 @@ export async function listBatches(req: VercelRequest, session: Session) {
         if (!remaining) break;
         // Leave enough room to inspect all three stream heads on a resumed page.
         const scanSize = Math.min(remaining, DATE_QUERY_LIMIT, Math.max(8, limit - items.length));
-        let query = requests(session).where('status', '==', 'completed').where(field, '>=', field === 'analysisDate' ? from : start)
+        let query = requests(session).where('status', '==', status).where(field, '>=', field === 'analysisDate' ? from : start)
           .where(field, field === 'analysisDate' ? '<=' : '<', field === 'analysisDate' ? to : end)
           .orderBy(field, 'desc').orderBy(FieldPath.documentId(), 'desc');
         if (stream.after) {
@@ -199,7 +206,7 @@ export async function listBatches(req: VercelRequest, session: Session) {
       if (stream.readToEnd && stream.buffer.length === 0) stream.done = true;
       const data = object(doc.data());
       const effective = effectiveDate(data);
-      if (eligible(data) && effective?.source === field && matchesMetadata(doc.id, data, search) && matchesGroups(doc.id, data, groups)) {
+      if (eligible(data, status) && effective?.source === field && matchesMetadata(doc.id, data, search) && matchesGroups(doc.id, data, groups)) {
         items.push(batchItem(doc.id, data));
       }
     }
@@ -362,7 +369,13 @@ function distinctWarnings(warnings: Warning[]): Warning[] {
   return [...new Map(warnings.map(warning => [warning.code, warning])).values()];
 }
 
-export async function batchDetail(session: Session, id: string) {
+export async function batchDetail(session: Session, id: string, status: 'completed' | 'approved' = 'completed') {
+  if (status === 'approved') {
+    const [doc] = await session.db.getAll(requests(session).doc(id), { fieldMask: BATCH_FIELDS });
+    const data = object(doc.data());
+    if (!doc.exists || !eligible(data, status)) throw new ExplorerError(404, 'Mẻ không còn trong phạm vi chưa hoàn thành.');
+    return { batch: batchItem(id, data), samples: [], publications: [], historyOwners: [], results: [], qc: [], warnings: [] };
+  }
   const { context, items } = await session.db.runTransaction(async tx => {
     const context = await readContext(session, tx, id, 'detail');
     return { context, items: currentPublications(context) };
@@ -542,12 +555,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     const id = op === 'batches' ? '' : param(req, 'requestId');
     if (op === 'batches') batchFilters(req);
     else if (!validId(id)) throw new ExplorerError(400, 'Mã mẻ không hợp lệ.');
+    const statusFilter = op === 'batch' ? batchScope(req) : 'completed';
     if (op === 'history') historyOptions(req, id);
     if (op === 'publication') publicationOptions(req, id);
     if (op === 'batches' || op === 'history') param(req, 'cursor', MAX_CURSOR_LENGTH);
     const session = await authorize(req, secret, usage);
     if (op === 'batches') { res.status(200).json(await listBatches(req, session)); return; }
-    if (op === 'batch') { res.status(200).json(await batchDetail(session, id)); return; }
+    if (op === 'batch') { res.status(200).json(await batchDetail(session, id, statusFilter)); return; }
     res.status(200).json(op === 'history' ? await history(req, session, id) : await historicalPublication(req, session, id));
   } catch (error) {
     status = error instanceof ExplorerError ? error.status : 503;

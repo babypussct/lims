@@ -5,6 +5,7 @@ import type { PublishedValue } from '../../shared/utils/published-report-values'
 export interface ExplorerWarning { code: string; message: string }
 export interface ExplorerBatch {
   requestId: string;
+  completed?: boolean;
   batchCode: string;
   sopId: string;
   sopName: string;
@@ -53,7 +54,8 @@ export interface ExplorerDetail {
   historyOwners: { id: string; master: boolean }[];
   warnings: ExplorerWarning[];
 }
-export interface ExplorerFilters { from: string; to: string; search: string; samples?: string; batches?: string; sops?: string; targets?: string }
+export type ExplorerScope = 'completed' | 'unfinished';
+export interface ExplorerFilters { from: string; to: string; search: string; scope?: ExplorerScope; samples?: string; batches?: string; sops?: string; targets?: string }
 
 export class ExplorerApiError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
@@ -67,8 +69,8 @@ export class ResultExplorerApiService {
     return this.get<ExplorerPage<ExplorerBatch> & { scan?: ExplorerBatchScan }>({ op: 'batches', ...filters, ...(cursor ? { cursor } : {}) }, signal);
   }
 
-  batch(requestId: string, signal: AbortSignal) {
-    return this.get<ExplorerDetail>({ op: 'batch', requestId }, signal);
+  batch(requestId: string, signal: AbortSignal, scope: ExplorerScope = 'completed') {
+    return this.get<ExplorerDetail>({ op: 'batch', requestId, scope }, signal);
   }
 
   history(requestId: string, owner: string, cursor: string | null, signal: AbortSignal) {

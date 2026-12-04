@@ -2,7 +2,25 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.04-b04
+## Phiên bản hiện tại: v26.12.04-b05
+
+### v26.12.04-b05
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Mặc định tra cứu từ đầu tháng đến ngày hiện tại.
+
+#### ✨ Tính Năng Mới
+
+- Chọn phạm vi mẻ đã hoàn thành hoặc mẻ chưa hoàn thành.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Chặn chọn ngày tra cứu trong tương lai.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Không có thay đổi trong nhóm này.
 
 ### v26.12.04-b04
 

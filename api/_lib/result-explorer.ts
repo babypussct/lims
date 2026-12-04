@@ -35,8 +35,8 @@ export function validId(value: string): boolean {
   return !!value && value.length <= 256 && value !== '.' && value !== '..' && !/[\/\\\u0000-\u001f]/.test(value);
 }
 
-export function eligible(data: RecordData): boolean {
-  return data['status'] === 'completed' && (data['_isDeleted'] === undefined || data['_isDeleted'] === false);
+export function eligible(data: RecordData, status: 'completed' | 'approved' = 'completed'): boolean {
+  return data['status'] === status && (data['_isDeleted'] === undefined || data['_isDeleted'] === false);
 }
 
 export function canViewResults(profile: RecordData, rolePermissions: string[]): boolean {
@@ -101,6 +101,7 @@ export function batchItem(id: string, data: RecordData) {
   const date = effectiveDate(data);
   return {
     requestId: id,
+    completed: data['status'] === 'completed',
     batchCode: string(object(data['inputs'])['batchCode']) || id,
     sopId: string(data['sopId']),
     sopName: string(data['sopName']),

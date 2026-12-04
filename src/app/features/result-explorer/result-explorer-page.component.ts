@@ -11,7 +11,7 @@ import { AppPageHeaderComponent } from '../../shared/components/ui/page-header/p
 import { AppButtonComponent } from '../../shared/components/ui/button/button.component';
 import { AppEmptyStateComponent } from '../../shared/components/ui/empty-state/empty-state.component';
 import { AppDatePickerComponent } from '../../shared/components/ui/date-picker/date-picker.component';
-import { ExplorerApiError, ExplorerBatch, ExplorerBatchScan, ExplorerDetail, ExplorerFilters, ExplorerPage, ExplorerPublication, ExplorerWarning, ResultExplorerApiService } from './result-explorer-api.service';
+import { ExplorerApiError, ExplorerBatch, ExplorerBatchScan, ExplorerDetail, ExplorerFilters, ExplorerPage, ExplorerPublication, ExplorerScope, ExplorerWarning, ResultExplorerApiService } from './result-explorer-api.service';
 import { getSafeGoogleUrl } from '../../shared/utils/report-url';
 import type { PublishedValue } from '../../shared/utils/published-report-values';
 
@@ -30,7 +30,8 @@ const criteria = [
 type Criterion = typeof criteria[number]['key'];
 
 function defaultFilters(): ExplorerFilters {
-  return { from: vnDate(-29), to: vnDate(), search: '' };
+  const today = vnDate();
+  return { from: today.slice(0, 7) + '-01', to: today, search: '' };
 }
 
 @Component({
@@ -49,8 +50,13 @@ export class ResultExplorerPageComponent {
   private readonly destroy = inject(DestroyRef);
   readonly filters = signal(defaultFilters());
   readonly criteria = criteria;
+  readonly scope = signal<ExplorerScope>('completed');
+  readonly scopeLabels = { completed: 'Mẻ đã hoàn thành', unfinished: 'Mẻ chưa hoàn thành' };
+  readonly today = vnDate;
+  readonly month = defaultFilters;
+  private selectedScope: ExplorerScope = 'completed';
   readonly sops = inject(StateService).sops;
-  readonly chosen = signal<Criterion[]>([]);
+  readonly chosen = signal<Criterion[]>(['dates']);
   readonly step = signal(1);
   readonly confirmed = signal(false);
   readonly validation = computed(() => {
@@ -67,8 +73,8 @@ export class ResultExplorerPageComponent {
     const { from, to } = filters;
     const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) &&
       Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
-    return validDate(from) && validDate(to) && from <= to && Date.parse(to) - Date.parse(from) <= 89 * 86400_000
-      ? '' : 'Chọn khoảng ngày hợp lệ, tối đa 90 ngày.';
+    return validDate(from) && validDate(to) && from <= to && to <= vnDate() && Date.parse(to) - Date.parse(from) <= 89 * 86400_000
+      ? '' : 'Chọn khoảng ngày hợp lệ, tối đa 90 ngày và không sau hôm nay.';
   });
   readonly selected = signal('');
   readonly batches = signal<ExplorerBatch[]>([]);
@@ -115,6 +121,7 @@ export class ResultExplorerPageComponent {
 
   constructor() {
     combineLatest([this.route.paramMap, this.route.queryParamMap]).pipe(takeUntilDestroyed(this.destroy)).subscribe(([params, query]) => {
+      this.selectedScope = query.get('scope') === 'unfinished' ? 'unfinished' : 'completed';
       this.selected.set(params.get('id') || query.get('batch') || '');
       if (this.allowed()) this.syncRoute();
     });
@@ -151,6 +158,10 @@ export class ResultExplorerPageComponent {
   chooseDates(days: number): void {
     this.filters.update(filters => ({ ...filters, from: vnDate(1 - days), to: vnDate() }));
   }
+  chooseMonth(): void {
+    const { from, to } = defaultFilters();
+    this.filters.update(filters => ({ ...filters, from, to }));
+  }
   addSop(id: string): void {
     if (!id) return;
     const values = (this.filters().sops || '').split(/[,\n]+/).map(value => value.trim()).filter(Boolean);
@@ -160,7 +171,7 @@ export class ResultExplorerPageComponent {
     if (this.step() !== 3 || !this.chosen().length || this.validation() || !this.allowed()) return;
     const filters = this.filters();
     const applied = this.chosen().includes('dates') ? { from: filters.from, to: filters.to, search: '' } : defaultFilters();
-    this.appliedFilters = applied;
+    this.appliedFilters = { ...applied, scope: this.scope() };
     for (const key of this.chosen()) if (key !== 'dates') this.appliedFilters[key] = filters[key]?.trim() || '';
     this.confirmed.set(true);
     void this.loadList(false);
@@ -172,7 +183,7 @@ export class ResultExplorerPageComponent {
     this.step.set(1);
   }
   select(id: string): void {
-    void this.router.navigate(['/result-explorer'], { queryParams: id ? { batch: id } : {} });
+    void this.router.navigate(['/result-explorer'], { queryParams: id ? { batch: id, scope: this.appliedFilters?.scope } : {} });
   }
   switchTab(tab: typeof this.tabs[number]['id']): void {
     if (tab !== this.tab() && this.publicationBusy()) this.closePublication();
@@ -196,7 +207,8 @@ export class ResultExplorerPageComponent {
   }
   private syncRoute(): void {
     const id = this.selected();
-    if (id !== this.activeId) { this.activeId = id; void this.loadDetail(); }
+    const key = id ? this.selectedScope + ':' + id : '';
+    if (key !== this.activeId) { this.activeId = key; void this.loadDetail(); }
   }
   private clear(): void {
     this.listRequest?.abort(); this.detailRequest?.abort(); this.historyRequest?.abort();
@@ -204,7 +216,7 @@ export class ResultExplorerPageComponent {
     this.activeId = '';
     this.appliedFilters = null;
     this.confirmed.set(false); this.step.set(1);
-    this.chosen.set([]); this.filters.set(defaultFilters());
+    this.chosen.set(['dates']); this.scope.set('completed'); this.filters.set(defaultFilters());
     this.historyPages.clear();
     this.batches.set([]); this.detail.set(null); this.historyItems.set([]);
     this.listScan.set(null);
@@ -259,7 +271,7 @@ export class ResultExplorerPageComponent {
     const request = this.detailRequest = new AbortController();
     this.detailBusy.set(true);
     try {
-      const detail = await this.api.batch(id, request.signal);
+      const detail = await this.api.batch(id, request.signal, this.selectedScope);
       if (request.signal.aborted || !this.allowed()) return;
       this.detail.set(detail); this.historyOwner.set(detail.historyOwners[0]?.id || '');
     } catch (error) {

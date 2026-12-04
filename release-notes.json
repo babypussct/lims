@@ -1,11 +1,13 @@
 {
-  "title": "Hiển thị phạm vi tra cứu và mốc tải thêm",
+  "title": "Tra cứu theo tháng và trạng thái mẻ",
   "highlights": [
-    "Xem khoảng ngày đã kiểm tra và ngày bắt đầu của lượt tải tiếp theo."
+    "Mặc định tra cứu từ đầu tháng đến ngày hiện tại."
   ],
-  "features": [],
+  "features": [
+    "Chọn phạm vi mẻ đã hoàn thành hoặc mẻ chưa hoàn thành."
+  ],
   "improvements": [
-    "Hiển thị giới hạn mỗi lượt và xác nhận khi đã kiểm tra hết phạm vi tra cứu mẻ."
+    "Chặn chọn ngày tra cứu trong tương lai."
   ],
   "fixes": []
 }
