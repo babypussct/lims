@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { batchItem, canViewResults, cursorBinding, decodeCursor, effectiveDate, eligible, encodeCursor, masterMembers, matchesMetadata, publication, samePublication, validDate, validId, verifiedMasterScope } from './result-explorer.js';
+import { batchItem, canViewResults, cursorBinding, decodeCursor, effectiveDate, eligible, encodeCursor, masterMembers, matchesGroups, matchesMetadata, publication, samePublication, validDate, validId, verifiedMasterScope } from './result-explorer.js';
 
 test('only completed and nondeleted requests are eligible', () => {
   assert.equal(eligible({ status: 'completed' }), true);
@@ -47,6 +47,16 @@ test('list DTO excludes raw grid, inputs, locks and QC metadata', () => {
   assert.equal(matchesMetadata('r1', data, 's1'), true);
   assert.equal(matchesMetadata('r1', data, 'chỉ tiêu a'), true);
   assert.equal(matchesMetadata('r1', data, 'qc_1'), false);
+});
+
+test('structured metadata uses exact values, OR within groups and AND across groups', () => {
+  const groups = { samples: ['s1', 's2'], batches: ['b-10'], sops: ['sop-03'], targets: ['chỉ tiêu a'] };
+  const matching = { sampleList: ['S2'], inputs: { batchCode: 'B-10' }, sopId: 'SOP-03', targetNames: { a: 'Chỉ tiêu A' } };
+  assert.equal(matchesGroups('first', matching, groups), true);
+  assert.equal(matchesGroups('second', { ...matching, sampleList: ['S1'] }, groups), true);
+  assert.equal(matchesGroups('first', { ...matching, sampleList: ['S20'] }, groups), false);
+  assert.equal(matchesGroups('first', { ...matching, sopId: 'SOP-04' }, groups), false);
+  assert.equal(matchesGroups('first', { ...matching, targetNames: {} }, groups), false);
 });
 
 test('publication requires explicit scope and rejects PDF conflicts and raw backups', () => {

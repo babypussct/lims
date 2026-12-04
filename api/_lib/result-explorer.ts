@@ -119,6 +119,21 @@ export function matchesMetadata(id: string, data: RecordData, search: string): b
     .some(value => value.toLocaleLowerCase('vi').includes(search));
 }
 
+export const metadataGroups = ['samples', 'batches', 'sops', 'targets'] as const;
+export type MetadataGroup = typeof metadataGroups[number];
+
+export function matchesGroups(id: string, data: RecordData, groups: Record<MetadataGroup, string[]>): boolean {
+  const batch = batchItem(id, data);
+  const values: Record<MetadataGroup, string[]> = {
+    samples: reportableSamples(data),
+    batches: [batch.batchCode],
+    sops: [batch.sopId],
+    targets: [...strings(data['targetIds']), ...Object.values(object(data['targetNames'])).map(string)],
+  };
+  return metadataGroups.every(group => !groups[group].length ||
+    values[group].some(value => groups[group].includes(value.trim().toLocaleLowerCase('vi'))));
+}
+
 function safePdf(data: RecordData): string | null {
   const view = getSafeGoogleUrl(string(data['pdfViewUrl']), 'pdf');
   const download = getSafeGoogleUrl(string(data['pdfUrl']), 'pdf');

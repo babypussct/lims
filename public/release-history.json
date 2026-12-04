@@ -1,5 +1,21 @@
 [
   {
+    "version": "v26.12.04-b03",
+    "date": "4/12/2026",
+    "title": "Wizard tra cứu kết quả",
+    "highlights": [
+      "Chọn tiêu chí, nhập điều kiện và xác nhận trước khi tải danh sách mẻ hoàn thành."
+    ],
+    "features": [
+      "Kết hợp nhiều mã mẫu, mã mẻ, SOP, chỉ tiêu và khoảng ngày trong cùng lượt tra cứu."
+    ],
+    "improvements": [
+      "Tái sử dụng trang kết quả khi quay lại từ chi tiết. Hiển thị trạng thái riêng khi mới kiểm tra một phần khoảng ngày."
+    ],
+    "fixes": [],
+    "releaseOrder": 26120400003
+  },
+  {
     "version": "v26.12.04-b02",
     "date": "4/12/2026",
     "title": "Cải tiến điều hướng và tra cứu kết quả",

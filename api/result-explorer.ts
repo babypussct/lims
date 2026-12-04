@@ -4,7 +4,7 @@ import { initializeFirebaseAdminIfNeeded } from './_lib/firebase-admin.js';
 import { configuredBackupAppId } from './_lib/backup-contract.js';
 import type { VercelRequest, VercelResponse } from './_lib/vercel-types.js';
 import { batchItem, canViewResults, cursorBinding, decodeCursor, effectiveDate, eligible, encodeCursor,
-  masterMembers, matchesMetadata, MAX_CURSOR_LENGTH, object, publication, reportableSamples, samePublication, string, strings, validDate, validId, verifiedMasterScope,
+  masterMembers, matchesMetadata, matchesGroups, metadataGroups, type MetadataGroup, MAX_CURSOR_LENGTH, object, publication, reportableSamples, samePublication, string, strings, validDate, validId, verifiedMasterScope,
   type ExplorerPublication, type RecordData } from './_lib/result-explorer.js';
 import { getSafeGoogleUrl } from './_lib/report-url.js';
 import { readPublishedValues } from './_lib/published-report-values.js';
@@ -136,12 +136,18 @@ function batchFilters(req: VercelRequest) {
   if (!validDate(from) || !validDate(to) || from > to || Date.parse(to) - Date.parse(from) > 89 * 86400_000) {
     throw new ExplorerError(400, 'Chọn khoảng ngày hợp lệ, tối đa 90 ngày.');
   }
-  return { from, to, search, limit };
+  const groups = {} as Record<MetadataGroup, string[]>;
+  for (const group of metadataGroups) {
+    const codes = param(req, group, 360).split(/[,\n]+/).map(code => code.trim().toLocaleLowerCase('vi')).filter(Boolean);
+    if (codes.length > 20) throw new ExplorerError(400, 'Mỗi tiêu chí nhận tối đa 20 giá trị.');
+    groups[group] = [...new Set(codes)].sort();
+  }
+  return { from, to, search, limit, groups };
 }
 
 export async function listBatches(req: VercelRequest, session: Session) {
-  const { from, to, search, limit } = batchFilters(req);
-  const binding = cursorBinding(session.uid, session.namespace, ['batches-v3', from, to, search, limit]);
+  const { from, to, search, limit, groups } = batchFilters(req);
+  const binding = cursorBinding(session.uid, session.namespace, ['batches-v4', from, to, search, limit, groups]);
   const position = cursorPosition(req, session, binding);
   const saved = position?.['streams'];
   if (position && (!Array.isArray(saved) || saved.length !== DATE_FIELDS.length)) {
@@ -150,7 +156,7 @@ export async function listBatches(req: VercelRequest, session: Session) {
   const streams = DATE_FIELDS.map((_, index) => dateStream(Array.isArray(saved) ? saved[index] : { after: null, done: false }, index, from, to));
   const start = new Date(from + 'T00:00:00+07:00');
   const end = new Date(new Date(to + 'T00:00:00+07:00').getTime() + 86400_000);
-  const fields = search ? [...BATCH_FIELDS, 'targetIds', 'targetNames'] : BATCH_FIELDS;
+  const fields = search || groups.targets.length ? [...BATCH_FIELDS, 'targetIds', 'targetNames'] : BATCH_FIELDS;
   return session.db.runTransaction(async transaction => {
     let remaining = LIST_READ_BUDGET;
     const items: ReturnType<typeof batchItem>[] = [];
@@ -193,7 +199,7 @@ export async function listBatches(req: VercelRequest, session: Session) {
       if (stream.readToEnd && stream.buffer.length === 0) stream.done = true;
       const data = object(doc.data());
       const effective = effectiveDate(data);
-      if (eligible(data) && effective?.source === field && matchesMetadata(doc.id, data, search)) {
+      if (eligible(data) && effective?.source === field && matchesMetadata(doc.id, data, search) && matchesGroups(doc.id, data, groups)) {
         items.push(batchItem(doc.id, data));
       }
     }

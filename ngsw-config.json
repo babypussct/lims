@@ -2,14 +2,12 @@
   "$schema": "./node_modules/@angular/service-worker/config/schema.json",
   "index": "/index.html",
   "appData": {
-    "version": "v26.12.04-b02",
-    "title": "Cải tiến điều hướng và tra cứu kết quả",
+    "version": "v26.12.04-b03",
+    "title": "Wizard tra cứu kết quả",
     "features": [
-      "Điều hướng responsive nhất quán và tối ưu lượt đọc tra cứu kết quả.",
-      "Lưu snapshot số liệu Trifluralin theo phiên bản phiếu phát hành; hiển thị theo cấu hình tính năng.",
-      "Section Switcher hỗ trợ bàn phím và focus; tự cuộn đến bộ lọc vừa chọn.",
-      "Giảm truy vấn Firestore, tải lịch sử khi cần và tái sử dụng dữ liệu đã tải.",
-      "Giữ tên mục quản trị khi tìm kiếm và cập nhật trạng thái mép cuộn khi nội dung đổi kích thước."
+      "Chọn tiêu chí, nhập điều kiện và xác nhận trước khi tải danh sách mẻ hoàn thành.",
+      "Kết hợp nhiều mã mẫu, mã mẻ, SOP, chỉ tiêu và khoảng ngày trong cùng lượt tra cứu.",
+      "Tái sử dụng trang kết quả khi quay lại từ chi tiết. Hiển thị trạng thái riêng khi mới kiểm tra một phần khoảng ngày."
     ]
   },
   "assetGroups": [

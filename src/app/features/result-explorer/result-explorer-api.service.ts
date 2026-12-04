@@ -46,7 +46,7 @@ export interface ExplorerDetail {
   historyOwners: { id: string; master: boolean }[];
   warnings: ExplorerWarning[];
 }
-export interface ExplorerFilters { from: string; to: string; search: string }
+export interface ExplorerFilters { from: string; to: string; search: string; samples?: string; batches?: string; sops?: string; targets?: string }
 
 export class ExplorerApiError extends Error {
   constructor(readonly status: number, message: string) { super(message); }

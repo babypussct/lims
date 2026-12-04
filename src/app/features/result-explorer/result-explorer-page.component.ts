@@ -1,13 +1,13 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
-import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { DatePipe, NgClass, NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { combineLatest } from 'rxjs';
+import { StateService } from '../../core/services/state.service';
 import { AuthService } from '../../core/services/auth.service';
 import { PERMISSIONS } from '../../core/auth/permission-catalog';
 import { AppPageHeaderComponent } from '../../shared/components/ui/page-header/page-header.component';
-import { AppToolbarComponent } from '../../shared/components/ui/toolbar/toolbar.component';
 import { AppButtonComponent } from '../../shared/components/ui/button/button.component';
 import { AppEmptyStateComponent } from '../../shared/components/ui/empty-state/empty-state.component';
 import { AppDatePickerComponent } from '../../shared/components/ui/date-picker/date-picker.component';
@@ -19,10 +19,24 @@ function vnDate(offset = 0): string {
   return new Date(Date.now() + (7 * 3600 + offset * 86400) * 1000).toISOString().slice(0, 10);
 }
 
+const criteria = [
+  { key: 'samples', label: 'Mã số mẫu', icon: 'fa-vial' },
+  { key: 'sops', label: 'SOP', icon: 'fa-book' },
+  { key: 'batches', label: 'Mã mẻ', icon: 'fa-layer-group' },
+  { key: 'dates', label: 'Khoảng ngày', icon: 'fa-calendar' },
+  { key: 'targets', label: 'Chỉ tiêu', icon: 'fa-flask' },
+  { key: 'search', label: 'Từ khóa gần đúng', icon: 'fa-magnifying-glass' },
+] as const;
+type Criterion = typeof criteria[number]['key'];
+
+function defaultFilters(): ExplorerFilters {
+  return { from: vnDate(-29), to: vnDate(), search: '' };
+}
+
 @Component({
   selector: 'app-result-explorer-page',
   standalone: true,
-  imports: [FormsModule, DatePipe, NgTemplateOutlet, AppPageHeaderComponent, AppToolbarComponent, AppButtonComponent, AppEmptyStateComponent, AppDatePickerComponent],
+  imports: [FormsModule, DatePipe, NgClass, NgTemplateOutlet, AppPageHeaderComponent, AppButtonComponent, AppEmptyStateComponent, AppDatePickerComponent],
   templateUrl: './result-explorer-page.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(window:offline)': 'setOffline(true)', '(window:online)': 'setOffline(false)' },
@@ -33,7 +47,29 @@ export class ResultExplorerPageComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly destroy = inject(DestroyRef);
-  readonly filters = signal<ExplorerFilters>({ from: vnDate(-29), to: vnDate(), search: '' });
+  readonly filters = signal(defaultFilters());
+  readonly criteria = criteria;
+  readonly sops = inject(StateService).sops;
+  readonly chosen = signal<Criterion[]>([]);
+  readonly step = signal(1);
+  readonly confirmed = signal(false);
+  readonly validation = computed(() => {
+    const filters = this.filters();
+    for (const { key, label } of criteria) {
+      if (!this.chosen().includes(key) || key === 'dates') continue;
+      const values = filters[key]?.split(/[,\n]+/).map(value => value.trim()).filter(Boolean) ?? [];
+      if (!values.length) return 'Nhập ' + label.toLocaleLowerCase('vi') + '.';
+      if (values.length > 20 || (filters[key]?.length ?? 0) > (key === 'search' ? 120 : 360)) {
+        return 'Rút ngắn điều kiện ' + label.toLocaleLowerCase('vi') + '.';
+      }
+    }
+    if (!this.chosen().includes('dates')) return '';
+    const { from, to } = filters;
+    const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+      Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+    return validDate(from) && validDate(to) && from <= to && Date.parse(to) - Date.parse(from) <= 89 * 86400_000
+      ? '' : 'Chọn khoảng ngày hợp lệ, tối đa 90 ngày.';
+  });
   readonly selected = signal('');
   readonly batches = signal<ExplorerBatch[]>([]);
   readonly detail = signal<ExplorerDetail | null>(null);
@@ -49,8 +85,7 @@ export class ResultExplorerPageComponent {
   readonly listCursor = signal<string | null>(null);
   readonly historyCursor = signal<string | null>(null);
   readonly listBusy = signal(false);
-  readonly listLoaded = signal(false);
-  readonly showList = computed(() => !this.selected() || this.listLoaded());
+  readonly showList = computed(() => this.confirmed());
   readonly detailBusy = signal(false);
   readonly historyBusy = signal(false);
   readonly listError = signal('');
@@ -78,9 +113,7 @@ export class ResultExplorerPageComponent {
 
   constructor() {
     combineLatest([this.route.paramMap, this.route.queryParamMap]).pipe(takeUntilDestroyed(this.destroy)).subscribe(([params, query]) => {
-      this.selected.set(params.get('id') || '');
-      this.filters.set({ from: query.get('from') || vnDate(-29), to: query.get('to') || vnDate(), search: query.get('search') || '' });
-      this.appliedFilters = this.filters();
+      this.selected.set(params.get('id') || query.get('batch') || '');
       if (this.allowed()) this.syncRoute();
     });
     effect(() => {
@@ -106,11 +139,38 @@ export class ResultExplorerPageComponent {
     }
   }
   updateFilter(key: keyof ExplorerFilters, value: string): void { this.filters.update(f => ({ ...f, [key]: value })); }
+  toggleCriterion(key: Criterion): void {
+    this.chosen.update(keys => keys.includes(key) ? keys.filter(item => item !== key) : [...keys, key]);
+  }
+  choosePreset(key: Criterion): void {
+    this.chosen.set([key]);
+    this.step.set(2);
+  }
+  chooseDates(days: number): void {
+    this.filters.update(filters => ({ ...filters, from: vnDate(1 - days), to: vnDate() }));
+  }
+  addSop(id: string): void {
+    if (!id) return;
+    const values = (this.filters().sops || '').split(/[,\n]+/).map(value => value.trim()).filter(Boolean);
+    this.updateFilter('sops', [...new Set([...values, id])].join(', '));
+  }
   applyFilters(): void {
-    void this.router.navigate(['/result-explorer'], { queryParams: this.filters() });
+    if (this.step() !== 3 || !this.chosen().length || this.validation() || !this.allowed()) return;
+    const filters = this.filters();
+    const applied = this.chosen().includes('dates') ? { from: filters.from, to: filters.to, search: '' } : defaultFilters();
+    this.appliedFilters = applied;
+    for (const key of this.chosen()) if (key !== 'dates') this.appliedFilters[key] = filters[key]?.trim() || '';
+    this.confirmed.set(true);
+    void this.loadList(false);
+  }
+  editConditions(): void {
+    this.listRequest?.abort();
+    this.listBusy.set(false);
+    this.confirmed.set(false);
+    this.step.set(1);
   }
   select(id: string): void {
-    void this.router.navigate(id ? ['/result-explorer', id] : ['/result-explorer'], { queryParams: this.appliedFilters || this.filters() });
+    void this.router.navigate(['/result-explorer'], { queryParams: id ? { batch: id } : {} });
   }
   switchTab(tab: typeof this.tabs[number]['id']): void {
     if (tab !== this.tab() && this.publicationBusy()) this.closePublication();
@@ -133,18 +193,17 @@ export class ResultExplorerPageComponent {
     }
   }
   private syncRoute(): void {
-    const current = this.appliedFilters || this.filters();
-    const key = JSON.stringify(current);
     const id = this.selected();
-    if (!id && key !== this.listKey) void this.loadList(false);
     if (id !== this.activeId) { this.activeId = id; void this.loadDetail(); }
   }
-  private listKey = '';
   private clear(): void {
     this.listRequest?.abort(); this.detailRequest?.abort(); this.historyRequest?.abort();
     this.closePublication();
-    this.listKey = ''; this.activeId = '';
-    this.historyPages.clear(); this.listLoaded.set(false);
+    this.activeId = '';
+    this.appliedFilters = null;
+    this.confirmed.set(false); this.step.set(1);
+    this.chosen.set([]); this.filters.set(defaultFilters());
+    this.historyPages.clear();
     this.batches.set([]); this.detail.set(null); this.historyItems.set([]);
     this.listCursor.set(null); this.historyCursor.set(null); this.historyOwner.set('');
     this.listWarnings.set([]); this.historyWarnings.set([]); this.partial.set(false); this.historyPartial.set(false);
@@ -169,11 +228,8 @@ export class ResultExplorerPageComponent {
   retryAccess(): void { this.deniedUid.set(null); }
 
   async loadList(more: boolean): Promise<void> {
-    if (!this.allowed() || (more && (!this.listCursor() || this.listBusy()))) return;
-    const filters = this.appliedFilters || this.filters();
-    const key = JSON.stringify(filters);
-    if (!more && this.listBusy() && this.listKey === key) return;
-    this.listKey = key;
+    const filters = this.appliedFilters;
+    if (!filters || !this.confirmed() || !this.allowed() || (more && (!this.listCursor() || this.listBusy()))) return;
     const cursor = more ? this.listCursor() : null;
     this.listRequest?.abort();
     const request = this.listRequest = new AbortController();
@@ -183,7 +239,6 @@ export class ResultExplorerPageComponent {
       const page = await this.api.batches(filters, cursor, request.signal);
       if (request.signal.aborted || !this.allowed()) return;
       this.batches.update(items => [...new Map([...items, ...page.items].map(item => [item.requestId, item])).values()]);
-      this.listLoaded.set(true);
       this.listCursor.set(page.nextCursor); this.partial.set(page.completeness === 'partial'); this.listWarnings.set(page.warnings);
     } catch (error) { if (!request.signal.aborted) this.listError.set(this.errorMessage(error)); }
     finally { if (!request.signal.aborted) this.listBusy.set(false); }

@@ -62,7 +62,7 @@ test('Result Explorer reads paginated completed requests and scoped history with
     do {
       const page = await listBatches(req({ from: '2026-10-01', to: '2026-10-03', limit: '25', ...(cursor ? { cursor } : {}) }), session);
       all.push(...page.items.map(item => item.requestId));
-      assertAdvanced(page.nextCursor, cursor, cursorBinding(session.uid, namespace, ['batches-v3', '2026-10-01', '2026-10-03', '', 25]));
+      assertAdvanced(page.nextCursor, cursor, cursorBinding(session.uid, namespace, ['batches-v4', '2026-10-01', '2026-10-03', '', 25, { samples: [], batches: [], sops: [], targets: [] }]));
       cursor = page.nextCursor;
       assert.ok(all.length <= expected.length);
     } while (cursor);
@@ -96,25 +96,26 @@ test('Result Explorer reads paginated completed requests and scoped history with
     do {
       const page = await listBatches(req({ from: denseDay, to: denseDay, limit: '50', ...(cursor ? { cursor } : {}) }), session);
       denseIds.push(...page.items.map(item => item.requestId));
-      assertAdvanced(page.nextCursor, cursor, cursorBinding(session.uid, namespace, ['batches-v3', denseDay, denseDay, '', 50]));
+      assertAdvanced(page.nextCursor, cursor, cursorBinding(session.uid, namespace, ['batches-v4', denseDay, denseDay, '', 50, { samples: [], batches: [], sops: [], targets: [] }]));
       assert.ok(denseIds.length <= 313);
       cursor = page.nextCursor;
     } while (cursor);
     assert.deepEqual(denseIds, [...Array.from({ length: 310 }, (_, i) => `dense-${String(309 - i).padStart(3, '0')}`),
       'fallback-b', 'fallback-a', 'timestamp-only']);
-    const rareFilters = { from: denseDay, to: denseDay, search: 'rare-sample', limit: '1' };
+    const rareFilters = { from: denseDay, to: denseDay, samples: 'rare-sample, UNMATCHED', limit: '1' };
     const rarePage = await listBatches(req(rareFilters), session);
     assert.equal(rarePage.completeness, 'partial');
     assert.deepEqual(rarePage.items, []);
     assert.ok(rarePage.nextCursor);
     const rareIds: string[] = [];
     cursor = rarePage.nextCursor;
+    await assert.rejects(listBatches(req({ ...rareFilters, samples: 'different', cursor: cursor! }), session), { status: 400 });
     for (let attempt = 0; cursor && !rareIds.length && attempt < 15; attempt++) {
       const usage = { queries: 0, emptyQueries: 0, returned: 0, documents: 0, permission: 0, revalidation: 0 };
       const found = await listBatches(req({ ...rareFilters, cursor }), { ...session, usage });
       assert.ok(usage.returned + usage.emptyQueries <= 48);
       rareIds.push(...found.items.map(item => item.requestId));
-      assertAdvanced(found.nextCursor, cursor, cursorBinding(session.uid, namespace, ['batches-v3', denseDay, denseDay, 'rare-sample', 1]));
+      assertAdvanced(found.nextCursor, cursor, cursorBinding(session.uid, namespace, ['batches-v4', denseDay, denseDay, '', 1, { samples: ['rare-sample', 'unmatched'], batches: [], sops: [], targets: [] }]));
       cursor = found.nextCursor;
     }
     assert.deepEqual(rareIds, ['dense-000']);

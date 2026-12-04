@@ -8,30 +8,104 @@
       }
     </app-empty-state>
   } @else {
-    <form (ngSubmit)="applyFilters()">
-      <app-toolbar>
-        <div toolbarSearch>
-          <label for="explorer-search" class="block text-xs font-semibold mb-1">Mã mẻ, mẫu, SOP hoặc chỉ tiêu</label>
-          <input id="explorer-search" type="search" maxlength="120" [ngModel]="filters().search" (ngModelChange)="updateFilter('search', $event)" name="search"
-            class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800" placeholder="Nhập từ khóa tra cứu" />
+    @if (!selected() && !confirmed()) {
+      <form (ngSubmit)="applyFilters()" class="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
+        <ol class="flex flex-wrap gap-4 text-sm" aria-label="Các bước tra cứu">
+          @for (label of ['Chọn tiêu chí', 'Nhập điều kiện', 'Xác nhận tra cứu']; track label; let index = $index) {
+            <li [attr.aria-current]="step() === index + 1 ? 'step' : null" [class.font-bold]="step() === index + 1">{{ index + 1 }}. {{ label }}</li>
+          }
+        </ol>
+        @if (step() === 1) {
+          <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            @for (option of criteria; track option.key) {
+              <button type="button" (click)="toggleCriterion(option.key)" [attr.aria-pressed]="chosen().includes(option.key)"
+                class="flex items-center gap-3 rounded-xl border p-4 text-left font-semibold aria-pressed:border-indigo-500 aria-pressed:bg-indigo-50 dark:border-slate-700 dark:aria-pressed:bg-indigo-950">
+                <i class="fa-solid" [ngClass]="option.icon" aria-hidden="true"></i>{{ option.label }}
+                @if (chosen().includes(option.key)) { <i class="fa-solid fa-check ml-auto" aria-hidden="true"></i> }
+              </button>
+            }
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-sm font-semibold">Chọn nhanh</span>
+            @for (option of criteria.slice(0, 4); track option.key) {
+              <app-button size="sm" variant="secondary" (click)="choosePreset(option.key)">{{ option.label }}</app-button>
+            }
+          </div>
+        } @else if (step() === 2) {
+          @for (option of criteria; track option.key) {
+            @if (chosen().includes(option.key) && option.key !== 'dates') {
+              <label class="block text-sm font-semibold" [for]="'explorer-' + option.key">{{ option.label }}</label>
+              @if (option.key === 'sops' && sops().length) {
+                <select aria-label="Thêm SOP từ danh mục" #catalog (change)="addSop(catalog.value); catalog.value = ''"
+                  class="w-full rounded-xl border bg-transparent p-2 dark:border-slate-700">
+                  <option value="">Thêm SOP từ danh mục</option>
+                  @for (sop of sops(); track sop.id) { <option [value]="sop.id">{{ sop.id }} · {{ sop.name }}</option> }
+                </select>
+              }
+              <textarea [id]="'explorer-' + option.key" [name]="option.key" [rows]="option.key === 'search' ? 1 : 2"
+                [maxlength]="option.key === 'search' ? 120 : 360" [ngModel]="filters()[option.key] || ''"
+                (ngModelChange)="updateFilter(option.key, $event)"
+                [placeholder]="option.key === 'search' ? 'Nhập từ khóa' : 'Phân cách bằng dấu phẩy hoặc xuống dòng'"
+                class="w-full rounded-xl border bg-transparent p-2 dark:border-slate-700"></textarea>
+            }
+          }
+          @if (chosen().includes('dates')) {
+            <fieldset class="space-y-2">
+              <legend class="text-sm font-semibold">Khoảng ngày (tối đa 90 ngày)</legend>
+              <div class="flex flex-wrap gap-2">
+                @for (days of [1, 7, 30, 90]; track days) {
+                  <app-button size="sm" variant="secondary" (click)="chooseDates(days)">{{ days === 1 ? 'Hôm nay' : days + ' ngày' }}</app-button>
+                }
+              </div>
+              <div class="flex flex-wrap gap-3">
+                <label class="text-sm">Từ ngày
+                  <app-date-picker name="from" [ngModel]="filters().from" (ngModelChange)="updateFilter('from', $event)" ariaLabel="Từ ngày" />
+                </label>
+                <label class="text-sm">Đến ngày
+                  <app-date-picker name="to" [ngModel]="filters().to" (ngModelChange)="updateFilter('to', $event)" ariaLabel="Đến ngày" />
+                </label>
+              </div>
+            </fieldset>
+          }
+          @if (validation()) { <p class="text-sm text-slate-600 dark:text-slate-300">{{ validation() }}</p> }
+        } @else {
+          <dl class="grid gap-2 text-sm sm:grid-cols-[max-content_1fr]">
+            @for (option of criteria; track option.key) {
+              @if (chosen().includes(option.key) && option.key !== 'dates') {
+                <dt class="font-semibold">{{ option.label }}</dt><dd class="whitespace-pre-line break-words">{{ filters()[option.key] }}</dd>
+              }
+            }
+            <dt class="font-semibold">Khoảng ngày</dt>
+            @if (chosen().includes('dates')) {
+              <dd>{{ filters().from | date:'dd/MM/yyyy' }} – {{ filters().to | date:'dd/MM/yyyy' }}</dd>
+            } @else { <dd>30 ngày gần nhất</dd> }
+            <dt class="font-semibold">Chế độ</dt>
+            <dd>{{ chosen().includes('search') ? 'Từ khóa gần đúng; các tiêu chí mã khớp chính xác' : 'Khớp chính xác' }}</dd>
+            <dt class="font-semibold">Phạm vi</dt><dd>Mẻ đã hoàn thành</dd>
+          </dl>
+        }
+        <div class="flex flex-wrap justify-end gap-2">
+          @if (step() > 1) {
+            <app-button variant="secondary" (click)="step.set(step() - 1)">Quay lại</app-button>
+          }
+          @if (step() < 3) {
+            <app-button [disabled]="!chosen().length || (step() === 2 && !!validation())" (click)="step.set(step() + 1)">Tiếp tục</app-button>
+          } @else {
+            <app-button type="submit">Tra cứu</app-button>
+          }
         </div>
-        <div toolbarFilters class="flex flex-wrap gap-2">
-          <label class="text-xs font-semibold">Từ ngày
-            <app-date-picker name="from" [ngModel]="filters().from" (ngModelChange)="updateFilter('from', $event)" ariaLabel="Từ ngày" />
-          </label>
-          <label class="text-xs font-semibold">Đến ngày
-            <app-date-picker name="to" [ngModel]="filters().to" (ngModelChange)="updateFilter('to', $event)" ariaLabel="Đến ngày" />
-          </label>
-        </div>
-        <app-button toolbarActions type="submit">Tra cứu</app-button>
-      </app-toolbar>
-    </form>
+      </form>
+    }
+    @if (selected() || confirmed()) {
     <div class="grid min-w-0 gap-4" [class]="showList() ? 'lg:grid-cols-[minmax(260px,1fr)_minmax(0,2fr)]' : ''">
       @if (showList()) {
       <section [class.hidden]="!!selected()" class="min-w-0 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-700 dark:bg-slate-900 lg:!block" aria-label="Danh sách mẻ hoàn thành">
         <div class="flex items-center justify-between gap-2 pb-3">
           <h2 class="font-bold">Mẻ hoàn thành <span class="text-sm font-normal text-slate-500 dark:text-slate-400">({{ batches().length }} đã tải)</span></h2>
-          <app-button size="sm" variant="ghost" [loading]="listBusy()" (click)="loadList(false)">Tải lại</app-button>
+          <div class="flex flex-wrap gap-2">
+            @if (!selected()) { <app-button size="sm" variant="secondary" (click)="editConditions()">Sửa điều kiện</app-button> }
+            <app-button size="sm" variant="ghost" [loading]="listBusy()" (click)="loadList(false)">Tải lại</app-button>
+          </div>
         </div>
         @for (warning of listWarnings(); track warning.code) {
           <p role="status" class="mb-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">{{ warning.message }}</p>
@@ -41,7 +115,9 @@
         }
         @if (listBusy() && !batches().length) {
           <p role="status" class="p-4 text-sm">Đang tải danh sách…</p>
-        } @else if (!batches().length && !listError() && !partial() && !listCursor()) {
+        } @else if (!batches().length && !listError() && listCursor()) {
+          <p role="status" class="p-4 text-sm">Chưa tìm thấy mẻ phù hợp trong phần đã kiểm tra.</p>
+        } @else if (!batches().length && !listError() && !partial()) {
           <app-empty-state title="Không tìm thấy mẻ" message="Thử thay đổi khoảng ngày hoặc từ khóa." />
         }
         <div class="space-y-2">
@@ -149,6 +225,7 @@
         }
       </section>
     </div>
+    }
   }
 </div>
 <ng-template #selectedPublicationPanel>

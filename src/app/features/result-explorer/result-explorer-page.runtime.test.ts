@@ -6,6 +6,7 @@ import { Injector, runInInjectionContext, signal, ɵChangeDetectionScheduler as 
   ɵPendingTasksInternal as PendingTasksInternal } from '@angular/core';
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
+import { StateService } from '../../core/services/state.service';
 import { AuthService } from '../../core/services/auth.service';
 import { ResultExplorerPageComponent } from './result-explorer-page.component';
 import { ExplorerApiError, ResultExplorerApiService, type ExplorerBatch, type ExplorerDetail, type ExplorerPage, type ExplorerPublication, type ExplorerPublicationDetail } from './result-explorer-api.service';
@@ -21,6 +22,7 @@ function fixture(initialId?: string) {
   const publicationCalls: { signal: AbortSignal; owner: string; series: string; version: number;
     resolve: (result: ExplorerPublicationDetail) => void }[] = [];
   const injector = Injector.create({ providers: [
+    { provide: StateService, useValue: { sops: signal([]) } },
     { provide: AuthService, useValue: { currentUserUid: uid, hasPermission: () => permission() } },
     { provide: ActivatedRoute, useValue: { paramMap, queryParamMap } },
     { provide: Router, useValue: { navigate: async () => true } },
@@ -44,7 +46,12 @@ function fixture(initialId?: string) {
   const flush = () => injector.get(EffectScheduler).flush();
   component.setOffline(false);
   flush();
-  return { component, uid, permission, paramMap, queryParamMap, calls, detailCalls, historyCalls, publicationCalls, flush, destroy: () => injector.destroy() };
+  const search = () => {
+    component.choosePreset('dates');
+    component.step.set(3);
+    component.applyFilters();
+  };
+  return { component, search, uid, permission, paramMap, queryParamMap, calls, detailCalls, historyCalls, publicationCalls, flush, destroy: () => injector.destroy() };
 }
 
 function page(id: string): ExplorerPage<ExplorerBatch> {
@@ -94,7 +101,7 @@ test('deep links read only the selected batch and an empty history loads once', 
     await f.component.loadHistory(false);
     assert.deepEqual(f.historyCalls, ['direct', 'direct']);
     f.paramMap.next(convertToParamMap({}));
-    assert.equal(f.calls.length, 1);
+    assert.equal(f.calls.length, 0);
   } finally { f.destroy(); }
 });
 
@@ -125,6 +132,8 @@ test('result and QC tabs use the same selected version and do not load it twice'
 test('switching accounts immediately hides previous results and discards aborted responses', async () => {
   const f = fixture();
   try {
+    assert.equal(f.calls.length, 0);
+    f.search();
     assert.equal(f.calls.length, 1);
     f.calls[0].resolve({ ...page('old-account'), nextCursor: 'next', hasMore: true });
     await Promise.resolve();
@@ -139,6 +148,8 @@ test('switching accounts immediately hides previous results and discards aborted
     assert.deepEqual(f.component.batches(), []);
     assert.equal(f.component.allowed(), true);
     oldRequest.resolve(page('late-old-account'));
+    assert.equal(f.calls.length, 2);
+    f.search();
     f.calls[2].resolve(page('new-account'));
     await Promise.resolve();
     assert.deepEqual(f.component.batches().map(item => item.requestId), ['new-account']);
@@ -180,11 +191,19 @@ test('API bypasses the service worker and discards an error body resolved after 
   }
 });
 
-test('filter changes abort the previous request and offline transitions clear results and reload', async () => {
+test('wizard edits and reconnects never trigger list reads before confirmation', async () => {
   const f = fixture();
   try {
-    f.queryParamMap.next(convertToParamMap({ from: '2026-12-01', to: '2026-12-03', search: 'new' }));
+    f.component.choosePreset('samples');
+    f.component.updateFilter('samples', 'A, B');
+    f.component.applyFilters();
+    assert.equal(f.calls.length, 0);
+    f.component.step.set(3);
+    f.component.applyFilters();
+    f.component.editConditions();
     assert.equal(f.calls[0].signal.aborted, true);
+    assert.equal(f.calls.length, 1);
+    f.search();
     f.calls[1].resolve(page('new-filter'));
     f.calls[0].resolve(page('old-filter'));
     await Promise.resolve();
@@ -194,7 +213,7 @@ test('filter changes abort the previous request and offline transitions clear re
     assert.deepEqual(f.component.batches(), []);
     f.component.setOffline(false);
     f.flush();
-    assert.equal(f.calls.length, 3);
+    assert.equal(f.calls.length, 2);
     assert.equal(f.component.allowed(), true);
   } finally { f.destroy(); }
 });
@@ -202,6 +221,7 @@ test('filter changes abort the previous request and offline transitions clear re
 test('server denial clears results until retry and local permission revocation hides data immediately', async () => {
   const f = fixture();
   try {
+    f.search();
     f.calls[0].reject(new ExplorerApiError(403, 'denied'));
     await Promise.resolve();
     assert.equal(f.component.denied(), true);
@@ -210,6 +230,8 @@ test('server denial clears results until retry and local permission revocation h
     assert.deepEqual(f.component.batches(), []);
     f.component.retryAccess();
     f.flush();
+    assert.equal(f.calls.length, 1);
+    f.search();
     assert.equal(f.calls.length, 2);
     f.calls[1].resolve(page('allowed'));
     await Promise.resolve();
