@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, computed, signal, HostListener, OnInit, OnDestroy, ElementRef, ViewChild, EventEmitter, Output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, computed, effect, signal, HostListener, OnInit, OnDestroy, ElementRef, ViewChild, EventEmitter, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, NavigationEnd } from '@angular/router';
@@ -7,19 +7,10 @@ import { StateService } from '../services/state.service';
 import { AuthService } from '../services/auth.service';
 import { QrGlobalService } from '../services/qr-global.service';
 import { ChangelogService } from '../services/changelog.service';
+import { UnifiedSearchItem, UnifiedSearchService } from '../services/unified-search.service';
 import { getAvatarUrl } from '../../shared/utils/utils';
 import { NotificationBellComponent } from '../../shared/components/notification-bell/notification-bell.component';
-import { ROUTE_ACCESS, ROUTE_TITLES, ROUTE_ICONS, STANDARD_AUDIT_RESTRICTED_ROUTES } from './navigation.config';
-import { getTraceabilitySearchCandidate } from '../../shared/utils/traceability-lookup';
-
-interface PaletteItem {
-  id: string;
-  name: string;
-  icon: string;
-  path?: string;
-  action?: () => void;
-  category: string;
-}
+import { ROUTE_TITLES } from './navigation.config';
 
 @Component({
   selector: 'app-header',
@@ -240,7 +231,7 @@ interface PaletteItem {
 
           <!-- Search Input -->
           <div class="flex shrink-0 items-center gap-3 px-4 h-14 border-b border-slate-100 dark:border-slate-800">
-            <i class="fa-solid fa-magnifying-glass text-fuchsia-500 text-sm"></i>
+            <i class="fa-solid fa-magnifying-glass text-indigo-500 text-sm"></i>
             <input
               #paletteInput
               type="text"
@@ -248,14 +239,26 @@ interface PaletteItem {
               [ngModel]="searchQuery()"
               (ngModelChange)="onSearchInput($event)"
               (keydown)="onPaletteKeydown($event)"
-              placeholder="Tìm chức năng hoặc nhập mã truy xuất..."
+              placeholder="Tìm chức năng, SOP, hóa chất, chuẩn hoặc mã truy xuất..."
               class="min-w-0 flex-1 bg-transparent text-base sm:text-sm font-medium text-slate-700 dark:text-slate-200 placeholder:text-slate-400 outline-none">
             <kbd class="text-[10px] font-bold text-slate-400 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded-md border border-slate-200 dark:border-slate-700">ESC</kbd>
           </div>
 
           <p class="shrink-0 px-4 pt-3 text-xs text-slate-400 dark:text-slate-500">
-            Nhập mã hoặc dán liên kết truy xuất, nhấn Enter để mở hồ sơ.
+            Hỗ trợ tiếng Việt không dấu, mã truy xuất, SOP, hóa chất và chất chuẩn. Nhấn Enter để mở.
           </p>
+
+          @if (searchQuery().trim().length >= 2 && unifiedSearch.standardsSearchState() === 'loading') {
+            <div class="shrink-0 mx-4 mt-2 flex items-center gap-2 rounded-lg bg-indigo-50 px-3 py-1.5 text-[11px] font-medium text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300">
+              <i class="fa-solid fa-spinner fa-spin text-[10px]" aria-hidden="true"></i>
+              <span>Đang tải danh mục chất chuẩn để bổ sung kết quả tìm kiếm...</span>
+            </div>
+          } @else if (searchQuery().trim().length >= 2 && unifiedSearch.standardsSearchState() === 'error') {
+            <div class="shrink-0 mx-4 mt-2 flex items-center justify-between gap-2 rounded-lg bg-amber-50 px-3 py-1.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+              <span>Chưa tải được danh mục chất chuẩn. Các kết quả khác vẫn khả dụng.</span>
+              <button type="button" (click)="unifiedSearch.retryStandardsSearch()" class="shrink-0 font-bold underline hover:no-underline">Thử lại</button>
+            </div>
+          }
 
           <!-- Results -->
           <div class="min-h-0 flex-1 max-h-[60dvh] sm:max-h-[50vh] overflow-y-auto overscroll-contain custom-scrollbar py-2">
@@ -271,11 +274,11 @@ interface PaletteItem {
                   class="w-full flex items-center gap-3 px-4 py-2.5 text-left
                          transition-colors duration-100"
                   [ngClass]="i === activeIndex()
-                    ? 'bg-fuchsia-50 dark:bg-fuchsia-900/20 text-fuchsia-700 dark:text-fuchsia-300'
+                    ? 'bg-indigo-50 dark:bg-indigo-900/25 text-indigo-700 dark:text-indigo-300'
                     : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'">
                   <span class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors"
                         [ngClass]="i === activeIndex()
-                          ? 'bg-fuchsia-100 dark:bg-fuchsia-900/40 text-fuchsia-600 dark:text-fuchsia-300'
+                          ? 'bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-300'
                           : 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500'">
                     <i class="fa-solid {{ item.icon }} text-[11px]"></i>
                   </span>
@@ -284,7 +287,7 @@ interface PaletteItem {
                     <div class="text-[10px] text-slate-400 dark:text-slate-500">{{ item.category }}</div>
                   </div>
                   @if (i === activeIndex()) {
-                    <kbd class="text-[9px] font-bold text-fuchsia-400 bg-fuchsia-50 dark:bg-fuchsia-900/30 px-1.5 py-0.5 rounded border border-fuchsia-200/50 dark:border-fuchsia-800/30">↵</kbd>
+                    <kbd class="text-[9px] font-bold text-indigo-500 bg-indigo-50 dark:bg-indigo-900/30 px-1.5 py-0.5 rounded border border-indigo-200/50 dark:border-indigo-800/30">↵</kbd>
                   }
                 </button>
               }
@@ -320,6 +323,7 @@ export class AppHeaderComponent implements OnInit, OnDestroy {
   auth = inject(AuthService);
   qrService = inject(QrGlobalService);
   changelogService = inject(ChangelogService);
+  unifiedSearch = inject(UnifiedSearchService);
   private router = inject(Router);
   @Output() mobileMenuRequested = new EventEmitter<void>();
 
@@ -328,16 +332,26 @@ export class AppHeaderComponent implements OnInit, OnDestroy {
   isOnline = signal(navigator.onLine);
   private currentUrl = signal('');
 
-  // Command Palette state
-  paletteOpen = signal(false);
-  searchQuery = signal('');
-  activeIndex = signal(0);
+  // Shared Command Palette signals
+  paletteOpen = this.unifiedSearch.paletteOpen;
+  searchQuery = this.unifiedSearch.searchQuery;
+  activeIndex = this.unifiedSearch.activeIndex;
+  filteredItems = this.unifiedSearch.filteredItems;
 
   @ViewChild('paletteInput') paletteInput!: ElementRef<HTMLInputElement>;
 
   private onlineListener: (() => void) | undefined;
   private offlineListener: (() => void) | undefined;
   private routerSub: any;
+
+  constructor() {
+    effect(() => {
+      if (this.paletteOpen()) {
+        this.profileMenuOpen.set(false);
+        setTimeout(() => this.paletteInput?.nativeElement?.focus(), 50);
+      }
+    });
+  }
 
   pageTitle = computed(() => {
     const segment = this.currentUrl().split('/')[1]?.split('?')[0] || 'dashboard';
@@ -346,111 +360,6 @@ export class AppHeaderComponent implements OnInit, OnDestroy {
 
   goToDashboard() {
     this.router.navigateByUrl('/dashboard');
-  }
-
-  /** All navigable items for the command palette */
-  allPaletteItems = computed<PaletteItem[]>(() => {
-    const items: PaletteItem[] = [];
-
-    // Special actions first
-    items.push({
-      id: 'route-traceability',
-      name: ROUTE_TITLES['traceability'],
-      icon: ROUTE_ICONS['traceability'],
-      path: '/traceability',
-      category: 'Hành động nhanh'
-    });
-    items.push({
-      id: 'qr-scan',
-      name: 'Quét Mã QR / Barcode',
-      icon: 'fa-qrcode',
-      action: () => this.qrService.startScan(),
-      category: 'Hành động nhanh'
-    });
-    items.push({
-      id: 'toggle-dark',
-      name: this.state.darkMode() ? 'Chuyển sang Giao diện Sáng' : 'Chuyển sang Giao diện Tối',
-      icon: this.state.darkMode() ? 'fa-sun' : 'fa-moon',
-      action: () => this.state.toggleDarkMode(),
-      category: 'Hành động nhanh'
-    });
-
-    // Route-based pages, filtered with the same access contract as route guards.
-    for (const [segment, title] of Object.entries(ROUTE_TITLES)) {
-      if (segment === 'printing' || segment === 'results-view' || segment === 'traceability') continue; // internal routes or existing quick actions
-      if (!this.canAccessRoute(segment)) continue;
-      items.push({
-        id: `route-${segment}`,
-        name: title,
-        icon: ROUTE_ICONS[segment] || 'fa-cube',
-        path: `/${segment}`,
-        category: 'Trang'
-      });
-    }
-
-    if (this.canAccessRoute('calculator')) {
-      const quickSops = this.state.sops()
-        .filter(sop => !sop.isArchived)
-        .slice()
-        .sort((a, b) => a.name.localeCompare(b.name, 'vi'));
-
-      for (const sop of quickSops) {
-        const categoryParts = ['Tra cứu SOP nhanh', sop.category, sop.ref].filter(Boolean);
-        items.push({
-          id: `sop-${sop.id}`,
-          name: sop.name,
-          icon: 'fa-book-open-reader',
-          action: () => {
-            this.state.selectedSop.set(sop);
-            void this.router.navigate(['/calculator']);
-          },
-          category: categoryParts.join(' · ')
-        });
-      }
-    }
-
-    return items;
-  });
-
-  private canAccessRoute(segment: string): boolean {
-    if (STANDARD_AUDIT_RESTRICTED_ROUTES.some(route => route === segment) && this.auth.isStandardAuditMode()) return false;
-    const access = ROUTE_ACCESS[segment];
-    if (!access) return true;
-    if (access === 'role:manager') return this.state.isAdmin();
-    if (typeof access !== 'string') return access.some(permission => this.auth.hasPermission(permission));
-    return this.auth.hasPermission(access);
-  }
-
-  /** Filtered items based on search query */
-  filteredItems = computed<PaletteItem[]>(() => {
-    const q = this.normalizeSearchText(this.searchQuery());
-    if (!q) return this.allPaletteItems();
-    const matches = this.allPaletteItems().filter(item =>
-      this.normalizeSearchText(item.name).includes(q) ||
-      this.normalizeSearchText(item.category).includes(q) ||
-      (item.path && this.normalizeSearchText(item.path).includes(q))
-    );
-    const lookup = getTraceabilitySearchCandidate(this.searchQuery());
-    if (!lookup) return matches;
-
-    const traceItem: PaletteItem = {
-      id: 'traceability-lookup',
-      name: `Truy xuất mã: ${lookup.code}`,
-      icon: ROUTE_ICONS['traceability'],
-      action: () => { void this.router.navigate(['/traceability', lookup.code]); },
-      category: 'Truy xuất nguồn gốc · Enter để mở hồ sơ'
-    };
-    return lookup.preferred ? [traceItem, ...matches] : [...matches, traceItem];
-  });
-
-  private normalizeSearchText(value: string): string {
-    return value
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/đ/g, 'd')
-      .replace(/Đ/g, 'D')
-      .toLowerCase()
-      .trim();
   }
 
   ngOnInit() {
@@ -491,21 +400,15 @@ export class AppHeaderComponent implements OnInit, OnDestroy {
   // ── Command Palette ──
   openPalette() {
     this.profileMenuOpen.set(false);
-    this.searchQuery.set('');
-    this.activeIndex.set(0);
-    this.paletteOpen.set(true);
-    // Focus input after render
-    setTimeout(() => this.paletteInput?.nativeElement?.focus(), 50);
+    this.unifiedSearch.openPalette('');
   }
 
   closePalette() {
-    this.paletteOpen.set(false);
-    this.searchQuery.set('');
+    this.unifiedSearch.closePalette();
   }
 
   onSearchInput(value: string) {
-    this.searchQuery.set(value);
-    this.activeIndex.set(0);
+    this.unifiedSearch.onSearchInput(value);
   }
 
   onPaletteKeydown(event: KeyboardEvent) {
@@ -516,7 +419,7 @@ export class AppHeaderComponent implements OnInit, OnDestroy {
       this.activeIndex.update(i => Math.max(0, Math.min(i + 1, items.length - 1)));
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
-      this.activeIndex.update(i => Math.max(i - 1, 0));
+      this.activeIndex.update(i => Math.max(0, i - 1));
     } else if (event.key === 'Enter') {
       event.preventDefault();
       const selected = items[this.activeIndex()];
@@ -524,13 +427,8 @@ export class AppHeaderComponent implements OnInit, OnDestroy {
     }
   }
 
-  selectPaletteItem(item: PaletteItem) {
-    this.closePalette();
-    if (item.action) {
-      item.action();
-    } else if (item.path) {
-      this.router.navigate([item.path]);
-    }
+  selectPaletteItem(item: UnifiedSearchItem) {
+    this.unifiedSearch.selectItem(item);
   }
 
   // ── Profile ──

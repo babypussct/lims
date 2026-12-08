@@ -3,7 +3,7 @@ import { FirebaseService } from '../../../core/services/firebase.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { FirestoreReadMonitor } from '../../../core/services/firestore-read-monitor.service';
 import {
-  collection, getDocs, getDocsFromServer, getDoc, doc, documentId,
+  collection, getDocs, getDocsFromServer, getDoc, getDocFromServer, doc, documentId,
   Unsubscribe, limit, orderBy, query, startAfter, where,
   Query, QueryDocumentSnapshot, QuerySnapshot
 } from 'firebase/firestore';
@@ -14,7 +14,12 @@ import {
   DeltaSyncResourceLimitState,
   DeltaSyncService,
 } from '../../../core/services/delta-sync.service';
-import { isFefoCandidate, parseStandardDate } from '../../../shared/utils/standard-fefo';
+import {
+  StandardExpiryAlertSummary,
+  isFefoCandidate,
+  parseStandardDate,
+  summarizeStandardExpiryAlerts
+} from '../../../shared/utils/standard-fefo';
 import { ACTIVE_STANDARD_STATUSES, isActiveStandardStatus } from '../../../shared/utils/standard-query';
 
 /**
@@ -37,6 +42,11 @@ export class StandardCacheService {
    */
   private readonly FEFO_PAGE_SIZE = 50;
   private readonly FEFO_MAX_PAGES = 10;
+  private readonly EXPIRY_ALERT_LIMIT = 25;
+  private readonly EXPIRY_ALERT_MAX_PAGES = 3;
+
+  /** Incremented whenever the complete/operational standards cache changes. */
+  readonly cacheVersion = signal(0);
 
   private fb = inject(FirebaseService);
   private auth = inject(AuthService);
@@ -164,6 +174,7 @@ export class StandardCacheService {
     this.completeCatalogueScope = null;
     this.completeActiveStandards = null;
     this.completeActiveScope = null;
+    this.cacheVersion.update(v => v + 1);
     callback(data);
   }
 
@@ -298,6 +309,18 @@ export class StandardCacheService {
   invalidateStandardsCache(): void { this.invalidateLocalStandardsCache(); }
 
   // ─── Single Standard Lookup ──────────────────────────────────────────────────
+  /** Verify the selected lot against the server before opening a borrow request. */
+  async getStandardForBorrow(stdId: string): Promise<ReferenceStandard | null> {
+    const scope = this.auth.getDeltaCacheScope();
+    const ref = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'reference_standards', stdId);
+    const snap = await getDocFromServer(ref);
+    this.readMonitor.record('getDoc', ref.path, 1, { fromCache: snap.metadata.fromCache });
+    if (scope !== this.auth.getDeltaCacheScope()) return null;
+    const data = snap.data();
+    if (!data || data['_isDeleted'] === true || data['status'] === 'DELETED') return null;
+    return { ...data, id: snap.id } as ReferenceStandard;
+  }
+
   async getStandardById(stdId: string): Promise<ReferenceStandard | null> {
     const cached = this.deltaSync.getCache<ReferenceStandard>(this._deltaCacheKey);
     if (cached) {
@@ -449,6 +472,61 @@ export class StandardCacheService {
     }
   }
 
+  /**
+   * Dedicated expiry-alert query for Workspace Home monitoring.
+   * Covers both already-expired and soon-to-expire active lots (including in-use/reserved),
+   * supports both STANDARD_VIEW and STANDARD_AUDIT_VIEW, and scans at most three small pages.
+   */
+  async getExpiryAlertSummary(windowDays = 30): Promise<StandardExpiryAlertSummary | null> {
+    if (!this.auth.canViewStandards() && !this.auth.canViewStandardAudit()) return null;
+
+    const mem = this.getCompleteCatalogueFromMemory();
+    if (mem) {
+      return summarizeStandardExpiryAlerts(mem, windowDays);
+    }
+
+    const now = new Date();
+    const cutoffDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + windowDays);
+    const cutoffKey = this.toLocalDateKey(cutoffDate);
+    const colRef = collection(this.fb.db, 'artifacts', this.fb.APP_ID, 'reference_standards');
+    const cacheKey = this._deltaCacheKey;
+    const docs: ReferenceStandard[] = [];
+    let cursor: QueryDocumentSnapshot | null = null;
+
+    try {
+      for (let page = 0; page < this.EXPIRY_ALERT_MAX_PAGES; page++) {
+        const alertQuery: Query = query(
+          colRef,
+          where('status', 'in', ['AVAILABLE', 'IN_USE', 'ACTIVE']),
+          where('expiry_date', '<=', cutoffKey),
+          orderBy('expiry_date', 'asc'),
+          ...(cursor ? [startAfter(cursor)] : []),
+          limit(this.EXPIRY_ALERT_LIMIT)
+        );
+        const snap: QuerySnapshot = await getDocs(alertQuery);
+        this.readMonitor.record(
+          'getDocs',
+          `artifacts/${this.fb.APP_ID}/reference_standards`,
+          snap.size,
+          { phase: 'earliest', fromCache: snap.metadata.fromCache }
+        );
+        docs.push(...snap.docs.map(d => ({ id: d.id, ...d.data() } as ReferenceStandard)));
+
+        const truncated = snap.metadata.fromCache || snap.size >= this.EXPIRY_ALERT_LIMIT;
+        const summary = summarizeStandardExpiryAlerts(docs, windowDays, now, truncated);
+        if (snap.metadata.fromCache || !truncated || summary.totalCount >= this.EXPIRY_ALERT_LIMIT) {
+          return summary;
+        }
+        cursor = snap.docs[snap.docs.length - 1];
+      }
+      return summarizeStandardExpiryAlerts(docs, windowDays, now, true);
+    } catch (error) {
+      console.warn('[StandardCacheService] bounded expiry-alert lookup failed:', error);
+      const cached = docs.length ? docs : this.deltaSync.getCache<ReferenceStandard>(cacheKey) ?? [];
+      return summarizeStandardExpiryAlerts(cached, windowDays, now, true);
+    }
+  }
+
   private toLocalDateKey(date: Date): string {
     return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
   }
@@ -484,6 +562,7 @@ export class StandardCacheService {
         true
       );
     }
+    this.cacheVersion.update(v => v + 1);
   }
 
   // ─── Admin Bulk Operations ──────────────────────────────────────────────────
@@ -505,6 +584,7 @@ export class StandardCacheService {
         this.completeCatalogueScope = scope;
         this.completeCatalogueLoadedAt = loadedAt;
         this.publishCompleteActiveCatalogue(items, loadedAt);
+        this.cacheVersion.update(v => v + 1);
       }
       return items;
     })();

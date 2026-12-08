@@ -1,5 +1,6 @@
 import '@angular/compiler';
 import assert from 'node:assert/strict';
+import { signal } from '@angular/core';
 import test from 'node:test';
 import { StandardCacheService } from '../../features/standards/services/standard-cache.service';
 import {
@@ -43,6 +44,7 @@ test('allows the live delta listener to drop initial-only query constraints', ()
 
 test('complete catalogue never promotes a bounded delta cache and shares only verified full loads', async () => {
   const cache = Object.create(StandardCacheService.prototype) as any;
+  cache.cacheVersion = signal(0);
   cache.fb = { APP_ID: 'complete-test' };
   cache.auth = { getDeltaCacheScope: () => 'complete-test' };
   cache.deltaSync = { getCache: () => [{ id: 'recent', status: 'AVAILABLE' }], getResourceLimitState: () => null };
@@ -61,8 +63,10 @@ test('complete catalogue never promotes a bounded delta cache and shares only ve
   assert.deepEqual(await second, await first);
   assert.equal((await cache.getCompleteCatalogue()).length, 2);
   assert.equal(fullLoads, 1);
+  assert.equal(cache.cacheVersion(), 1);
   cache._handleDeltaSyncData([{ id: 'recent', status: 'AVAILABLE' }], () => {});
   assert.equal(cache.getCompleteCatalogueFromMemory(), null, 'remote updates invalidate full snapshots');
+  assert.equal(cache.cacheVersion(), 2, 'remote invalidation refreshes launcher consumers');
 });
 
 test('healthy IndexedDB persists snapshot and cursor without writing localStorage payloads', async () => {
@@ -578,6 +582,7 @@ test('StandardCacheService wires DeltaSync pause state, error callback, and dupl
   };
 
   const cacheService = Object.create(StandardCacheService.prototype) as any;
+  cacheService.cacheVersion = signal(0);
   cacheService.fb = { APP_ID: 'lims-test', db: {} };
   cacheService.auth = { getDeltaCacheScope: () => 'user-1' };
   cacheService.deltaSync = deltaSync;
@@ -654,6 +659,7 @@ test('warm cache -> quota pause -> manual retry -> snapshot reconnects with zero
   };
 
   const cacheService = Object.create(StandardCacheService.prototype) as any;
+  cacheService.cacheVersion = signal(0);
   cacheService.fb = { APP_ID: 'lims-test', db: {} };
   cacheService.auth = { getDeltaCacheScope: () => 'user-1' };
   cacheService.deltaSync = deltaSync;

@@ -102,14 +102,26 @@ export class StandardService {
   /** @deprecated Dùng invalidateLocalStandardsCache() */
   invalidateStandardsCache(): void { this.cache.invalidateLocalStandardsCache(); }
 
+  async getStandardForBorrow(stdId: string): Promise<ReferenceStandard | null> {
+    return this.cache.getStandardForBorrow(stdId);
+  }
   async getStandardById(stdId: string): Promise<ReferenceStandard | null> {
     return this.cache.getStandardById(stdId);
   }
   getAllStandardsFromCache(): ReferenceStandard[] {
     return this.cache.getAllStandardsFromCache();
   }
+  get cacheVersion() {
+    return this.cache.cacheVersion;
+  }
   async getNearestExpiry(): Promise<ReferenceStandard | null> {
     return this.cache.getNearestExpiry();
+  }
+  async getExpiryAlertSummary(windowDays = 30) {
+    return this.cache.getExpiryAlertSummary(windowDays);
+  }
+  getCompleteCatalogueFromMemory(maxAgeMs?: number): ReferenceStandard[] | null {
+    return this.cache.getCompleteCatalogueFromMemory(maxAgeMs);
   }
   async getCompleteCatalogue(options?: { allowStale?: boolean; forceRefresh?: boolean }): Promise<ReferenceStandard[]> {
     return this.cache.getCompleteCatalogue(options);

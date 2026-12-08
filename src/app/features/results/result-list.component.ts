@@ -1,8 +1,9 @@
-import { ChangeDetectionStrategy, Component, inject, signal, computed, OnInit, OnDestroy, ElementRef, HostListener, ViewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, signal, computed, effect, OnInit, OnDestroy, ElementRef, HostListener, ViewChild } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { StateService } from '../../core/services/state.service';
 import { AuthService } from '../../core/services/auth.service';
-import { Router, RouterModule } from '@angular/router';
+import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { formatSampleList, getSafeGooglePreviewUrl, getSafeGoogleUrl } from '../../shared/utils/utils';
 import { SkeletonComponent } from '../../shared/components/skeleton/skeleton.component';
 import { DateRangeFilterComponent } from '../../shared/components/date-range-filter/date-range-filter.component';
@@ -795,6 +796,52 @@ export class ResultListComponent implements OnInit, OnDestroy {
   protected state = inject(StateService);
   private auth = inject(AuthService);
   private router = inject(Router);
+  private route = inject(ActivatedRoute, { optional: true });
+  private pendingLauncherSopId = signal<string | null>(null);
+  private stateRestored = signal<boolean>(false);
+
+  constructor() {
+    if (!this.route) return;
+
+    this.route.queryParamMap
+      .pipe(takeUntilDestroyed())
+      .subscribe(params => {
+        const sopId = params.get('sopId')?.trim();
+        if (sopId) {
+          this.pendingLauncherSopId.set(sopId);
+        }
+      });
+
+    effect(() => {
+      const sopId = this.pendingLauncherSopId();
+      if (!sopId || !this.stateRestored()) return;
+
+      const sops = this.state.sops();
+      const runs = this.state.approvedRequests();
+      if (sops.length === 0 && !this.state.approvedRequestsReady()) return;
+
+      this.pendingLauncherSopId.set(null);
+      void this.router.navigate([], {
+        relativeTo: this.route ?? undefined,
+        queryParams: { sopId: null },
+        queryParamsHandling: 'merge',
+        replaceUrl: true
+      });
+
+      const isKnownSop = sops.some(s => s.id === sopId) || runs.some(r => r.sopId === sopId);
+      if (!isKnownSop) return;
+
+      // Override restored session filters so stale filters cannot hide the requested SOP's batches.
+      this.searchText.set('');
+      this.quickFilter.set('none');
+      this.filterStatus.set('all');
+      this.selectedAnalyst.set('all');
+      this.startDate.set('');
+      this.endDate.set('');
+      this.selectedSopId.set(sopId);
+      this.currentPage.set(1);
+    });
+  }
   private resultService = inject(ResultService);
   private fb = inject(FirebaseService);
   private readMonitor = inject(FirestoreReadMonitor);
@@ -1251,6 +1298,7 @@ export class ResultListComponent implements OnInit, OnDestroy {
   ngOnInit() {
     this.state.ensureApprovedRequestsListener();
     this.restoreState();
+    this.stateRestored.set(true);
     this.isLoading.set(false);
 
     setTimeout(() => {

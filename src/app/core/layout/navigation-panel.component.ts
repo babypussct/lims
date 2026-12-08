@@ -5,7 +5,13 @@ import { AuthService } from '../services/auth.service';
 import { StateService } from '../services/state.service';
 import { ToastService } from '../services/toast.service';
 import { LogoComponent } from '../../shared/components/logo.component';
-import { NavigationAccess, NavigationItem, NAVIGATION_GROUPS } from './navigation.config';
+import {
+  NavigationAccessContext,
+  NavigationItem,
+  NAVIGATION_GROUPS,
+  canAccessNavigationTarget,
+  getNavigationPermissionLabel
+} from './navigation.config';
 
 interface ResolvedNavigationItem extends NavigationItem {
   isLocked: boolean;
@@ -165,20 +171,31 @@ export class NavigationPanelComponent {
     overview: true,
     operation: true,
     storage: true,
+    administration: true,
     system: true
   });
 
   requestsCount = computed(() => this.state.requests().length);
 
-  menuGroups = computed<ResolvedNavigationGroup[]>(() =>
-    NAVIGATION_GROUPS.map(group => ({
+  private readonly accessContext = computed<NavigationAccessContext>(() => ({
+    isAdmin: this.state.isAdmin(),
+    isStandardAuditMode: this.auth.isStandardAuditMode(),
+    hasPermission: (permission: string) => this.auth.hasPermission(permission)
+  }));
+
+  menuGroups = computed<ResolvedNavigationGroup[]>(() => {
+    const context = this.accessContext();
+    return NAVIGATION_GROUPS.map(group => ({
       ...group,
       items: group.items
         .filter(item => !item.menuHidden)
-        .map(item => ({ ...item, isLocked: this.isItemLocked(item) }))
+        .map(item => ({
+          ...item,
+          isLocked: !canAccessNavigationTarget(item.access, item.denyStandardAuditMode, context)
+        }))
         .filter(item => !item.isLocked || this.state.showLockedFeatures())
-    })).filter(group => group.items.length > 0)
-  );
+    })).filter(group => group.items.length > 0);
+  });
 
   toggleGroup(groupId: string) {
     this.expandedGroups.update(groups => ({
@@ -196,32 +213,15 @@ export class NavigationPanelComponent {
   }
 
   handleLockedClick(item: NavigationItem) {
-    const permName = this.getPermissionLabel(item.lockPermission || item.access);
+    const permName = getNavigationPermissionLabel(
+      item.lockPermission || item.access,
+      permission => this.auth.getPermissionName(permission)
+    );
     this.toast.show(`Cần quyền "${permName}" · Liên hệ quản trị viên để được cấp`, 'warning');
   }
 
   isActive(paths: string[]): boolean {
-    return paths.some(path => this.router.url.includes(path));
-  }
-
-  private isItemLocked(item: NavigationItem): boolean {
-    if (item.denyStandardAuditMode && this.auth.isStandardAuditMode()) return true;
-    return !this.canAccess(item.access);
-  }
-
-  private canAccess(access?: NavigationAccess): boolean {
-    if (!access) return true;
-    if (access === 'role:manager') return this.state.isAdmin();
-    if (typeof access !== 'string') return access.some(permission => this.auth.hasPermission(permission));
-    return this.auth.hasPermission(access);
-  }
-
-  private getPermissionLabel(permission?: NavigationAccess): string {
-    if (!permission) return 'đặc biệt';
-    if (permission === 'role:manager') return 'Quản trị viên';
-    if (typeof permission !== 'string') {
-      return permission.map(item => this.auth.getPermissionName(item) || item).join(' / ');
-    }
-    return this.auth.getPermissionName(permission) || permission;
+    const currentPath = this.router.url.split(/[?#]/)[0];
+    return paths.some(path => currentPath === path || currentPath.startsWith(path + '/'));
   }
 }

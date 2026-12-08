@@ -322,6 +322,8 @@ export class StandardRequestService {
           },
           ['has_pending_request']
         );
+      } else {
+        standardCacheProjection = this.buildStandardCacheProjection(standard, { has_pending_request: true });
       }
 
       const activityEvent = this.activityEvents.build({
@@ -342,6 +344,8 @@ export class StandardRequestService {
       });
       this.activityEvents.setInTransaction(transaction, activityRef, activityEvent);
     });
+
+    this.publishStandardCacheProjection(standardCacheProjection);
 
     if (!isAssign) {
       await this.notificationCenter.publishActivityProjection(activityRef.id, {
@@ -377,7 +381,6 @@ export class StandardRequestService {
         channels: ['inbox', 'push']
       });
 
-      this.publishStandardCacheProjection(standardCacheProjection);
     }
   }
 

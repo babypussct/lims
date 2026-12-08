@@ -1,6 +1,7 @@
 
 import { ChangeDetectionStrategy, Component, inject, signal, computed, effect } from '@angular/core';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { getCanonicalId, normalizeSampleCode, resolveTargetMasterInfo } from '../results/shared/compound-id-resolver';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -186,6 +187,8 @@ export class SmartBatchComponent {
   printCreatedBatches(): void { void this.worksheets.open(this.createdBatches()); }
   openCreatedBatch(id: string): void { void this.router.navigate(['/results-view', id]); }
   router = inject(Router);
+  private route = inject(ActivatedRoute, { optional: true });
+  private pendingLauncherSopId = signal<string | null>(null);
   calculator = inject(CalculatorService);
   recipeService = inject(RecipeService);
   targetService = inject(TargetService); 
@@ -231,6 +234,37 @@ export class SmartBatchComponent {
   }>();
 
   constructor() {
+      this.route?.queryParamMap
+          .pipe(takeUntilDestroyed())
+          .subscribe(params => {
+              const sopId = params.get('sopId')?.trim();
+              if (sopId) {
+                  this.pendingLauncherSopId.set(sopId);
+              }
+          });
+
+      effect(() => {
+          const pendingSopId = this.pendingLauncherSopId();
+          const sops = this.activeSops();
+          if (!pendingSopId || sops.length === 0) return;
+
+          this.pendingLauncherSopId.set(null);
+          void this.router.navigate([], {
+              relativeTo: this.route ?? undefined,
+              queryParams: { sopId: null },
+              queryParamsHandling: 'merge',
+              replaceUrl: true
+          });
+
+          const targetSop = sops.find(s => s.id === pendingSopId);
+          if (!targetSop) {
+              this.toast.show('SOP được chọn không còn hoạt động hoặc không tồn tại.', 'info');
+              return;
+          }
+          this.updateBlockForcedSop(0, targetSop.id);
+          void this.selectMode('multiple');
+          this.toast.show(`Đã chọn sẵn SOP "${targetSop.name}" cho nhóm mẫu 1.`, 'info');
+      });
       effect(() => {
           const activeIds = new Set(this.activeSops().map(s => s.id));
           let changed = false;

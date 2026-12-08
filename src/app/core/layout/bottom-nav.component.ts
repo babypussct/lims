@@ -11,14 +11,17 @@ import { ChangelogService } from '../services/changelog.service';
 import { QrGlobalService } from '../services/qr-global.service';
 import { StateService } from '../services/state.service';
 import { ToastService } from '../services/toast.service';
+import { WorkspacePreferencesService } from '../services/workspace-preferences.service';
 import { ModalA11yDirective } from '../../shared/directives/modal-a11y.directive';
 import {
   NAVIGATION_GROUPS,
   NavigationAccess,
+  NavigationAccessContext,
   NavigationItem,
-  ROUTE_ACCESS,
-  STANDARD_AUDIT_RESTRICTED_ROUTES,
-  ROUTE_TITLES
+  ROUTE_TITLES,
+  canAccessNavigationTarget,
+  canAccessRouteSegment,
+  getNavigationPermissionLabel
 } from './navigation.config';
 
 interface MenuItem {
@@ -48,12 +51,6 @@ interface BottomTab {
   path: string;
   activeColor: string;
   activeMatch: string[];
-}
-
-interface VisitedPage {
-  name: string;
-  path: string;
-  icon: string;
 }
 
 @Component({
@@ -122,7 +119,7 @@ interface VisitedPage {
               @for (page of recentlyVisited(); track page.path) {
                 <button
                   type="button"
-                  (click)="navTo(page.path, page.name, page.icon)"
+                  (click)="navTo(page.path)"
                   class="shrink-0 flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 active:scale-95 transition-transform">
                   <i class="fa-solid {{ page.icon }} text-[10px]" aria-hidden="true"></i> {{ page.name }}
                 </button>
@@ -140,7 +137,7 @@ interface VisitedPage {
             @if (canAccessPath('/results')) {
               <button
                 type="button"
-                (click)="navTo('/results', 'Nhập kết quả', 'fa-square-poll-vertical')"
+                (click)="navTo('/results')"
                 class="flex-1 flex items-center justify-center gap-2 py-3 rounded-2xl bg-fuchsia-50 dark:bg-fuchsia-500/10 text-fuchsia-700 dark:text-fuchsia-300 font-bold text-sm shadow-sm active:scale-95 transition-transform border border-fuchsia-200 dark:border-fuchsia-500/20">
                 <i class="fa-solid fa-square-poll-vertical text-lg" aria-hidden="true"></i> Nhập Kết Quả
               </button>
@@ -163,7 +160,7 @@ interface VisitedPage {
                     } @else {
                       <button
                         type="button"
-                        (click)="item.isLocked ? handleLockedItemClick(item) : (item.action ? item.action() : (item.path ? navTo(item.path, item.name, item.icon) : null))"
+                        (click)="item.isLocked ? handleLockedItemClick(item) : (item.action ? item.action() : (item.path ? navTo(item.path) : null))"
                         [attr.aria-current]="item.path && isItemActive(item) ? 'page' : null"
                         [attr.aria-disabled]="item.isLocked ? 'true' : null"
                         [class.opacity-50]="item.isLocked"
@@ -171,12 +168,12 @@ interface VisitedPage {
                         [class.cursor-not-allowed]="item.isLocked"
                         class="flex flex-col items-center gap-1.5 group active:scale-90 transition-transform relative">
                         <span
-                          class="w-14 h-14 rounded-2xl flex items-center justify-center text-xl transition-all border relative bg-gradient-to-tr shadow-sm"
+                          class="w-14 h-14 rounded-2xl flex items-center justify-center text-xl transition-all border relative shadow-sm"
                           [ngClass]="item.isLocked
                             ? 'bg-slate-100/60 dark:bg-slate-800/40 text-slate-400 dark:text-slate-500 border-slate-200/50 dark:border-slate-700/50'
                             : (isItemActive(item)
                               ? 'bg-gradient-soft text-white shadow-soft-md scale-105 border-transparent'
-                              : group.accentClass)">
+                              : 'bg-gradient-to-tr ' + group.accentClass)">
                           <i class="fa-solid {{ item.icon }}" aria-hidden="true"></i>
                           @if (item.isLocked) {
                             <span class="absolute -top-1 -right-1 w-4 h-4 bg-white dark:bg-slate-800 rounded-full flex items-center justify-center border border-slate-200 dark:border-slate-700 shadow-sm">
@@ -221,7 +218,7 @@ interface VisitedPage {
         @for (tab of bottomTabs().slice(0, 2); track tab.id) {
           <button
             type="button"
-            (click)="navTo(tab.path, tab.name, tab.icon)"
+            (click)="navTo(tab.path)"
             [attr.aria-current]="isActiveMatches(tab.activeMatch) ? 'page' : null"
             class="flex flex-col items-center justify-center min-w-[56px] py-2 gap-1 group active:scale-90 transition-transform relative">
             <span
@@ -243,7 +240,7 @@ interface VisitedPage {
         @for (tab of bottomTabs().slice(2, 3); track tab.id) {
           <button
             type="button"
-            (click)="navTo(tab.path, tab.name, tab.icon)"
+            (click)="navTo(tab.path)"
             [attr.aria-current]="isActiveMatches(tab.activeMatch) ? 'page' : null"
             class="flex flex-col items-center justify-center min-w-[56px] py-2 gap-1 group active:scale-90 transition-transform relative">
             <span
@@ -294,6 +291,7 @@ export class BottomNavComponent implements OnInit, OnDestroy {
   auth = inject(AuthService);
   toast = inject(ToastService);
   changelogService = inject(ChangelogService);
+  workspacePrefs = inject(WorkspacePreferencesService);
   getAvatarUrl = getAvatarUrl;
 
   showMenu = signal(false);
@@ -305,12 +303,17 @@ export class BottomNavComponent implements OnInit, OnDestroy {
   private currentY = 0;
   private routerSub?: Subscription;
   private closeTimer?: ReturnType<typeof setTimeout>;
-  private storedRecentlyVisited = signal<VisitedPage[]>([]);
+
+  private readonly accessContext = computed<NavigationAccessContext>(() => ({
+    isAdmin: this.state.isAdmin(),
+    isStandardAuditMode: this.auth.isStandardAuditMode(),
+    hasPermission: (permission: string) => this.auth.hasPermission(permission)
+  }));
 
   requestsCount = computed(() => this.state.requests().length);
 
   recentlyVisited = computed(() =>
-    this.storedRecentlyVisited().filter(page => this.canAccessPath(page.path))
+    this.workspacePrefs.recentlyVisited().slice(0, 3)
   );
 
   pageTitle = computed(() => {
@@ -372,7 +375,6 @@ export class BottomNavComponent implements OnInit, OnDestroy {
     this.routerSub = this.router.events.pipe(
       filter((event): event is NavigationEnd => event instanceof NavigationEnd)
     ).subscribe(event => this.currentUrl.set(event.urlAfterRedirects));
-    this.loadRecentlyVisited();
   }
 
   ngOnDestroy() {
@@ -391,12 +393,10 @@ export class BottomNavComponent implements OnInit, OnDestroy {
 
   handleLockedItemClick(item: MenuItem) {
     this.haptic();
-    const permission = item.lockPermission || 'đặc biệt';
-    const permissionName = permission === 'role:manager'
-      ? 'Quản trị viên'
-      : typeof permission !== 'string'
-        ? permission.map(item => this.auth.getPermissionName(item) || item).join(' / ')
-        : (this.auth.getPermissionName(permission) || permission);
+    const permissionName = getNavigationPermissionLabel(
+      item.lockPermission,
+      permission => this.auth.getPermissionName(permission)
+    );
     this.toast.show(`Cần quyền "${permissionName}" · Liên hệ quản trị viên để được cấp`, 'warning');
   }
 
@@ -440,19 +440,16 @@ export class BottomNavComponent implements OnInit, OnDestroy {
     this.changelogService.open();
   }
 
-  navTo(path: string, name?: string, icon?: string) {
+  navTo(path: string) {
     if (!this.canAccessPath(path)) return;
     this.haptic();
     this.closeMenu();
     this.router.navigate([path]);
-
-    if (name && icon && path !== '/dashboard') {
-      this.saveToRecentlyVisited({ name, path, icon });
-    }
   }
 
   isActiveMatches(paths: string[]): boolean {
-    return paths.some(path => this.currentUrl().startsWith(path));
+    const cleanUrl = this.currentUrl().split(/[?#]/)[0];
+    return paths.some(path => cleanUrl === path || cleanUrl.startsWith(path + '/'));
   }
 
   isItemActive(item: MenuItem): boolean {
@@ -460,9 +457,7 @@ export class BottomNavComponent implements OnInit, OnDestroy {
   }
 
   canAccessPath(path: string): boolean {
-    const segment = path.replace(/^\//, '').split(/[/?#]/)[0];
-    if (STANDARD_AUDIT_RESTRICTED_ROUTES.some(route => route === segment) && this.auth.isStandardAuditMode()) return false;
-    return this.canAccess(ROUTE_ACCESS[segment]);
+    return canAccessRouteSegment(path, this.accessContext());
   }
 
   accentDotClass(groupId: string): string {
@@ -474,42 +469,6 @@ export class BottomNavComponent implements OnInit, OnDestroy {
       system: 'bg-slate-500'
     };
     return classes[groupId] || 'bg-fuchsia-500';
-  }
-
-  private saveToRecentlyVisited(page: VisitedPage) {
-    if (!this.canAccessPath(page.path)) return;
-    const recent = [
-      page,
-      ...this.storedRecentlyVisited().filter(item => item.path !== page.path)
-    ].slice(0, 3);
-    this.storedRecentlyVisited.set(recent);
-    this.persistRecentlyVisited(recent);
-  }
-
-  private loadRecentlyVisited() {
-    try {
-      const stored = localStorage.getItem('lims_recently_visited');
-      if (!stored) return;
-      const parsed = JSON.parse(stored);
-      if (!Array.isArray(parsed)) return;
-      const valid = parsed.filter((page): page is VisitedPage =>
-        !!page &&
-        typeof page.name === 'string' &&
-        typeof page.path === 'string' &&
-        typeof page.icon === 'string'
-      ).slice(0, 3);
-      this.storedRecentlyVisited.set(valid);
-    } catch {
-      this.storedRecentlyVisited.set([]);
-    }
-  }
-
-  private persistRecentlyVisited(pages: VisitedPage[]) {
-    try {
-      localStorage.setItem('lims_recently_visited', JSON.stringify(pages));
-    } catch {
-      // Storage can be unavailable in private browsing or restricted contexts.
-    }
   }
 
   onTouchStartPanel(event: TouchEvent) {
@@ -548,18 +507,9 @@ export class BottomNavComponent implements OnInit, OnDestroy {
       path: `/${item.path}`,
       activeMatch: item.activeMatch,
       badgeKey: item.badgeKey,
-      isLocked: item.denyStandardAuditMode === true && this.auth.isStandardAuditMode()
-        ? true
-        : !this.canAccess(item.access),
+      isLocked: !canAccessNavigationTarget(item.access, item.denyStandardAuditMode, this.accessContext()),
       lockPermission: item.lockPermission || item.access
     };
-  }
-
-  private canAccess(access?: NavigationAccess): boolean {
-    if (!access) return true;
-    if (access === 'role:manager') return this.state.isAdmin();
-    if (typeof access !== 'string') return access.some(permission => this.auth.hasPermission(permission));
-    return this.auth.hasPermission(access);
   }
 
   private findNavigationItem(id: string): NavigationItem | undefined {
@@ -567,9 +517,10 @@ export class BottomNavComponent implements OnInit, OnDestroy {
   }
 
   private firstAccessible(ids: string[]): NavigationItem | undefined {
+    const context = this.accessContext();
     return ids
       .map(id => this.findNavigationItem(id))
-      .find((item): item is NavigationItem => !!item && this.canAccess(item.access));
+      .find((item): item is NavigationItem => !!item && canAccessNavigationTarget(item.access, item.denyStandardAuditMode, context));
   }
 
   private toBottomTab(item: NavigationItem): BottomTab {

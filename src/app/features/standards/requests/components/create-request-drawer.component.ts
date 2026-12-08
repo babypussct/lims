@@ -1,4 +1,4 @@
-import { Component, Input, Output, EventEmitter, computed, signal, inject } from '@angular/core';
+import { Component, Input, Output, EventEmitter, computed, effect, signal, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule, ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { ReferenceStandard } from '../../../../core/models/standard.model';
@@ -296,7 +296,21 @@ function removeAccents(str: string): string {
 export class CreateRequestDrawerComponent {
   private fb = inject(FormBuilder);
 
-  @Input() isOpen = false;
+  @Input() set isOpen(val: boolean) {
+      this._isOpen.set(val);
+      if (!val) {
+          this.appliedInitialStandardId = null;
+      }
+  }
+  get isOpen(): boolean {
+      return this._isOpen();
+  }
+  @Input() set initialStandardId(val: string | null) {
+      this._initialStandardId.set(val || null);
+  }
+  private _isOpen = signal(false);
+  private _initialStandardId = signal<string | null>(null);
+  private appliedInitialStandardId: string | null = null;
   @Input() isProcessing = false;
   @Input() set availableStandards(val: ReferenceStandard[]) {
       this._availableStandards.set(val || []);
@@ -317,6 +331,20 @@ export class CreateRequestDrawerComponent {
   constructor() {
     this.form = this.fb.group({
       purpose: ['', Validators.required]
+    });
+
+    effect(() => {
+      const open = this._isOpen();
+      const targetId = this._initialStandardId();
+      const available = this._availableStandards();
+      if (!open || !targetId || this.appliedInitialStandardId === targetId) return;
+
+      const match = available.find(s => s.id === targetId);
+      if (!match || !this.isSelectable(match)) return;
+
+      this.appliedInitialStandardId = targetId;
+      this.selectedStandardIds.set(new Set([match.id]));
+      this.standardSearchTerm.set(match.internal_id || match.name || '');
     });
   }
 

@@ -1,0 +1,310 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { describe, it } from 'node:test';
+import { PERMISSIONS } from '../../core/auth/permission-catalog';
+import {
+  PREP_LAUNCHER_MODES,
+  buildLauncherResultBatches,
+  evaluateStandardLauncherActions,
+  filterLauncherSops,
+  matchStandardsForLauncher,
+  parseStandardQrCapture
+} from './workspace-launcher.utils';
+import type { Request } from '../../core/models/request.model';
+import type { Sop } from '../../core/models/sop.model';
+import type { ReferenceStandard, StandardRequest } from '../../core/models/standard.model';
+
+function read(relativePath: string): string {
+  return readFileSync(new URL(relativePath, import.meta.url), 'utf8');
+}
+
+describe('Phase 3 Guided Launcher behavioral logic', () => {
+  const nowMs = new Date(2026, 11, 8, 10, 0, 0).getTime();
+
+  it('filters active SOPs with Vietnamese diacritic folding and preserves manual-only flags', () => {
+    const sops = [
+      { id: 'sop-1', name: 'Định lượng thuốc BVTV GC-MS/MS', ref: 'QT-914', category: 'Dư lượng', isManualOnly: false, targets: [{ name: 'A' }] },
+      { id: 'sop-2', name: 'Quy trình thủ công đặc thù', ref: 'QT-MAN', category: 'Đặc thù', isManualOnly: true, targets: [] },
+      { id: 'sop-3', name: 'Quy trình lưu trữ cũ', ref: 'QT-OLD', isArchived: true }
+    ] as unknown as Sop[];
+
+    const all = filterLauncherSops(sops, '');
+    assert.deepEqual(all.map(s => s.id), ['sop-1', 'sop-2']);
+    assert.equal(all.find(s => s.id === 'sop-2')?.isManualOnly, true);
+
+    const matched = filterLauncherSops(sops, 'thu cong');
+    assert.deepEqual(matched.map(s => s.id), ['sop-2']);
+  });
+
+  it('parses standard QR payloads and detects single vs ambiguous exact matches', () => {
+    assert.equal(parseStandardQrCapture('STD-2026-01'), 'STD-2026-01');
+    assert.equal(parseStandardQrCapture('https://lab.test/#/standards/std-42'), 'std-42');
+    assert.equal(parseStandardQrCapture('https://lab.test/standards?search=CZ05'), 'CZ05');
+    assert.equal(parseStandardQrCapture('   '), '');
+
+    const standards = [
+      { id: 'std-1', name: 'Atrazine', internal_id: 'CZ05', lot_number: 'LOT-A', status: 'AVAILABLE' },
+      { id: 'std-2', name: 'Atrazine Lot 2', internal_id: 'CZ05', lot_number: 'LOT-B', status: 'AVAILABLE' },
+      { id: 'std-3', name: 'Deleted Lot', internal_id: 'CZ05', status: 'DELETED' }
+    ] as ReferenceStandard[];
+
+    const ambiguous = matchStandardsForLauncher(standards, 'CZ05');
+    assert.equal(ambiguous.exactMatches.length, 2);
+    assert.equal(ambiguous.ambiguousExact, true);
+
+    const unique = matchStandardsForLauncher(standards, 'LOT-A');
+    assert.equal(unique.exactMatches.length, 1);
+    assert.equal(unique.ambiguousExact, false);
+    assert.equal(unique.exactMatches[0].id, 'std-1');
+  });
+
+  it('enforces specific STANDARD_REQUEST permission, Audit Mode, availability, and FEFO eligibility', () => {
+    const goodLot = {
+      id: 'std-ok',
+      name: 'Atrazine',
+      internal_id: 'CZ10',
+      status: 'AVAILABLE',
+      current_amount: 100,
+      expiry_date: '2027-12-31'
+    } as ReferenceStandard;
+
+    const expiredLot = {
+      ...goodLot,
+      id: 'std-exp',
+      expiry_date: '2020-01-01'
+    } as ReferenceStandard;
+
+    // Approver without STANDARD_REQUEST permission cannot create a borrow request
+    const approveOnlyContext = {
+      isAdmin: false,
+      isStandardAuditMode: false,
+      hasPermission: (p: string) => p === PERMISSIONS.STANDARD_APPROVE || p === PERMISSIONS.STANDARD_VIEW
+    };
+    const approveOnlyEval = evaluateStandardLauncherActions(goodLot, [], approveOnlyContext);
+    assert.equal(approveOnlyEval.canBorrow, false);
+    assert.equal(approveOnlyEval.showBorrow, false);
+    assert.equal(approveOnlyEval.canViewDetail, true);
+
+    // Audit Mode hides borrow and usage log even if STANDARD_REQUEST was inherited
+    const auditContext = {
+      isAdmin: false,
+      isStandardAuditMode: true,
+      hasPermission: (p: string) =>
+        p === PERMISSIONS.STANDARD_AUDIT_VIEW ||
+        p === PERMISSIONS.STANDARD_REQUEST ||
+        p === PERMISSIONS.STANDARD_LOG_VIEW
+    };
+    const auditEval = evaluateStandardLauncherActions(goodLot, [], auditContext);
+    assert.equal(auditEval.canBorrow, false);
+    assert.equal(auditEval.showBorrow, false);
+    assert.equal(auditEval.showUsageLog, false);
+    assert.equal(auditEval.canViewDetail, true);
+
+    // Technician with STANDARD_REQUEST on eligible lot
+    const techContext = {
+      isAdmin: false,
+      isStandardAuditMode: false,
+      hasPermission: (p: string) =>
+        p === PERMISSIONS.STANDARD_REQUEST ||
+        p === PERMISSIONS.STANDARD_VIEW ||
+        p === PERMISSIONS.STANDARD_LOG_VIEW
+    };
+    const eligibleEval = evaluateStandardLauncherActions(goodLot, [], techContext);
+    assert.equal(eligibleEval.canBorrow, true);
+    assert.equal(eligibleEval.showBorrow, true);
+    assert.deepEqual(eligibleEval.borrowRoute, {
+      commands: ['/standard-requests'],
+      queryParams: { action: 'request', standardId: 'std-ok' }
+    });
+
+    // Active pending request blocks borrowing
+    const activeReqs = [{
+      id: 'req-1',
+      standardId: 'std-ok',
+      standardName: 'Atrazine',
+      requestedBy: 'u2',
+      requestedByName: 'Binh',
+      requestDate: nowMs,
+      purpose: 'Run',
+      status: 'PENDING_APPROVAL'
+    }] as StandardRequest[];
+    const busyEval = evaluateStandardLauncherActions(goodLot, activeReqs, techContext);
+    assert.equal(busyEval.canBorrow, false);
+    assert.ok(busyEval.borrowDisabledReason);
+
+    // A technician only sees their own request history. The lot flag is shared.
+    const sharedPending = evaluateStandardLauncherActions(
+      { ...goodLot, has_pending_request: true }, [], techContext
+    );
+    assert.equal(sharedPending.showBorrow, true);
+    assert.equal(sharedPending.canBorrow, false);
+    assert.ok(sharedPending.borrowDisabledReason);
+
+    const adminAudit = evaluateStandardLauncherActions(goodLot, [], {
+      ...auditContext, isAdmin: true
+    });
+    assert.equal(adminAudit.showBorrow, false);
+    assert.equal(adminAudit.canBorrow, false);
+
+    // Expired lot fails FEFO candidate check
+    const expiredEval = evaluateStandardLauncherActions(expiredLot, [], techContext);
+    assert.equal(expiredEval.canBorrow, false);
+    assert.ok(expiredEval.borrowDisabledReason);
+  });
+
+  it('routes results launcher batches to edit vs view based on capability, lock owner, and completion', () => {
+    const runs = [
+      { id: 'r-open', sopId: 's1', sopName: 'SOP A', items: [], status: 'approved', timestamp: nowMs - 3000, createdByUid: 'u1' },
+      { id: 'r-locked-other', sopId: 's1', sopName: 'SOP Locked', items: [], status: 'draft', timestamp: nowMs - 1000, lockedBy: 'other@lab.test', lockedByName: 'Minh', lockedAt: nowMs - 1000 },
+      { id: 'r-locked-me', sopId: 's2', sopName: 'SOP Mine', items: [], status: 'draft', timestamp: nowMs - 2000, lockedBy: 'me@lab.test', lockedByName: 'An', lockedAt: nowMs - 1000 },
+      { id: 'r-done', sopId: 's2', sopName: 'SOP Done', items: [], status: 'completed', timestamp: nowMs - 500, createdByUid: 'u1' }
+    ] as Request[];
+
+    // Editable user
+    const editorBatches = buildLauncherResultBatches({
+      approvedRequests: runs,
+      rawQuery: '',
+      uid: 'u1',
+      displayName: 'An',
+      userEmail: 'me@lab.test',
+      editCapability: { isManager: false, canRunBatch: true, permissions: ['batch_run'] },
+      localDraftIds: new Set(['r-locked-me']),
+      nowMs
+    });
+
+    // Completed batch excluded when query is empty; local draft ranked first
+    assert.deepEqual(editorBatches.map(b => b.id), ['r-locked-me', 'r-open', 'r-locked-other']);
+    assert.deepEqual(editorBatches[0].commands, ['/results', 'r-locked-me']);
+    assert.equal(editorBatches[0].mode, 'edit');
+    assert.deepEqual(editorBatches[1].commands, ['/results', 'r-open']);
+    assert.equal(editorBatches[1].mode, 'edit');
+    // Batch locked by someone else routes to read-only view!
+    assert.deepEqual(editorBatches[2].commands, ['/results-view', 'r-locked-other']);
+    assert.equal(editorBatches[2].mode, 'view');
+    assert.equal(editorBatches[2].lockedByOther, true);
+
+    // View-only user (no batch_run) routes ALL batches to /results-view
+    const viewerBatches = buildLauncherResultBatches({
+      approvedRequests: runs,
+      rawQuery: 'SOP Done',
+      uid: 'u1',
+      displayName: 'An',
+      userEmail: 'me@lab.test',
+      editCapability: { isManager: false, canRunBatch: false, permissions: ['sop_view'] },
+      localDraftIds: new Set(),
+      nowMs
+    });
+    assert.equal(viewerBatches.length, 1);
+    assert.deepEqual(viewerBatches[0].commands, ['/results-view', 'r-done']);
+    assert.equal(viewerBatches[0].mode, 'view');
+
+    const viewerOpen = buildLauncherResultBatches({
+      approvedRequests: runs,
+      rawQuery: 'SOP A',
+      uid: 'u1',
+      displayName: 'An',
+      userEmail: 'me@lab.test',
+      editCapability: { isManager: false, canRunBatch: false, permissions: ['sop_view'] },
+      localDraftIds: new Set(),
+      nowMs
+    });
+    assert.deepEqual(viewerOpen[0].commands, ['/results-view', 'r-open']);
+    assert.equal(viewerOpen[0].statusLabel, 'Chỉ xem');
+  });
+
+  it('covers all 5 SmartPrep modes in PREP_LAUNCHER_MODES', () => {
+    assert.deepEqual(
+      PREP_LAUNCHER_MODES.map(m => m.id),
+      ['target', 'concentration', 'series', 'spike', 'result_conversion']
+    );
+  });
+});
+
+describe('Phase 3 target module contracts & lifecycle safety', () => {
+  it('smart-batch waits for activeSops(), clears sopId query param, and uses updateBlockForcedSop()', () => {
+    const src = read('../batch/smart-batch.component.ts');
+    assert.match(src, /params\.get\('sopId'\)/);
+    assert.match(src, /if \(!pendingSopId \|\| sops\.length === 0\) return;/);
+    assert.match(src, /queryParams:\s*\{\s*sopId:\s*null\s*\}/);
+    assert.match(src, /replaceUrl:\s*true/);
+    assert.match(src, /this\.updateBlockForcedSop\(0,\s*targetSop\.id\)/);
+  });
+
+  it('smart-prep validates mode via existing setCalcModeFromTask() / setCalcMode()', () => {
+    const src = read('../preparation/smart-prep.component.ts');
+    assert.match(src, /params\.get\('mode'\)/);
+    assert.match(src, /this\.setCalcModeFromTask\(mode\)/);
+  });
+
+  it('standard-requests validates STANDARD_REQUEST, Audit Mode, availability and FEFO one-shot before opening drawer', () => {
+    const src = read('../standards/requests/standard-requests.component.ts');
+    const drawer = read('../standards/requests/components/create-request-drawer.component.ts');
+    assert.match(src, /params\.get\('action'\) === 'request'/);
+    assert.match(src, /!pending \|\| !this\.auth\.isAuthReady\(\) \|\| !this\.auth\.currentUser\(\)/);
+    assert.match(src, /!pending\.standardId && \(this\.isLoading\(\) \|\| !this\.standardsReady\(\)\)/);
+    assert.match(src, /this\.auth\.hasPermission\(PERMISSIONS\.STANDARD_REQUEST\) && !this\.auth\.isStandardAuditMode\(\)/);
+    assert.match(src, /this\.availableStandards\(\)\.some\(s => s\.id === target\.id\)/);
+    assert.match(src, /isFefoCandidate\(target\)/);
+    assert.match(src, /queryParams:\s*\{\s*action:\s*null,\s*standardId:\s*null\s*\}/);
+    assert.match(src, /replaceUrl:\s*true/);
+    assert.match(drawer, /initialStandardId/);
+    assert.match(drawer, /this\.isSelectable\(match\)/);
+  });
+
+  it('validates a targeted lot on the server independently of the bounded cache and guards account switches', () => {
+    const requests = read('../standards/requests/standard-requests.component.ts');
+    const cache = read('../standards/services/standard-cache.service.ts');
+    assert.match(cache, /async getStandardForBorrow[\s\S]*?await getDocFromServer\(ref\)/);
+    assert.match(cache, /if \(scope !== this\.auth\.getDeltaCacheScope\(\)\) return null/);
+    assert.match(requests, /await this\.stdService\.getStandardForBorrow\(standardId\)/);
+    assert.match(requests, /if \(!isCurrent\(\) \|\| !canCreateRequest\(\)\) return/);
+    assert.match(requests, /generation === this\.launcherLookupGeneration && this\.auth\.currentUser\(\)\?\.uid === uid/);
+    assert.match(requests, /JSON\.stringify\(\[this\.auth\.getDeltaCacheScope\(\), user\.uid, isAdmin\]\)/);
+    assert.match(requests, /this\.launcherStandard = target/);
+    assert.match(requests, /pinned && !stds\.some\(s => s\.id === pinned\.id\)/);
+    assert.match(requests, /!s\.has_pending_request/);
+  });
+
+  it('defers QR identification until the catalogue is complete and cancels stale scans', () => {
+    const modal = read('./workspace-launcher-modal.component.ts');
+    const capture = modal.slice(modal.indexOf('private handleCapturedStandardCode'), modal.indexOf('onQueryChange'));
+    assert.match(capture, /const catalogue = this\.stdService\.getCompleteCatalogueFromMemory\(\)/);
+    assert.match(capture, /if \(!catalogue\) \{[\s\S]*?this\.pendingQrCode = parsed;[\s\S]*?return;[\s\S]*?matchStandardsForLauncher\(catalogue, parsed\)/);
+    assert.match(modal, /this\.pendingQrCode && this\.query\(\) === this\.pendingQrCode/);
+    const rescan = modal.slice(modal.indexOf('startQrScan()'), modal.indexOf('private handleCapturedStandardCode'));
+    assert.match(rescan, /this\.pendingQrCode = null/);
+    assert.match(rescan, /this\.selectedStandardId\.set\(null\)/);
+  });
+
+  it('checks and writes the shared pending flag within the request transaction', () => {
+    const service = read('../standards/services/standard-request.service.ts');
+    const create = service.slice(service.indexOf('async createRequest('));
+    assert.match(create, /await runTransaction[\s\S]*?transaction\.get\(stdRef\)[\s\S]*?if \(standard\.has_pending_request\)[\s\S]*?has_pending_request: true/);
+    assert.match(create, /this\.publishStandardCacheProjection\(standardCacheProjection\);[\s\S]*?this\.notificationCenter\.publishActivityProjection/);
+  });
+
+  it('result-list applies sopId after restoreState(), clears conflicting filters, and resets to page 1', () => {
+    const src = read('../results/result-list.component.ts');
+    assert.match(src, /this\.restoreState\(\);\s*this\.stateRestored\.set\(true\);/);
+    assert.match(src, /if \(!sopId \|\| !this\.stateRestored\(\)\) return;/);
+    assert.match(src, /this\.selectedSopId\.set\(sopId\);/);
+    assert.match(src, /this\.currentPage\.set\(1\);/);
+    assert.match(src, /queryParams:\s*\{\s*sopId:\s*null\s*\}/);
+  });
+
+  it('launcher modal cleans up QR capture, guards stale sessions/account switches, and mounts lazily on dashboard', () => {
+    const modalTs = read('./workspace-launcher-modal.component.ts');
+    const modalHtml = read('./workspace-launcher-modal.component.html');
+    const homeHtml = read('./workspace-home.component.html');
+
+    assert.match(modalTs, /private activeUid: string \| null = this\.auth\.currentUser\(\)\?\.uid \|\| null/);
+    assert.match(modalTs, /this\.qrCaptureDispose = this\.qrService\.startScanForCapture\(/);
+    assert.match(modalTs, /this\.disposeQrCapture\(\)/);
+    assert.match(modalTs, /sessionId !== this\.launcherSessionId/);
+    assert.match(modalTs, /!== expectedUid/);
+    assert.match(modalHtml, /<app-modal-shell\b/);
+    assert.match(modalHtml, /openDirectModule\(\)/);
+    assert.match(modalHtml, /Quét lại/);
+    assert.match(homeHtml, /@if \(activeLauncher\(\)\)\s*\{\s*<app-workspace-launcher-modal/);
+  });
+});

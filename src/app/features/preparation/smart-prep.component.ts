@@ -1,5 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { Component, WritableSignal, computed, inject, signal } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ToastService } from '../../core/services/toast.service';
 import { AppButtonComponent } from '../../shared/components/ui/button/button.component';
@@ -242,6 +244,7 @@ const TASKS: readonly TaskDefinition[] = [
 })
 export class SmartPrepComponent {
   private readonly toast = inject(ToastService);
+  private readonly route = inject(ActivatedRoute, { optional: true });
   readonly substanceQuery = signal('');
   readonly substanceGroup = signal<LabReagentGroupId | 'all'>('all');
   readonly substanceGroups = PREP_SUBSTANCE_GROUPS;
@@ -386,6 +389,14 @@ export class SmartPrepComponent {
 
   constructor() {
     this.clearLegacyDraft();
+    this.route?.queryParamMap
+      .pipe(takeUntilDestroyed())
+      .subscribe(params => {
+        const mode = params.get('mode')?.trim();
+        if (mode) {
+          this.setCalcModeFromTask(mode);
+        }
+      });
   }
 
   searchSubstance(raw: string): void {

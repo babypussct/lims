@@ -149,6 +149,7 @@
           @defer {
               <app-create-request-drawer
                   [isOpen]="showModal()"
+                  [initialStandardId]="preselectedStandardId()"
                   [isProcessing]="isProcessing()"
                   [availableStandards]="availableStandards()"
                   (close)="closeModal()"

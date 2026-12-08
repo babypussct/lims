@@ -2,7 +2,34 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.08-b01
+## Phiên bản hiện tại: v26.12.08-b02
+
+### v26.12.08-b02
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Mở ứng dụng nhẹ và vào việc ngay trên Trang Chủ mới với khu vực Việc cần xử lý, Tiếp tục công việc và Bắt đầu nhanh.
+- Tách màn hình giám sát KPI, biểu đồ hiệu suất, hoạt động gần đây và lịch trực sang mục Tổng Quan để theo dõi tập trung.
+- Thêm 4 hộp thoại khởi tạo nhanh cho Lập mẻ phân tích, Chuẩn bị dung dịch, Sử dụng chất chuẩn và Nhập kết quả.
+
+#### ✨ Tính Năng Mới
+
+- Trang Chủ mới hiển thị việc cần duyệt, yêu cầu của bạn đang chờ xử lý, các mẻ đang nhập dở và lối tắt chức năng theo đúng quyền của tài khoản.
+- Cho phép ghim tối đa 6 chức năng hay dùng nhất và sắp xếp thứ tự riêng cho từng tài khoản tại mục Ghim của tôi.
+- Hộp thoại Bắt đầu nhanh hỗ trợ chọn sẵn SOP để vào thẳng bước lập mẻ, chọn nhanh chế độ pha chế, quét mã QR để mượn hoặc tra cứu chất chuẩn, và mở thẳng mẻ hoặc lọc danh sách Kết Quả Phân Tích theo SOP.
+- Thanh tìm kiếm thống nhất hỗ trợ gõ tiếng Việt không dấu để tìm nhanh chức năng, SOP, hóa chất, chất chuẩn và mã truy xuất.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Đồng bộ quyền truy cập giữa thanh điều hướng, tìm kiếm nhanh và Trang Chủ; tự động làm sạch trạng thái và lối tắt riêng khi đổi tài khoản trên máy dùng chung.
+- Cảnh báo chất chuẩn hiển thị rõ cả các lô đã hết hạn lẫn sắp hết hạn trong 30 ngày để phòng thí nghiệm kịp thời xử lý.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Khắc phục tình trạng đếm sai cảnh báo tồn kho thấp đối với các hóa chất được đặt định mức bằng 0 ở cả Kho Hóa Chất, Trang Chủ và Tổng Quan.
+- Hiển thị đầy đủ cả yêu cầu mượn và yêu cầu trả chất chuẩn đang chờ xác nhận trong mục việc đang chờ của kiểm nghiệm viên.
+- Ngăn việc tạo trùng yêu cầu mượn trên cùng một lô chất chuẩn đang có yêu cầu chờ xử lý và tự động mở chế độ xem khi mẻ kết quả đang được người khác khóa.
+- Sửa lỗi hiển thị màu biểu tượng của mục đang mở trong menu điều hướng trên điện thoại.
 
 ### v26.12.08-b01
 

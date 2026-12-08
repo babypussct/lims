@@ -120,6 +120,7 @@ export class StateService implements OnDestroy {
   standardRequests = signal<StandardRequest[]>([]);
   allStandardRequests = signal<StandardRequest[]>([]);
   approvedRequests = signal<Request[]>([]);
+  approvedRequestsReady = signal<boolean>(false);
 
   private get inventoryDeltaCacheKey(): string {
     return buildScopedDeltaKey(
@@ -284,7 +285,7 @@ export class StateService implements OnDestroy {
     protectedAdmin: boolean;
   }>>(new Map());
 
-  systemVersion = signal<string>('v26.12.08-b01');
+  systemVersion = signal<string>('v26.12.08-b02');
   maintenanceMode = signal<boolean>(false);
   maintenanceMessage = signal<string>('Hệ thống đang được bảo trì. Vui lòng quay lại sau ít phút.');
   maintenanceScheduledTime = signal<string | null>(null);
@@ -448,6 +449,7 @@ export class StateService implements OnDestroy {
     this.referenceStandardsLoad = undefined;
     this.referenceStandardsLoadedAt = 0;
     this.approvedRecentRequests.clear();
+    this.approvedRequestsReady.set(false);
     this.approvedHistoryRequests.clear();
     this.approvedHistoryLoads.clear();
     this.invalidateApprovedHistoryRangeCache();
@@ -754,6 +756,7 @@ export class StateService implements OnDestroy {
         }
       });
       this.publishApprovedRequests();
+      this.approvedRequestsReady.set(true);
     });
 
     this.approvedRunsSub = () => {
@@ -823,6 +826,7 @@ export class StateService implements OnDestroy {
         });
         merged.forEach((request, id) => this.approvedHistoryRequests.set(id, request));
         this.publishApprovedRequests();
+      this.approvedRequestsReady.set(true);
 
         const result = {
           complete: analysisDateResult.complete && approvedAtResult.complete && timestampResult.complete,

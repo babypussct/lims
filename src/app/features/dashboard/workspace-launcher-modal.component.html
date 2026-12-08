@@ -1,0 +1,331 @@
+@if (_kind(); as kind) {
+  <app-modal-shell
+    [title]="modalMeta().title"
+    [description]="modalMeta().description"
+    size="lg"
+    [closeOnBackdrop]="true"
+    (closed)="close()">
+
+    <div modalBody class="space-y-4">
+
+      <!-- Search + Optional QR bar (for smart-batch, standards, results) -->
+      @if (kind !== 'prep') {
+        <div class="flex items-center gap-2">
+          <div class="relative flex-1 min-w-0">
+            <i class="fa-solid fa-magnifying-glass pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-xs text-slate-400" aria-hidden="true"></i>
+            <input
+              #searchInput
+              type="text"
+              [ngModel]="query()"
+              (ngModelChange)="onQueryChange($event)"
+              (keydown)="onKeydown($event)"
+              [placeholder]="modalMeta().searchPlaceholder"
+              [attr.aria-label]="modalMeta().searchPlaceholder"
+              class="soft-ui-control h-11 w-full rounded-xl pl-9 pr-3 text-base sm:text-sm font-medium text-slate-700 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          </div>
+
+          @if (kind === 'standards') {
+            <button
+              type="button"
+              (click)="startQrScan()"
+              class="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 text-xs font-bold text-white shadow-xs transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+              <i class="fa-solid fa-qrcode text-sm" aria-hidden="true"></i>
+              <span class="hidden sm:inline">Quét QR</span>
+            </button>
+          }
+        </div>
+      }
+
+      <!-- 1. LẬP MẺ PHÂN TÍCH -->
+      @if (kind === 'smart-batch') {
+        <div class="max-h-[52dvh] overflow-y-auto custom-scrollbar space-y-2 pr-0.5">
+          @for (sop of filteredSops(); track sop.id; let i = $index) {
+            <button
+              type="button"
+              (click)="launchSmartBatch(sop.id)"
+              class="group flex w-full min-h-12 items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+              [ngClass]="i === activeIndex()
+                ? 'border-indigo-300 bg-indigo-50/70 dark:border-indigo-700 dark:bg-indigo-950/40'
+                : 'border-slate-100 bg-slate-50/70 hover:border-indigo-200 hover:bg-white dark:border-slate-800 dark:bg-slate-900/40 dark:hover:bg-slate-800'">
+              <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-100 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-300">
+                <i class="fa-solid fa-layer-group text-xs" aria-hidden="true"></i>
+              </span>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2">
+                  <span class="truncate text-sm font-bold text-slate-800 dark:text-slate-100">{{ sop.name }}</span>
+                  @if (sop.isManualOnly) {
+                    <span class="shrink-0 rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-950/70 dark:text-amber-300">Thủ công</span>
+                  }
+                </div>
+                <div class="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                  {{ sop.ref || sop.category || 'Quy trình phân tích' }}
+                  @if (sop.targetCount > 0) {
+                    <span> · {{ sop.targetCount }} chỉ tiêu</span>
+                  }
+                </div>
+              </div>
+              <i class="fa-solid fa-arrow-right text-xs text-slate-300 group-hover:text-indigo-600 dark:text-slate-600" aria-hidden="true"></i>
+            </button>
+          } @empty {
+            <div class="rounded-xl border border-dashed border-slate-200 px-4 py-6 text-center text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
+              Không tìm thấy SOP phù hợp. Bạn có thể bấm <strong>Mở thẳng Lập mẻ</strong> bên dưới.
+            </div>
+          }
+        </div>
+      }
+
+      <!-- 2. CHUẨN BỊ DUNG DỊCH -->
+      @if (kind === 'prep') {
+        <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          @for (mode of prepModes; track mode.id) {
+            <button
+              type="button"
+              (click)="launchPrepMode(mode.id)"
+              class="group flex min-h-20 items-start gap-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 text-left transition hover:border-indigo-300 hover:bg-white dark:border-slate-800 dark:bg-slate-900/40 dark:hover:border-indigo-700 dark:hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+              <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-300">
+                <i class="fa-solid {{ mode.icon }} text-sm" aria-hidden="true"></i>
+              </span>
+              <div class="min-w-0 flex-1">
+                <div class="text-sm font-bold text-slate-800 group-hover:text-indigo-600 dark:text-white dark:group-hover:text-indigo-300">
+                  {{ mode.label }}
+                </div>
+                <div class="mt-0.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                  {{ mode.description }}
+                </div>
+              </div>
+            </button>
+          }
+        </div>
+      }
+
+      <!-- 3. SỬ DỤNG / TRA CỨU CHẤT CHUẨN -->
+      @if (kind === 'standards') {
+        @if (standardsLoadState() === 'partial' || standardsLoadState() === 'error') {
+          <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800 dark:border-amber-800/50 dark:bg-amber-950/40 dark:text-amber-300">
+            <span>
+              {{ standardsLoadState() === 'partial'
+                ? 'Danh mục chất chuẩn đang dùng bản đệm cục bộ, có thể chưa đầy đủ.'
+                : 'Chưa thể tải danh mục chất chuẩn lúc này.' }}
+            </span>
+            <div class="flex items-center gap-2">
+              <button type="button" (click)="retryLoadStandards()" class="font-bold underline hover:no-underline">Thử lại</button>
+              <button type="button" (click)="openStandardsDirectoryWithQuery()" class="font-bold underline hover:no-underline">Mở danh mục chuẩn</button>
+            </div>
+          </div>
+        }
+
+        @if (qrNotice(); as notice) {
+          <div
+            class="flex flex-wrap items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-xs"
+            [ngClass]="notice.tone === 'warning'
+              ? 'border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/50 dark:bg-amber-950/40 dark:text-amber-300'
+              : 'border border-indigo-200 bg-indigo-50 text-indigo-800 dark:border-indigo-800/50 dark:bg-indigo-950/40 dark:text-indigo-300'">
+            <span>{{ notice.text }}</span>
+            <button type="button" (click)="startQrScan()" class="shrink-0 font-bold underline hover:no-underline">Quét lại</button>
+          </div>
+        }
+
+        @if (selectedStandard(); as std) {
+          @if (selectedStandardActions(); as actions) {
+            <div class="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3 dark:border-indigo-800/60 dark:bg-indigo-950/20">
+              <div class="flex items-start justify-between gap-3">
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-sm font-bold text-slate-900 dark:text-white">{{ std.name }}</span>
+                    @if (std.internal_id) {
+                      <span class="rounded-md bg-indigo-100 px-2 py-0.5 text-[11px] font-bold text-indigo-700 dark:bg-indigo-900/60 dark:text-indigo-200">
+                        {{ std.internal_id }}
+                      </span>
+                    }
+                  </div>
+                  <div class="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    Lô: <strong>{{ std.lot_number || 'N/A' }}</strong>
+                    @if (std.expiry_date) {
+                      <span> · Hạn dùng: <strong>{{ std.expiry_date }}</strong></span>
+                    }
+                    <span> · Trạng thái: <strong>{{ std.status }}</strong></span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  (click)="clearSelectedStandard()"
+                  class="shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                  Chọn lô khác
+                </button>
+              </div>
+
+              @if (actions.borrowDisabledReason && actions.showBorrow) {
+                <div class="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+                  <i class="fa-solid fa-circle-info mr-1.5" aria-hidden="true"></i>
+                  {{ actions.borrowDisabledReason }}
+                </div>
+              }
+
+              <div class="flex flex-wrap items-center gap-2 pt-1">
+                @if (actions.showBorrow) {
+                  <button
+                    type="button"
+                    [disabled]="!actions.canBorrow"
+                    (click)="launchStandardAction(actions.borrowRoute.commands, actions.borrowRoute.queryParams)"
+                    class="inline-flex min-h-10 items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition disabled:cursor-not-allowed disabled:opacity-45">
+                    <i class="fa-solid fa-clipboard-check" aria-hidden="true"></i>
+                    <span>Yêu cầu mượn lô này</span>
+                  </button>
+                }
+                @if (actions.canViewDetail) {
+                  <button
+                    type="button"
+                    (click)="launchStandardAction(actions.detailRoute.commands)"
+                    class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                    <i class="fa-solid fa-vial-circle-check" aria-hidden="true"></i>
+                    <span>Xem chi tiết chuẩn</span>
+                  </button>
+                }
+                @if (actions.showUsageLog) {
+                  <button
+                    type="button"
+                    (click)="launchStandardAction(actions.usageRoute.commands, actions.usageRoute.queryParams)"
+                    class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                    <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>
+                    <span>Nhật ký sử dụng</span>
+                  </button>
+                }
+              </div>
+            </div>
+          }
+        } @else if (standardsLoadState() === 'loading' && standardMatchResult().matches.length === 0) {
+          <div class="space-y-2" aria-busy="true" aria-label="Đang tải danh mục chất chuẩn">
+            <app-skeleton width="100%" height="56px"></app-skeleton>
+            <app-skeleton width="100%" height="56px"></app-skeleton>
+            <app-skeleton width="100%" height="56px"></app-skeleton>
+          </div>
+        } @else {
+          <div class="max-h-[46dvh] overflow-y-auto custom-scrollbar space-y-2 pr-0.5">
+            @for (std of standardMatchResult().matches; track std.id; let i = $index) {
+              <button
+                type="button"
+                (click)="selectStandard(std)"
+                class="group flex w-full min-h-12 items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                [ngClass]="i === activeIndex()
+                  ? 'border-indigo-300 bg-indigo-50/70 dark:border-indigo-700 dark:bg-indigo-950/40'
+                  : 'border-slate-100 bg-slate-50/70 hover:border-indigo-200 hover:bg-white dark:border-slate-800 dark:bg-slate-900/40 dark:hover:bg-slate-800'">
+                <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-600 dark:bg-amber-950/70 dark:text-amber-300">
+                  <i class="fa-solid fa-vial-circle-check text-xs" aria-hidden="true"></i>
+                </span>
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-2">
+                    <span class="truncate text-sm font-bold text-slate-800 dark:text-slate-100">{{ std.name }}</span>
+                    @if (std.internal_id) {
+                      <span class="shrink-0 rounded-md bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 dark:bg-slate-700 dark:text-slate-200">
+                        {{ std.internal_id }}
+                      </span>
+                    }
+                  </div>
+                  <div class="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                    Lô {{ std.lot_number || 'N/A' }}
+                    @if (std.expiry_date) {
+                      <span> · HSD {{ std.expiry_date }}</span>
+                    }
+                    <span> · {{ std.status }}</span>
+                  </div>
+                </div>
+                <i class="fa-solid fa-chevron-right text-[10px] text-slate-300 group-hover:text-indigo-500 dark:text-slate-600" aria-hidden="true"></i>
+              </button>
+            } @empty {
+              <div class="rounded-xl border border-dashed border-slate-200 px-4 py-6 text-center text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400 space-y-2">
+                <p>Không tìm thấy chất chuẩn phù hợp trong danh mục đã tải.</p>
+                <button
+                  type="button"
+                  (click)="openStandardsDirectoryWithQuery()"
+                  class="font-bold text-indigo-600 hover:underline dark:text-indigo-400">
+                  Tìm tiếp trong Danh mục Chất chuẩn →
+                </button>
+              </div>
+            }
+          </div>
+        }
+      }
+
+      <!-- 4. NHẬP & XEM KẾT QUẢ -->
+      @if (kind === 'results') {
+        @if (resultsHydrating() && filteredResultBatches().length === 0) {
+          <div class="space-y-2" aria-busy="true" aria-label="Đang tải danh sách mẻ">
+            <app-skeleton width="100%" height="60px"></app-skeleton>
+            <app-skeleton width="100%" height="60px"></app-skeleton>
+          </div>
+        } @else {
+          <div class="max-h-[42dvh] overflow-y-auto custom-scrollbar space-y-2 pr-0.5">
+            @for (batch of filteredResultBatches(); track batch.id; let i = $index) {
+              <button
+                type="button"
+                (click)="launchResultBatch(batch)"
+                class="group flex w-full min-h-12 items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                [ngClass]="i === activeIndex()
+                  ? 'border-indigo-300 bg-indigo-50/70 dark:border-indigo-700 dark:bg-indigo-950/40'
+                  : 'border-slate-100 bg-slate-50/70 hover:border-indigo-200 hover:bg-white dark:border-slate-800 dark:bg-slate-900/40 dark:hover:bg-slate-800'">
+                <span
+                  class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-xs"
+                  [ngClass]="batch.mode === 'edit'
+                    ? 'bg-indigo-100 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-300'
+                    : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300'">
+                  <i class="fa-solid" [ngClass]="batch.mode === 'edit' ? 'fa-pen-to-square' : 'fa-eye'" aria-hidden="true"></i>
+                </span>
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-2">
+                    <span class="truncate text-sm font-bold text-slate-800 dark:text-slate-100">{{ batch.sopName }}</span>
+                    <span
+                      class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold"
+                      [ngClass]="batch.lockedByOther
+                        ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300'
+                        : (batch.hasLocalDraft
+                          ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300'
+                          : 'bg-slate-200/80 text-slate-600 dark:bg-slate-700 dark:text-slate-300')">
+                      {{ batch.statusLabel }}
+                    </span>
+                  </div>
+                  <div class="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">{{ batch.subtitle }}</div>
+                </div>
+                <span class="shrink-0 text-xs font-bold text-indigo-600 dark:text-indigo-400">
+                  {{ batch.actionLabel }}
+                </span>
+              </button>
+            } @empty {
+              <div class="rounded-xl border border-dashed border-slate-200 px-4 py-5 text-center text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
+                Không có mẻ phù hợp trong danh sách gần đây. Chọn SOP bên dưới hoặc mở thẳng Danh sách kết quả.
+              </div>
+            }
+          </div>
+
+          @if (resultSopFilterOptions().length > 0) {
+            <div class="border-t border-slate-100 pt-3 dark:border-slate-800">
+              <div class="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                Hoặc lọc danh sách kết quả theo SOP
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                @for (sop of resultSopFilterOptions(); track sop.id) {
+                  <button
+                    type="button"
+                    (click)="launchResultsBySop(sop.id)"
+                    class="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 transition hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                    <i class="fa-solid fa-filter text-[10px] text-indigo-500" aria-hidden="true"></i>
+                    <span class="max-w-[14rem] truncate">{{ sop.name }}</span>
+                  </button>
+                }
+              </div>
+            </div>
+          }
+        }
+      }
+
+    </div>
+
+    <div modalFooter class="flex flex-wrap items-center justify-between gap-2 w-full">
+      <app-button variant="secondary" size="sm" (click)="openDirectModule()">
+        <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>
+        <span>{{ modalMeta().directLabel }}</span>
+      </app-button>
+      <app-button variant="ghost" size="sm" (click)="close()">Đóng</app-button>
+    </div>
+
+  </app-modal-shell>
+}

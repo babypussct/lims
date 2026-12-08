@@ -109,7 +109,7 @@ export class InventoryComponent implements OnInit, OnDestroy {
       // 1. Lọc theo Phân loại
       if (filter !== 'all') {
           if (filter === 'low') {
-              items = items.filter(i => i.stock <= (i.threshold || 5));
+              items = items.filter(i => i.stock <= (i.threshold ?? 5));
           } else {
               items = items.filter(i => i.category === filter);
           }

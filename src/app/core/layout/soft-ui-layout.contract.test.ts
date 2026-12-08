@@ -109,13 +109,15 @@ describe('Soft UI application layout contract', () => {
 
   it('keeps Quick SOP access inside the permission-aware command palette', () => {
     const header = read('./app-header.component.ts');
+    const searchService = read('../services/unified-search.service.ts');
 
-    assert.match(header, /this\.canAccessRoute\('calculator'\)/);
-    assert.match(header, /this\.state\.sops\(\)/);
-    assert.match(header, /\.filter\(sop => !sop\.isArchived\)/);
-    assert.match(header, /Tra cứu SOP nhanh/);
-    assert.match(header, /this\.state\.selectedSop\.set\(sop\)/);
-    assert.match(header, /this\.router\.navigate\(\['\/calculator'\]\)/);
+    assert.match(header, /UnifiedSearchService/);
+    assert.match(searchService, /this\.canAccessRoute\('calculator'\)/);
+    assert.match(searchService, /this\.state\.sops\(\)/);
+    assert.match(searchService, /\.filter\(sop => !sop\.isArchived\)/);
+    assert.match(searchService, /Tra cứu SOP nhanh/);
+    assert.match(searchService, /this\.state\.selectedSop\.set\(sop\)/);
+    assert.match(searchService, /this\.router\.navigate\(\['\/calculator'\]\)/);
   });
 
   it('keeps one dashboard greeting, global date scope and Soft UI surfaces', () => {

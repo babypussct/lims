@@ -7,8 +7,14 @@ import { QrGlobalService } from './qr-global.service';
 function harness() {
   const service = Object.create(QrGlobalService.prototype) as QrGlobalService;
   const routes: any[] = [];
-  Object.assign(service, { isScanning: signal(true), scannedGs1Data: signal(null),
-    router: { navigate: (...args: any[]) => routes.push(args) }, toast: { show: () => {} } });
+  Object.assign(service, {
+    isScanning: signal(true),
+    scannedGs1Data: signal(null),
+    activeCaptureSession: null,
+    nextCaptureSessionId: 1,
+    router: { navigate: (...args: any[]) => routes.push(args) },
+    toast: { show: () => {} }
+  });
   return { service, routes };
 }
 
@@ -31,4 +37,60 @@ test('raw batch IDs keep the existing results route and authentication QR keeps 
   assert.deepEqual(routes[0], [['/results-view', 'aBcDeFgHiJkLmNoPqRsT']]);
   service.handleResult('LIMS_QR|Session|Nonce');
   assert.deepEqual(routes[1], [['/mobile-login'], { queryParams: { qr: 'LIMS_QR|Session|Nonce' } }]);
+});
+
+test('startScanForCapture delivers a single result without global routing and leaves subsequent scans unaffected', () => {
+  const { service, routes } = harness();
+  const captured: string[] = [];
+  let cancelled = 0;
+
+  service.startScanForCapture(raw => captured.push(raw), () => { cancelled++; });
+  assert.equal(service.isScanning(), true);
+
+  service.handleResult('STD-2026-001');
+  assert.deepEqual(captured, ['STD-2026-001']);
+  assert.equal(cancelled, 0);
+  assert.equal(service.isScanning(), false);
+  assert.deepEqual(routes, []);
+
+  // Subsequent normal scan must route normally.
+  service.handleResult('STD-2026-002');
+  assert.deepEqual(routes, [[['/standards'], { queryParams: { search: 'STD-2026-002' } }]]);
+});
+
+test('startScanForCapture handles stopScan cancel, session replacement, and dispose safely', () => {
+  const { service, routes } = harness();
+  const events: string[] = [];
+
+  const disposeFirst = service.startScanForCapture(
+    raw => events.push(`first:${raw}`),
+    () => events.push('first:cancel')
+  );
+
+  // Starting a second capture session cancels the first cleanly.
+  const disposeSecond = service.startScanForCapture(
+    raw => events.push(`second:${raw}`),
+    () => events.push('second:cancel')
+  );
+  assert.deepEqual(events, ['first:cancel']);
+
+  // Calling stale disposeFirst must NOT cancel the active second session.
+  disposeFirst();
+  assert.equal(service.isScanning(), true);
+
+  // Disposing the active session prevents late callbacks from invoking it.
+  disposeSecond();
+  assert.equal(service.isScanning(), false);
+  service.handleResult('INV-001');
+  assert.deepEqual(events, ['first:cancel']);
+  assert.deepEqual(routes, [[['/inventory'], { queryParams: { search: 'INV-001' } }]]);
+
+  // Explicit stopScan triggers onCancel once.
+  service.startScanForCapture(
+    raw => events.push(`third:${raw}`),
+    () => events.push('third:cancel')
+  );
+  service.stopScan();
+  service.stopScan();
+  assert.deepEqual(events, ['first:cancel', 'third:cancel']);
 });

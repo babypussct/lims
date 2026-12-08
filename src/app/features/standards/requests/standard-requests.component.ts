@@ -1,6 +1,7 @@
-import { ChangeDetectionStrategy, Component, inject, signal, computed, OnInit, OnDestroy, effect } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, signal, computed, OnDestroy, effect, untracked } from '@angular/core';
 import { CommonModule, DatePipe } from '@angular/common';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule, ReactiveFormsModule, FormBuilder } from '@angular/forms';
 import { StateService } from '../../../core/services/state.service';
 import { StandardService } from '../standard.service';
@@ -11,7 +12,8 @@ import { ConfirmationService } from '../../../core/services/confirmation.service
 import { AuthService } from '../../../core/services/auth.service';
 import { Unsubscribe } from 'firebase/firestore';
 import { StandardRequestService } from '../services/standard-request.service';
-import { isFefoCandidate } from '../../../shared/utils/standard-fefo';
+import { PERMISSIONS } from '../../../core/auth/permission-catalog';
+import { getFefoUnavailableReason, isFefoCandidate } from '../../../shared/utils/standard-fefo';
 import { RequestsKanbanComponent } from './components/requests-kanban.component';
 import { RequestsTableComponent } from './components/requests-table.component';
 import { CreateRequestDrawerComponent } from './components/create-request-drawer.component';
@@ -41,7 +43,7 @@ type ActionModalMode = 'approve' | 'reject' | 'return' | 'logUsage' | 'adminRece
   templateUrl: './standard-requests.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush
 })
-export class StandardRequestsComponent implements OnInit, OnDestroy {
+export class StandardRequestsComponent implements OnDestroy {
   stdService = inject(StandardService);
   requestService = inject(StandardRequestService);
   state = inject(StateService);
@@ -50,6 +52,12 @@ export class StandardRequestsComponent implements OnInit, OnDestroy {
   private auth = inject(AuthService);
   fb = inject(FormBuilder);
   router = inject(Router);
+  private route = inject(ActivatedRoute, { optional: true });
+  preselectedStandardId = signal<string | null>(null);
+  private pendingLauncherRequest = signal<{ standardId: string | null } | null>(null);
+  private standardsReady = signal(false);
+  private launcherLookupGeneration = 0;
+  private launcherStandard: ReferenceStandard | null = null;
   datePipe = inject(DatePipe);
 
   requests = signal<StandardRequest[]>([]);
@@ -59,7 +67,7 @@ export class StandardRequestsComponent implements OnInit, OnDestroy {
               .filter(r => ['PENDING_APPROVAL', 'IN_PROGRESS', 'PENDING_RETURN'].includes(r.status))
               .map(r => r.standardId)
       );
-      return this.allStandards().filter(s => s.status !== 'IN_USE' && !activeRequestStdIds.has(s.id));
+      return this.allStandards().filter(s => s.status !== 'IN_USE' && !s.has_pending_request && !activeRequestStdIds.has(s.id));
   });
   allStandards = signal<ReferenceStandard[]>([]);
   
@@ -106,23 +114,44 @@ export class StandardRequestsComponent implements OnInit, OnDestroy {
   private currentListenerRoleKey = '';
 
   constructor() {
+      this.route?.queryParamMap
+          .pipe(takeUntilDestroyed())
+          .subscribe(params => {
+              this.launcherLookupGeneration++;
+              if (params.get('action') === 'request') {
+                  this.pendingLauncherRequest.set({
+                      standardId: params.get('standardId')?.trim() || null
+                  });
+              } else {
+                  this.pendingLauncherRequest.set(null);
+              }
+          });
+
       // Đảm bảo listener hoạt động đúng kể cả khi PWA tải siêu nhanh
       // và auth state chưa được nạp xong.
       effect(() => {
           const isAuthReady = this.auth.isAuthReady();
           const user = this.auth.currentUser();
           
-          if (isAuthReady && user) {
+          if (!isAuthReady) return;
+          if (!user) {
+              if (this.currentListenerRoleKey) this.resetListenerScope();
+              return;
+          }
+          if (user) {
               const isAdmin = this.auth.canAssignStandards();
-              const roleKey = isAdmin ? 'admin' : user.uid;
+              const roleKey = JSON.stringify([this.auth.getDeltaCacheScope(), user.uid, isAdmin]);
               
               if (this.currentListenerRoleKey !== roleKey) {
+                  if (this.currentListenerRoleKey) this.resetListenerScope();
                   this.currentListenerRoleKey = roleKey;
+                  untracked(() => this.startStandardsListener(roleKey));
                   
                   // 1. Lắng nghe Standard Requests (singleton — chỉ register callback)
                   if (this.unregisterRequests) this.unregisterRequests();
                   this.isLoading.set(true);
                   this.unregisterRequests = this.requestService.startRequestsListener((reqs) => {
+                      if (this.currentListenerRoleKey !== roleKey || this.auth.currentUser()?.uid !== user.uid) return;
                       this.requests.set(reqs.filter(r => !(r as any)._isDeleted));
                       this.isLoading.set(false);
                   });
@@ -131,6 +160,7 @@ export class StandardRequestsComponent implements OnInit, OnDestroy {
                   if (isAdmin) {
                       if (this.purchaseReqUnsub) this.purchaseReqUnsub();
                       this.purchaseReqUnsub = this.stdService.listenToPendingPurchaseRequests((reqs) => {
+                          if (this.currentListenerRoleKey !== roleKey || this.auth.currentUser()?.uid !== user.uid) return;
                           this.adminPurchaseRequests.set(reqs);
                           this.pendingPurchaseRequestsCount.set(reqs.length);
                           this.loadingAdminRequests.set(false);
@@ -144,6 +174,88 @@ export class StandardRequestsComponent implements OnInit, OnDestroy {
               }
           }
       });
+      // One-shot Guided Launcher consumption: validate specific STANDARD_REQUEST permission,
+      // Audit Mode, availability, and FEFO eligibility before opening the modal once.
+      effect(() => {
+          const pending = this.pendingLauncherRequest();
+          if (!pending || !this.auth.isAuthReady() || !this.auth.currentUser()) return;
+          if (!pending.standardId && (this.isLoading() || !this.standardsReady())) return;
+
+          this.pendingLauncherRequest.set(null);
+          const generation = this.launcherLookupGeneration;
+          const uid = this.auth.currentUser()?.uid;
+          void this.openLauncherRequest(pending.standardId, generation, uid);
+      });
+  }
+
+  private resetListenerScope() {
+      this.currentListenerRoleKey = '';
+      this.launcherLookupGeneration++;
+      this.pendingLauncherRequest.set(null);
+      this.closeModal();
+      this.closePurchaseModal();
+      this.showPurchaseRequestsAdminModal.set(false);
+      this.selectedRequest.set(null);
+      this.activeModal.set(null);
+      this.unregisterRequests?.();
+      this.unregisterRequests = undefined;
+      this.unregisterLiveListener?.();
+      this.unregisterLiveListener = undefined;
+      this.purchaseReqUnsub?.();
+      this.purchaseReqUnsub = undefined;
+      this.requests.set([]);
+      this.allStandards.set([]);
+      this.adminPurchaseRequests.set([]);
+      this.pendingPurchaseRequestsCount.set(0);
+      this.standardsReady.set(false);
+      this.isLoading.set(true);
+  }
+
+  private async openLauncherRequest(standardId: string | null, generation: number, uid: string | undefined) {
+      const canCreateRequest = () => this.auth.hasPermission(PERMISSIONS.STANDARD_REQUEST) && !this.auth.isStandardAuditMode();
+      const scope = this.auth.getDeltaCacheScope();
+      const isCurrent = () => !!uid && generation === this.launcherLookupGeneration && this.auth.currentUser()?.uid === uid && this.auth.getDeltaCacheScope() === scope;
+      try {
+          if (!isCurrent()) return;
+          if (!canCreateRequest()) {
+              this.toast.show('Bạn không có quyền tạo yêu cầu mượn chất chuẩn.', 'warning');
+              return;
+          }
+          if (standardId) {
+              const target = await this.stdService.getStandardForBorrow(standardId);
+              if (!isCurrent() || !canCreateRequest()) return;
+              if (!target) {
+                  this.toast.show('Không tìm thấy lô chất chuẩn được chọn.', 'warning');
+                  return;
+              }
+              if (!isFefoCandidate(target)) {
+                  this.toast.show(getFefoUnavailableReason(target) || 'Lô chất chuẩn không còn sẵn sàng để mượn.', 'warning');
+                  return;
+              }
+              this.launcherStandard = target;
+              this.allStandards.update(rows => [...rows.filter(s => s.id !== target.id), target]);
+              if (!this.availableStandards().some(s => s.id === target.id)) {
+                  this.launcherStandard = null;
+                  this.toast.show('Lô chất chuẩn đang được sử dụng hoặc đã có yêu cầu đang chờ.', 'warning');
+                  return;
+              }
+              this.preselectedStandardId.set(target.id);
+          } else {
+              this.preselectedStandardId.set(null);
+          }
+          if (isCurrent() && canCreateRequest()) this.openRequestModal();
+      } catch {
+          if (isCurrent()) this.toast.show('Không thể xác minh lô chất chuẩn. Vui lòng thử lại khi có kết nối.', 'warning');
+      } finally {
+          if (isCurrent()) {
+              void this.router.navigate([], {
+                  relativeTo: this.route ?? undefined,
+                  queryParams: { action: null, standardId: null },
+                  queryParamsHandling: 'merge',
+                  replaceUrl: true
+              });
+          }
+      }
   }
 
   filteredRequests = computed(() => {
@@ -202,7 +314,7 @@ export class StandardRequestsComponent implements OnInit, OnDestroy {
       };
   });
 
-  ngOnInit() {
+  private startStandardsListener(roleKey: string) {
     const cachedRequests = this.requestService.getRequestsFromCache();
     if (cachedRequests.length > 0 && this.requests().length === 0) {
         this.requests.set(cachedRequests.filter(r => !(r as any)._isDeleted));
@@ -212,16 +324,24 @@ export class StandardRequestsComponent implements OnInit, OnDestroy {
     const stds = this.stdService.getAllStandardsFromCache();
     if (stds && stds.length > 0) {
         this.allStandards.set(stds);
+        this.standardsReady.set(true);
     }
 
+    const uid = this.auth.currentUser()?.uid;
     this.unregisterLiveListener = this.stdService.listenToStandards((stds) => {
+        if (this.currentListenerRoleKey !== roleKey || this.auth.currentUser()?.uid !== uid) return;
         if (stds) {
-            this.allStandards.set([...stds]);
+            const pinned = this.launcherStandard;
+            this.allStandards.set(pinned && !stds.some(s => s.id === pinned.id) ? [...stds, pinned] : [...stds]);
+            if (pinned) this.launcherStandard = stds.find(s => s.id === pinned.id) ?? pinned;
+            this.standardsReady.set(true);
         }
     });
   }
 
   ngOnDestroy() {
+    this.launcherLookupGeneration++;
+    this.launcherStandard = null;
     if (this.unregisterRequests) this.unregisterRequests();
     if (this.unregisterLiveListener) this.unregisterLiveListener();
     if (this.purchaseReqUnsub) this.purchaseReqUnsub();
@@ -299,7 +419,15 @@ export class StandardRequestsComponent implements OnInit, OnDestroy {
   }
 
   closeModal() {
+      this.launcherLookupGeneration++;
+      this.pendingLauncherRequest.set(null);
+      const pinned = this.launcherStandard;
+      this.launcherStandard = null;
+      if (pinned && !this.stdService.getAllStandardsFromCache().some(std => std.id === pinned.id)) {
+          this.allStandards.update(rows => rows.filter(std => std.id !== pinned.id));
+      }
       this.showModal.set(false);
+      this.preselectedStandardId.set(null);
   }
 
   openPurchaseModal(std: ReferenceStandard) {

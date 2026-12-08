@@ -95,7 +95,7 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
 
   isLoading = signal(true);
   lowStockItems = computed(() => {
-      return this.state.inventory().filter(i => i.stock <= (i.threshold || 5));
+      return this.state.inventory().filter(i => i.stock <= (i.threshold ?? 5));
   });
   priorityStandard = signal<PriorityStandard | null>(null);
   
@@ -127,15 +127,16 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
       let sop = 0; let std = 0;
       
       if (this.auth.canApprove()) { 
-          sop = this.state.requests().length; 
+          sop = this.state.requests().length;
       } else if (uid) { 
-          sop = this.state.requests().filter(r => r.user === this.auth.currentUser()?.displayName).length; 
+          const displayName = this.auth.currentUser()?.displayName;
+          sop = this.state.requests().filter(r => r.createdByUid ? r.createdByUid === uid : (!!displayName && r.user === displayName)).length;
       }
       
       if (this.auth.canApproveStandards()) { 
-          std = this.state.standardRequests().filter(r => r.status === 'PENDING_APPROVAL' || r.status === 'PENDING_RETURN').length; 
+          std = this.state.standardRequests().filter(r => r.status === 'PENDING_APPROVAL' || r.status === 'PENDING_RETURN').length;
       } else if (uid) { 
-          std = this.state.standardRequests().filter(r => r.status === 'PENDING_APPROVAL').length; 
+          std = this.state.standardRequests().filter(r => (r.status === 'PENDING_APPROVAL' || r.status === 'PENDING_RETURN') && r.requestedBy === uid).length;
       }
       return { sop, std };
   });

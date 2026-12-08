@@ -1,9 +1,15 @@
-import { PERMISSIONS } from '../services/auth.service';
+import { PERMISSIONS } from '../auth/permission-catalog';
 
 export type NavigationAccess = string | readonly string[] | 'role:manager';
 
 /** Routes that remain operational and must stay hidden from Audit-only UI mode. */
 export const STANDARD_AUDIT_RESTRICTED_ROUTES = ['standard-requests', 'standard-usage'] as const;
+
+export interface NavigationAccessContext {
+  isAdmin: boolean;
+  isStandardAuditMode: boolean;
+  hasPermission: (permission: string) => boolean;
+}
 
 export interface NavigationItem {
   id: string;
@@ -28,6 +34,7 @@ export interface NavigationGroup {
 /** Shared page-title map — single source of truth for Header breadcrumbs, Bottom Nav label, etc. */
 export const ROUTE_TITLES: Record<string, string> = {
   'dashboard': 'Trang Chủ',
+  'overview': 'Tổng Quan',
   'inventory': 'Kho Hóa Chất',
   'calculator': 'Vận Hành SOP',
   'requests': 'Quản Lý Yêu Cầu',
@@ -58,6 +65,7 @@ export const ROUTE_TITLES: Record<string, string> = {
 /** Shared page-icon map — FA icon class for each route segment */
 export const ROUTE_ICONS: Record<string, string> = {
   'dashboard': 'fa-house',
+  'overview': 'fa-gauge-high',
   'inventory': 'fa-boxes-stacked',
   'calculator': 'fa-calculator',
   'requests': 'fa-clipboard-list',
@@ -95,18 +103,65 @@ export const ROUTE_ACCESS: Partial<Record<string, NavigationAccess>> = {
   'standard-requests': [PERMISSIONS.STANDARD_REQUEST, PERMISSIONS.STANDARD_EDIT, PERMISSIONS.STANDARD_APPROVE],
   'standard-usage': PERMISSIONS.STANDARD_LOG_VIEW,
   'recipes': PERMISSIONS.RECIPE_VIEW,
-  'target-groups': 'role:manager',
-  'master-targets': 'role:manager',
-  'matrix-types': 'role:manager',
-  'master-devices': 'role:manager',
-  'sample-description-master': 'role:manager',
+  'target-groups': PERMISSIONS.MASTER_DATA_MANAGE,
+  'master-targets': PERMISSIONS.MASTER_DATA_MANAGE,
+  'matrix-types': PERMISSIONS.MASTER_DATA_MANAGE,
+  'master-devices': PERMISSIONS.MASTER_DATA_MANAGE,
+  'sample-description-master': PERMISSIONS.MASTER_DATA_MANAGE,
   'requests': PERMISSIONS.SOP_VIEW,
   'results': PERMISSIONS.SOP_VIEW,
+  'results-view': PERMISSIONS.SOP_VIEW,
   'result-explorer': PERMISSIONS.RESULT_VIEW,
   'stats': PERMISSIONS.REPORT_VIEW,
   'labels': PERMISSIONS.INVENTORY_VIEW,
   'editor': PERMISSIONS.SOP_EDIT
 };
+
+export function canAccessNavigationTarget(
+  access: NavigationAccess | undefined,
+  denyStandardAuditMode: boolean | undefined,
+  context: NavigationAccessContext
+): boolean {
+  if (context.isAdmin) return true;
+  if (denyStandardAuditMode && context.isStandardAuditMode) return false;
+  if (!access) return true;
+  if (access === 'role:manager') return context.isAdmin;
+  if (typeof access !== 'string') {
+    return access.some(permission => context.hasPermission(permission));
+  }
+  return context.hasPermission(access);
+}
+
+export function canAccessRouteSegment(
+  pathOrSegment: string,
+  context: NavigationAccessContext
+): boolean {
+  const segment = pathOrSegment.replace(/^\//, '').split(/[/?#]/)[0];
+  const denyStandardAuditMode = STANDARD_AUDIT_RESTRICTED_ROUTES.some(route => route === segment);
+  return canAccessNavigationTarget(ROUTE_ACCESS[segment], denyStandardAuditMode, context);
+}
+
+export function getNavigationPermissionLabel(
+  permission: NavigationAccess | undefined,
+  getPermissionName: (permission: string) => string | undefined
+): string {
+  if (!permission) return 'đặc biệt';
+  if (permission === 'role:manager') return 'Quản trị viên';
+  if (typeof permission !== 'string') {
+    return permission.map(item => getPermissionName(item) || item).join(' / ');
+  }
+  return getPermissionName(permission) || permission;
+}
+
+export function normalizeVietnameseSearchText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .trim();
+}
 
 export const NAVIGATION_GROUPS: NavigationGroup[] = [
   {
@@ -114,6 +169,8 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
     title: 'Tổng quan',
     icon: 'fa-chart-pie',
     items: [
+      { id: 'dashboard', name: 'Trang Chủ', icon: 'fa-house', path: 'dashboard', activeMatch: ['/dashboard'] },
+      { id: 'overview', name: 'Tổng Quan', icon: 'fa-gauge-high', path: 'overview', activeMatch: ['/overview'] },
       { id: 'stats', name: 'Báo Cáo', icon: 'fa-chart-pie', path: 'stats', activeMatch: ['/stats'], access: PERMISSIONS.REPORT_VIEW, lockPermission: PERMISSIONS.REPORT_VIEW },
       { id: 'result-explorer', name: 'Tra cứu kết quả', icon: 'fa-magnifying-glass', path: 'result-explorer', activeMatch: ['/result-explorer'], access: PERMISSIONS.RESULT_VIEW, lockPermission: PERMISSIONS.RESULT_VIEW },
       { id: 'duty-stats', name: 'Lịch Trực', icon: 'fa-user-clock', path: 'duty-stats', activeMatch: ['/duty-stats'] },

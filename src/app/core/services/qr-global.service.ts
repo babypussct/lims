@@ -1,10 +1,15 @@
-
 import { Injectable, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { ToastService } from './toast.service';
 import { StateService } from './state.service';
 import { parseGs1Data } from '../../shared/utils/gs1-parser';
 import { getTraceabilitySearchCandidate } from '../../shared/utils/traceability-lookup';
+
+interface QrCaptureSession {
+  id: number;
+  onResult: (rawValue: string) => void;
+  onCancel?: () => void;
+}
 
 @Injectable({ providedIn: 'root' })
 export class QrGlobalService {
@@ -14,16 +19,52 @@ export class QrGlobalService {
 
   // State visibility of the scanner overlay
   isScanning = signal<boolean>(false);
-  
+
   // State for GS1 scanned data to show in modal
   scannedGs1Data = signal<any>(null);
 
+  // One-shot capture callback for Guided Launchers / Wizards.
+  private activeCaptureSession: QrCaptureSession | null = null;
+  private nextCaptureSessionId = 1;
+
   startScan() {
+    this.clearCaptureSession(false);
     this.isScanning.set(true);
+  }
+
+  /**
+   * Opens the global scanner in one-shot capture mode for a caller/wizard.
+   * Returns a cleanup function that cancels this session safely on destroy
+   * without affecting subsequent scans.
+   */
+  startScanForCapture(
+    onResult: (rawValue: string) => void,
+    onCancel?: () => void
+  ): () => void {
+    this.clearCaptureSession(true);
+    const id = this.nextCaptureSessionId++;
+    this.activeCaptureSession = { id, onResult, onCancel };
+    this.isScanning.set(true);
+
+    return () => {
+      if (this.activeCaptureSession?.id === id) {
+        this.activeCaptureSession = null;
+        this.isScanning.set(false);
+      }
+    };
   }
 
   stopScan() {
     this.isScanning.set(false);
+    this.clearCaptureSession(true);
+  }
+
+  private clearCaptureSession(notifyCancel: boolean) {
+    const session = this.activeCaptureSession;
+    this.activeCaptureSession = null;
+    if (notifyCancel && session?.onCancel) {
+      session.onCancel();
+    }
   }
 
   /**
@@ -31,20 +72,28 @@ export class QrGlobalService {
    */
   handleResult(rawValue: string) {
     if (!rawValue) return;
-    
+
+    const captureSession = this.activeCaptureSession;
+    if (captureSession) {
+      this.activeCaptureSession = null;
+      this.isScanning.set(false);
+      captureSession.onResult(rawValue);
+      return;
+    }
+
     // 1. Close scanner immediately
     this.stopScan();
-    
+
     // 2. Clean & Parse
     let code = rawValue.trim();
-    
+
     // Handle URL format (e.g. from printed QR containing full URL)
     if (code.includes('http') || code.includes('://')) {
         try {
             // Support: domain/#/traceability/ID
             if (code.includes('#/traceability/')) {
                 code = code.split('#/traceability/')[1].split('?')[0].split('/')[0];
-            } 
+            }
             // Support: ?id=ID
             else if (code.includes('id=')) {
                 code = new URL(code).searchParams.get('id') || code;

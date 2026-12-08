@@ -1,4 +1,5 @@
 import { ReferenceStandard } from '../../core/models/standard.model';
+import { isActiveStandardStatus } from './standard-query';
 import {
   isCurrentStandardLifecycle,
   isReleasedStandardLifecycle,
@@ -219,4 +220,57 @@ export function isFefoPriorityStandard(
 ): boolean {
   const priority = getFefoPriorityStandard(current, standards, now);
   return !!priority && priority.id === current.id;
+}
+
+
+export interface StandardExpiryAlertSummary {
+  mostUrgent: ReferenceStandard | null;
+  expiredCount: number;
+  expiringSoonCount: number;
+  totalCount: number;
+  truncated: boolean;
+}
+
+/**
+ * Summarizes monitored active lots that are already expired or expiring within `windowDays`.
+ * Intentionally separate from FEFO dispensing (`isFefoCandidate`): includes expired,
+ * in-use, and reserved operational lots while excluding deleted, depleted, disposed,
+ * released, and closed lots.
+ */
+export function summarizeStandardExpiryAlerts(
+  standards: readonly ReferenceStandard[],
+  windowDays = 30,
+  now: Date = new Date(),
+  truncated = false
+): StandardExpiryAlertSummary {
+  const todayStart = startOfLocalDay(now);
+  const cutoffMs = todayStart + windowDays * 24 * 60 * 60 * 1000;
+
+  const matching: { standard: ReferenceStandard; expiryMs: number }[] = [];
+  let expiredCount = 0;
+  let expiringSoonCount = 0;
+
+  for (const standard of standards) {
+    if (!standard || standard._isDeleted || standard.status === 'DELETED' || standard.status === 'DEPLETED') continue;
+    if (!isActiveStandardStatus(standard.status)) continue;
+    if (!isCurrentStandardLifecycle(standard)) continue;
+
+    const expiryMs = parseStandardDate(standard.expiry_date);
+    if (expiryMs === null || expiryMs > cutoffMs) continue;
+
+    if (expiryMs < todayStart) expiredCount++;
+    else expiringSoonCount++;
+
+    matching.push({ standard, expiryMs });
+  }
+
+  matching.sort((a, b) => a.expiryMs - b.expiryMs);
+
+  return {
+    mostUrgent: matching[0]?.standard ?? null,
+    expiredCount,
+    expiringSoonCount,
+    totalCount: matching.length,
+    truncated
+  };
 }
