@@ -1,48 +1,118 @@
 import { randomBytes } from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '../../_lib/vercel-types.js';
+import { requireBackupAuthorization, type BackupAuthorization } from '../../_lib/backup-auth.js';
 import {
-  BACKUP_OAUTH_SCOPES, callbackUrl, codeChallenge, cookieHeader, DRIVE_SCOPES, encryptCookie,
-  getValidGoogleSession, GOOGLE_STATE_COOKIE, OAuthState, oauthClientId, safeReturnTo
+  BACKUP_OAUTH_SCOPES, buildGoogleAuthorizeUrl, cookieHeader, DRIVE_SCOPES, encryptCookie,
+  getValidGoogleSession, GOOGLE_STATE_COOKIE, OAuthState, safeReturnTo
 } from '../../_lib/google-oauth.js';
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (req.method !== 'GET') return res.status(405).json({ error: 'Method Not Allowed' });
-  if (req.query['action'] === 'status') {
-    res.setHeader('Cache-Control', 'no-store');
+export interface GoogleOAuthStartDeps {
+  authorizeBackup: typeof requireBackupAuthorization;
+  getSession: typeof getValidGoogleSession;
+}
+
+const DEFAULT_DEPS: GoogleOAuthStartDeps = {
+  authorizeBackup: requireBackupAuthorization,
+  getSession: getValidGoogleSession,
+};
+
+function readReturnTo(req: VercelRequest): unknown {
+  if (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {
+    const bodyReturnTo = (req.body as Record<string, unknown>)['returnTo'];
+    if (bodyReturnTo !== undefined) return bodyReturnTo;
+  } else if (typeof req.body === 'string' && req.body.trim()) {
     try {
-      const session = await getValidGoogleSession(req, res);
-      return res.status(200).json({ authenticated: !!session });
-    } catch (error) {
-      console.error('[OAuth] Status check failed:', error);
-      return res.status(200).json({ authenticated: false });
+      const parsed = JSON.parse(req.body) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const bodyReturnTo = (parsed as Record<string, unknown>)['returnTo'];
+        if (bodyReturnTo !== undefined) return bodyReturnTo;
+      }
+    } catch {
+      // Fall back to query param.
     }
   }
-  try {
-    const state: OAuthState = {
-      nonce: randomBytes(24).toString('base64url'),
-      verifier: randomBytes(48).toString('base64url'),
-      returnTo: safeReturnTo(req.query['returnTo']),
-      createdAt: Date.now()
-    };
-    res.setHeader('Set-Cookie', cookieHeader(GOOGLE_STATE_COOKIE, encryptCookie(state), 10 * 60));
+  return req.query['returnTo'];
+}
+
+function isBackupStartRequest(req: VercelRequest): boolean {
+  if (req.query['mode'] === 'backup') return true;
+  const path = String(req.url || '').split('?')[0];
+  return /\/backup-start\/?$/i.test(path);
+}
+
+export function createGoogleOAuthStartHandler(deps: GoogleOAuthStartDeps = DEFAULT_DEPS) {
+  return async function handler(req: VercelRequest, res: VercelResponse) {
+    res.setHeader('Allow', 'GET,POST,OPTIONS');
     res.setHeader('Cache-Control', 'no-store');
 
-    const scope = req.query['mode'] === 'backup' ? BACKUP_OAUTH_SCOPES : DRIVE_SCOPES;
-    const params = new URLSearchParams({
-      client_id: oauthClientId(),
-      redirect_uri: callbackUrl(req),
-      response_type: 'code',
-      scope,
-      state: state.nonce,
-      code_challenge: codeChallenge(state.verifier),
-      code_challenge_method: 'S256',
-      access_type: 'offline',
-      include_granted_scopes: 'true',
-      prompt: 'consent select_account'
-    });
-    return res.redirect(302, `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
-  } catch (error) {
-    console.error('[OAuth] Cannot start Google authorization:', error);
-    return res.status(500).json({ error: 'Google OAuth is not configured on the server.' });
-  }
+    if (req.method === 'OPTIONS') return res.status(204).end();
+
+    const backupMode = isBackupStartRequest(req);
+
+    if (req.method === 'GET') {
+      if (req.query['action'] === 'status') {
+        try {
+          const session = await deps.getSession(req, res);
+          return res.status(200).json({ authenticated: !!session });
+        } catch (error) {
+          console.error('[OAuth] Status check failed:', error);
+          return res.status(200).json({ authenticated: false });
+        }
+      }
+
+      if (backupMode) {
+        return res.status(403).json({
+          error: 'Luồng OAuth sao lưu yêu cầu xác thực quản trị qua POST.'
+        });
+      }
+
+      try {
+        const state: OAuthState = {
+          nonce: randomBytes(24).toString('base64url'),
+          verifier: randomBytes(48).toString('base64url'),
+          returnTo: safeReturnTo(req.query['returnTo']),
+          createdAt: Date.now(),
+          mode: 'drive',
+        };
+        res.setHeader('Set-Cookie', cookieHeader(GOOGLE_STATE_COOKIE, encryptCookie(state), 10 * 60));
+        return res.redirect(302, buildGoogleAuthorizeUrl(req, state, DRIVE_SCOPES));
+      } catch (error) {
+        console.error('[OAuth] Cannot start Google authorization:', error);
+        return res.status(500).json({ error: 'Google OAuth is not configured on the server.' });
+      }
+    }
+
+    if (req.method === 'POST') {
+      if (!backupMode) {
+        return res.status(405).json({ error: 'Method Not Allowed' });
+      }
+
+      const authorization: BackupAuthorization | null = await deps.authorizeBackup(
+        req,
+        res,
+        ['backup_create', 'backup_verify', 'backup_restore'],
+      );
+      if (!authorization) return;
+
+      try {
+        const state: OAuthState = {
+          nonce: randomBytes(24).toString('base64url'),
+          verifier: randomBytes(48).toString('base64url'),
+          returnTo: safeReturnTo(readReturnTo(req)),
+          createdAt: Date.now(),
+          mode: 'backup',
+          actorUid: authorization.actor.uid,
+        };
+        res.setHeader('Set-Cookie', cookieHeader(GOOGLE_STATE_COOKIE, encryptCookie(state), 10 * 60));
+        return res.status(200).json({ authUrl: buildGoogleAuthorizeUrl(req, state, BACKUP_OAUTH_SCOPES) });
+      } catch (error) {
+        console.error('[OAuth] Cannot start backup Google authorization:', error);
+        return res.status(500).json({ error: 'Google OAuth is not configured on the server.' });
+      }
+    }
+
+    return res.status(405).json({ error: 'Method Not Allowed' });
+  };
 }
+
+export default createGoogleOAuthStartHandler();

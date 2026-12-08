@@ -1,13 +1,13 @@
 import { Component, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { AppButtonComponent } from '../../shared/components/ui/button/button.component';
 import { AppPageHeaderComponent } from '../../shared/components/ui/page-header/page-header.component';
 
 @Component({
   selector: 'app-privacy-policy',
   standalone: true,
-  imports: [CommonModule, AppButtonComponent, AppPageHeaderComponent],
+  imports: [CommonModule, RouterLink, AppButtonComponent, AppPageHeaderComponent],
   template: `
     <div class="min-h-screen w-full bg-slate-50 dark:bg-slate-900 p-4 md:p-6 transition-colors duration-300">
       <div class="relative mx-auto w-full max-w-5xl">
@@ -27,184 +27,120 @@ import { AppPageHeaderComponent } from '../../shared/components/ui/page-header/p
             <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white mb-2 leading-tight">Chính sách bảo mật và quyền riêng tư</h2>
             <div class="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400 font-semibold">
               <i class="fa-regular fa-clock"></i>
-              <span>Cập nhật lần cuối: 30/07/2026</span>
+              <span>Cập nhật lần cuối: 08/12/2026</span>
             </div>
           </div>
 
           <div class="prose prose-slate dark:prose-invert max-w-none text-slate-600 dark:text-slate-300 space-y-6 text-sm sm:text-base leading-relaxed">
-            <p>
-              Chào mừng bạn đến với <strong>NAFIQPM6 LIMS Cloud</strong> (Hệ thống quản lý thông tin phòng thí nghiệm).
-              Chúng tôi cam kết bảo vệ tuyệt đối thông tin cá nhân và dữ liệu riêng tư của bạn. Chính sách bảo mật này giải thích chi tiết và minh bạch cách ứng dụng thu thập, sử dụng và bảo vệ dữ liệu khi bạn sử dụng các tính năng liên quan đến tài khoản và tích hợp Google API.
-            </p>
+            <p class="mb-3"><strong>NAFIQPM6 LIMS Cloud</strong> là hệ thống quản lý thông tin phòng thí nghiệm phục vụ hoạt động nội bộ của NAFIQPM6. Chính sách này công bố các dữ liệu hệ thống xử lý, mục đích sử dụng, nơi lưu trữ, phạm vi chia sẻ và cách thực hiện quyền của người có dữ liệu cá nhân.</p>
 
-            <!-- HIGHLIGHT SUMMARY BOX FOR USERS & GOOGLE VERIFICATION TEAM -->
-            <div class="bg-gradient-to-br from-blue-50 to-fuchsia-50 dark:from-slate-900 dark:to-blue-950/40 p-6 rounded-2xl border-2 border-blue-200 dark:border-blue-800/60 shadow-sm my-6">
-              <div class="flex items-center gap-3 mb-4">
-                <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center font-black shadow-md">
-                  <i class="fa-solid fa-circle-check text-xl"></i>
-                </div>
-                <div>
-                  <h3 class="text-base font-extrabold text-blue-950 dark:text-blue-200 m-0">Tóm Tắt Cam Kết Bảo Mật (Google OAuth Summary)</h3>
-                  <p class="text-xs text-blue-700 dark:text-blue-300 font-semibold m-0">Dành cho Người Dùng & Đội ngũ Kiểm duyệt Google Cloud</p>
-                </div>
-              </div>
-              <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs font-semibold">
-                <div class="bg-white/80 dark:bg-slate-800/80 p-3.5 rounded-2xl border border-blue-100 dark:border-blue-900/50">
-                  <span class="text-blue-600 dark:text-blue-400 font-bold block mb-1">🔑 Phạm Vi Truy Cập (Scope)</span>
-                  <code class="text-[11px] bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300 px-2 py-0.5 rounded font-mono font-bold border border-blue-200 dark:border-blue-800">drive.file</code>
-                  <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 mb-0 leading-normal">Chỉ thao tác với tệp do chính ứng dụng này tạo ra.</p>
-                </div>
-                <div class="bg-white/80 dark:bg-slate-800/80 p-3.5 rounded-2xl border border-blue-100 dark:border-blue-900/50">
-                  <span class="text-blue-600 dark:text-blue-400 font-bold block mb-1">📂 Nơi Lưu Trữ (Storage)</span>
-                  <span class="text-slate-800 dark:text-slate-200 font-bold">Thư mục Phòng Lab</span>
-                  <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 mb-0 leading-normal">Lưu trực tiếp vào thư mục dùng chung được cấp quyền.</p>
-                </div>
-                <div class="bg-white/80 dark:bg-slate-800/80 p-3.5 rounded-2xl border border-blue-100 dark:border-blue-900/50">
-                  <span class="text-blue-600 dark:text-blue-400 font-bold block mb-1">🛡️ Chia Sẻ Dữ Liệu</span>
-                  <span class="text-emerald-600 dark:text-emerald-400 font-bold">Cam Kết 0% Chia Sẻ</span>
-                  <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 mb-0 leading-normal">Không bán, truyền hay lưu trữ dữ liệu sang bên thứ ba.</p>
-                </div>
+            <div class="bg-blue-50 dark:bg-slate-900/50 p-6 rounded-2xl border border-blue-200 dark:border-blue-800 my-6">
+              <h3 class="text-base font-extrabold text-blue-950 dark:text-blue-200 mb-3">Tóm tắt quyền truy cập Google</h3>
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
+                <div><strong>Nghiệp vụ thường ngày</strong><p class="mt-1 mb-0"><code>drive.file</code> cho các tệp được cấp quyền.</p></div>
+                <div><strong>Sao lưu quản trị</strong><p class="mt-1 mb-0"><code>drive</code> và quyền chỉ đọc Apps Script.</p></div>
+                <div><strong>Chia sẻ tài liệu</strong><p class="mt-1 mb-0">Tệp tải lên có thể được xem bởi người có liên kết. Xem mục 3.</p></div>
               </div>
             </div>
 
-            <!-- Section 1 -->
             <div class="bg-slate-50 dark:bg-slate-900/50 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 my-6">
               <h3 class="text-lg font-extrabold text-slate-800 dark:text-white mb-3 flex items-center gap-2">
-                <i class="fa-solid fa-folder-open text-blue-600"></i> 1. Thu Thập Dữ Liệu và Quyền Truy Cập Google
+                <i class="fa-solid fa-folder-open text-blue-600" aria-hidden="true"></i> 1. Dữ liệu thu thập và mục đích xử lý
               </h3>
-              <p class="mb-3">
-                Hệ thống tích hợp Google Drive để phục vụ việc lưu trữ báo cáo kiểm nghiệm. Cụ thể:
-              </p>
-              <ul class="list-disc pl-5 space-y-3">
-                <li>
-                  <strong>Quyền truy cập thông thường:</strong> Ứng dụng chỉ được đọc, ghi và cập nhật các tệp do chính ứng dụng tạo hoặc được người dùng chủ động chọn. Quyền này <strong>KHÔNG</strong> cho phép ứng dụng tự ý đọc toàn bộ Google Drive của bạn.
-                </li>
-                <li>
-                  <strong>Sao lưu quản trị (tùy chọn):</strong> Chỉ khi quản trị viên chủ động chọn chức năng sao lưu toàn diện, hệ thống mới yêu cầu quyền truy cập rộng hơn để kiểm kê và sao lưu các tệp CoA, PDF, Google Docs, Google Sheets/Excel và thư mục mẫu đã có sẵn trên Drive. Quyền mở rộng này chỉ dùng cho tài khoản quản trị sao lưu; dữ liệu sao lưu được mã hóa trước khi tải lên thư mục lưu trữ riêng và không được cấp cho người dùng nghiệp vụ thông thường.
-                </li>
-                <li>
-                  Chức năng sao lưu quản trị cũng có thể yêu cầu quyền chỉ đọc đối với Apps Script để kiểm tra cấu hình và trạng thái triển khai hiện có; hệ thống không dùng quyền này để sửa mã nguồn hoặc thay đổi bản triển khai.
-                </li>
-                <li>
-                  <strong>Loại tệp tin tương tác:</strong> Ứng dụng chỉ tạo và làm việc với các tệp tin báo cáo kết quả thí nghiệm, chứng chỉ chất lượng (CoA) hoặc biểu mẫu SOP dưới dạng tệp Excel/PDF do người dùng chọn xuất.
-                </li>
-              </ul>
-            </div>
-
-            <!-- Section 2 -->
-            <div class="bg-slate-50 dark:bg-slate-900/50 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 my-6">
-              <h3 class="text-lg font-extrabold text-slate-800 dark:text-white mb-3 flex items-center gap-2">
-                <i class="fa-solid fa-gears text-blue-600"></i> 2. Mục Đích Sử Dụng Dữ Liệu
-              </h3>
-              <p>
-                Dữ liệu được Google cho phép truy cập chỉ được sử dụng phục vụ các chức năng nghiệp vụ cốt lõi sau:
-              </p>
-              <ul class="list-disc pl-5 mt-2 space-y-2">
-                <li>Tải các mẫu báo cáo tiêu chuẩn từ Google Drive xuống ứng dụng để xử lý tính toán.</li>
-                <li>Lưu trữ các kết quả phân tích phòng thí nghiệm dưới dạng tệp Excel hoặc PDF trực tiếp vào thư mục dùng chung của phòng thí nghiệm được phân quyền để phục vụ mục đích in ấn, tra cứu và lưu trữ hồ sơ.</li>
-                <li>Đọc tệp cấu hình tiêu chuẩn trên Drive để đồng bộ quy trình phân tích.</li>
-              </ul>
-            </div>
-
-            <!-- Section 3 -->
-            <div class="bg-slate-50 dark:bg-slate-900/50 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 my-6">
-              <h3 class="text-lg font-extrabold text-slate-800 dark:text-white mb-3 flex items-center gap-2">
-                <i class="fa-solid fa-lock text-blue-600"></i> 3. Lưu Trữ và Bảo Mật Dữ Liệu
-              </h3>
-              <p class="mb-3">
-                Chúng tôi áp dụng tiêu chuẩn an ninh cao nhất để bảo vệ thông tin xác thực của bạn:
-              </p>
               <ul class="list-disc pl-5 space-y-2">
-                <li>
-                  <strong>Mã truy cập Google:</strong> Mã truy cập được xử lý trực tiếp trong trình duyệt của người dùng hoặc trong vùng lưu trữ bảo mật đã mã hóa. Chúng tôi <strong>KHÔNG</strong> truyền, lưu trữ hay chia sẻ mã này trên bất kỳ máy chủ trung gian nào của bên thứ ba.
-                </li>
-                <li>
-                  <strong>Dữ liệu tệp tin:</strong> Toàn bộ tài liệu báo cáo của bạn được lưu trực tiếp vào thư mục lưu trữ dùng chung của phòng thí nghiệm được cấp quyền. Ứng dụng không sao lưu dữ liệu này ở các máy chủ khác ngoại trừ các cơ sở dữ liệu nội bộ được bảo mật phục vụ vận hành.
-                </li>
+                <li><strong>Tài khoản và phân quyền:</strong> mã tài khoản (UID), email hoặc tên đăng nhập nội bộ, tên hiển thị, ảnh đại diện, vai trò, quyền truy cập, thông tin xác thực và thời điểm hoạt động được dùng để đăng nhập, phê duyệt tài khoản, quản lý quyền và nhận diện người thao tác. Firebase Authentication quản lý thông tin xác thực và mật khẩu LIMS; mật khẩu này độc lập với mật khẩu Google.</li>
+                <li><strong>Dữ liệu nghiệp vụ:</strong> hồ sơ mẫu, yêu cầu phân tích, kết quả kiểm nghiệm, báo cáo, hóa chất, chất chuẩn, SOP, lịch trực, thông báo và nhật ký kiểm toán được xử lý để quản lý công việc, kiểm soát chất lượng, lập báo cáo, truy vết và khôi phục dữ liệu.</li>
+                <li><strong>Dữ liệu thiết bị và bảo mật:</strong> thông tin phiên đăng nhập, mã nhận thông báo đẩy, tùy chọn thiết bị và giao diện, địa chỉ IP và thông tin trình duyệt có thể được xử lý để duy trì phiên, vận hành hệ thống, phòng chống lạm dụng và hỗ trợ kỹ thuật.</li>
+                <li><strong>Đăng nhập QR:</strong> phiên chờ xác thực có thời hạn 5 phút; cơ chế giới hạn tần suất sử dụng giá trị băm SHA-256 từ địa chỉ IP.</li>
+                <li><strong>Camera:</strong> khi người dùng cho phép, trình quét mã sử dụng camera để giải mã QR/GS1 trên thiết bị. Chức năng quét không tải luồng ảnh hoặc video camera lên máy chủ.</li>
               </ul>
             </div>
 
-            <!-- Section 4 -->
-            <div class="bg-emerald-50/50 dark:bg-emerald-950/20 p-6 rounded-2xl border border-emerald-200 dark:border-emerald-900/50 my-6">
-              <h3 class="text-lg font-extrabold text-emerald-900 dark:text-emerald-200 mb-3 flex items-center gap-2">
-                <i class="fa-solid fa-shield-cat text-emerald-600"></i> 4. Cam Kết Không Chia Sẻ Thông Tin
-              </h3>
-              <p class="m-0 text-slate-700 dark:text-slate-300">
-                Chúng tôi tuyệt đối <strong>KHÔNG</strong> chia sẻ, bán, trao đổi hoặc chuyển giao thông tin cá nhân hay dữ liệu từ Google Drive của bạn cho bất kỳ bên thứ ba nào. Dữ liệu này chỉ thuộc sở hữu của phòng thí nghiệm và chỉ phục vụ việc vận hành chức năng ứng dụng theo hành động thực tế của bạn.
-              </p>
-            </div>
-
-            <!-- Section 5: Xoa tai khoan -->
-            <div class="bg-red-50/50 dark:bg-red-950/20 p-6 rounded-2xl border border-red-200 dark:border-red-900/50 my-6">
-              <h3 class="text-lg font-extrabold text-red-900 dark:text-red-200 mb-3 flex items-center gap-2">
-                <i class="fa-solid fa-user-slash text-red-600"></i> 5. Quyền Xóa và Ẩn Danh Hoá Tài Khoản
-              </h3>
-              <p class="mb-3">
-                Theo yêu cầu của Apple App Store và chính sách GDPR, bạn có quyền yêu cầu ẩn danh hoá thông tin cá nhân bất kỳ lúc nào.
-              </p>
-              <ul class="list-disc pl-5 space-y-2 mb-4">
-                <li><strong>Thông tin được ẩn danh hoá:</strong> Địa chỉ email và ảnh đại diện.</li>
-                <li><strong>Thông tin được giữ lại:</strong> Tên hiển thị và mã tài khoản được giữ để phục vụ lịch sử truy vết và tính toàn vẹn của dữ liệu kết quả kiểm nghiệm.</li>
-                <li><strong>Cách thực hiện:</strong> Vào <strong>Trang cá nhân → Quản lý Tài Khoản</strong> và bấm nút “Ẩn danh hoá thông tin cá nhân”.</li>
-                <li><strong>Hiệu lực tức thì:</strong> Sau khi xác nhận, hệ thống sẽ thực hiện trong vòng 60 giây.</li>
-              </ul>
-              <p class="text-sm text-slate-600 dark:text-slate-300">
-                Nếu bạn muốn xóa hoàn toàn tài khoản và toàn bộ dữ liệu liên quan, vui lòng liên hệ trực tiếp quản trị viên qua email bên dưới.
-              </p>
-            </div>
-
-            <!-- Section 6: Firebase/FCM -->
             <div class="bg-slate-50 dark:bg-slate-900/50 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 my-6">
               <h3 class="text-lg font-extrabold text-slate-800 dark:text-white mb-3 flex items-center gap-2">
-                <i class="fa-solid fa-fire text-orange-500"></i> 6. Dịch Vụ Firebase và Thông Báo Đẩy
+                <i class="fa-solid fa-cloud-arrow-up text-blue-600" aria-hidden="true"></i> 2. Quyền truy cập và sử dụng dữ liệu Google
               </h3>
-              <p class="mb-3">Hệ thống sử dụng các dịch vụ Google Firebase:</p>
+              <p class="mb-3">Tích hợp Google phục vụ lưu trữ và xem hồ sơ, tạo báo cáo và sao lưu theo chức năng người dùng lựa chọn. Các phạm vi quyền OAuth được yêu cầu gồm:</p>
               <ul class="list-disc pl-5 space-y-2">
-                <li><strong>Firebase Authentication:</strong> Hỗ trợ đăng nhập bằng Google hoặc Gmail/email và mật khẩu LIMS. Hai phương thức được liên kết về cùng một mã tài khoản; mật khẩu LIMS được Firebase bảo vệ bằng cơ chế băm một chiều và không phải mật khẩu Google.</li>
-                <li><strong>Cloud Firestore:</strong> Lưu trữ dữ liệu nghiệp vụ như kết quả kiểm nghiệm, số lượng và SOP. Toàn bộ dữ liệu thuộc sở hữu của phòng thí nghiệm NAFIQPM6.</li>
-                <li><strong>Firebase Cloud Messaging:</strong> Gửi thông báo đẩy nội bộ như cảnh báo hết hạn hoặc yêu cầu duyệt. Mã nhận thông báo được lưu trên thiết bị và trong cơ sở dữ liệu Firebase, chỉ dùng để gửi thông báo nội bộ và không chia sẻ bên ngoài.</li>
-                <li><strong>Vercel:</strong> Cung cấp hạ tầng triển khai ứng dụng. Vercel có thể lưu nhật ký truy cập, gồm địa chỉ IP và thông tin trình duyệt hoặc thiết bị, trong tối đa 30 ngày theo chính sách riêng của họ.</li>
+                <li><strong>Luồng thông thường:</strong> <code>drive.file</code>, cho phép xem, tạo, sửa hoặc xóa những tệp cụ thể được cấp quyền cho ứng dụng. Phạm vi này không cấp quyền truy cập toàn bộ Drive.</li>
+                <li><strong>Luồng sao lưu quản trị:</strong> <code>drive</code> cấp quyền rộng đối với Drive của tài khoản Google đã cấp phép; <code>script.projects.readonly</code> và <code>script.deployments.readonly</code> cho phép đọc mã nguồn, cấu hình dự án và thông tin triển khai Apps Script. Việc khởi tạo luồng này yêu cầu xác thực tài khoản và quyền sao lưu quản trị hợp lệ trên máy chủ, đồng thời gắn phiên trình duyệt với đúng tài khoản đã khởi tạo để kiểm kê, sao lưu, kiểm tra và khôi phục tài sản hệ thống.</li>
+                <li><strong>Tài liệu công khai:</strong> ứng dụng có thể sử dụng Drive API với API key để đọc thư mục, tải hoặc xuất tài liệu Google Docs/Sheets đã được công khai.</li>
+                <li><strong>Tạo báo cáo:</strong> Google Apps Script nhận dữ liệu phục vụ tạo báo cáo, thông tin người thực hiện/thẩm tra và Firebase ID Token để xác thực, truy xuất dữ liệu, điền biểu mẫu Google Docs và tạo PDF trên Google Drive.</li>
+              </ul>
+              <p class="mt-3 mb-0">Việc sử dụng thông tin nhận từ Google API phải tuân theo <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer" class="text-blue-600 dark:text-blue-400 font-bold hover:underline">Google API Services User Data Policy</a>, bao gồm các yêu cầu Limited Use (giới hạn sử dụng). Dữ liệu Google được sử dụng cho các chức năng đã công bố; không sử dụng để quảng cáo cá nhân hóa hoặc bán dữ liệu.</p>
+            </div>
+
+            <div class="bg-slate-50 dark:bg-slate-900/50 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 my-6">
+              <h3 class="text-lg font-extrabold text-slate-800 dark:text-white mb-3 flex items-center gap-2">
+                <i class="fa-solid fa-users text-blue-600" aria-hidden="true"></i> 3. Phạm vi truy cập và chia sẻ dữ liệu
+              </h3>
+              <ul class="list-disc pl-5 space-y-2">
+                <li><strong>Nội bộ:</strong> dữ liệu nghiệp vụ được truy cập theo quy tắc phân quyền của hệ thống. Hồ sơ người dùng trong Firestore chỉ có thể được đọc bởi chính chủ tài khoản hoặc các tài khoản đã đăng nhập và được phê duyệt (không áp dụng cho tài khoản đang chờ duyệt) để phục vụ danh bạ, nhận diện và quản lý công việc; hồ sơ có thể gồm thông tin liên hệ, vai trò và dữ liệu kỹ thuật của tài khoản.</li>
+                <li><strong>CoA và tệp tải qua chức năng Drive:</strong> trừ khi cấu hình tắt chia sẻ công khai hoặc tùy chọn tải lên chỉ định riêng tư, sau khi tải tệp lên thư mục cấu hình, ứng dụng thử cấp quyền xem cho bất kỳ ai có liên kết (không bật tìm kiếm công khai). Khi cấp quyền thành công, người có liên kết có thể xem tệp mà không cần đăng nhập LIMS, tùy chính sách Google Workspace. Không tải lên tệp không được phép chia sẻ theo hình thức này.</li>
+                <li><strong>Truy xuất công khai:</strong> người biết mã truy xuất có thể mở hồ sơ nghiệp vụ đã được đưa vào tập dữ liệu truy xuất công khai, bao gồm thông tin truy vết và tên người thực hiện nếu được ghi nhận. Hệ thống chặn truy vấn liệt kê tập dữ liệu này.</li>
+                <li><strong>Nhà cung cấp hạ tầng:</strong> Google (Firebase, Drive, Apps Script) và Vercel xử lý dữ liệu cần thiết để cung cấp dịch vụ. NCBI PubChem nhận tên hóa chất hoặc số CAS khi người dùng tra cứu từ trình duyệt. Các nhà cung cấp có thể xử lý thông tin kỹ thuật kết nối theo chính sách của họ.</li>
+                <li>Dữ liệu chỉ được cung cấp cho bên có thẩm quyền, nhà cung cấp phục vụ chức năng đã công bố hoặc theo yêu cầu pháp luật. Các dịch vụ đám mây có thể xử lý dữ liệu ngoài Việt Nam tùy cấu hình và hạ tầng của nhà cung cấp.</li>
               </ul>
             </div>
 
-            <!-- Section 7: Quyen kiem soat -->
             <div class="bg-slate-50 dark:bg-slate-900/50 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 my-6">
               <h3 class="text-lg font-extrabold text-slate-800 dark:text-white mb-3 flex items-center gap-2">
-                <i class="fa-solid fa-user-xmark text-blue-600"></i> 7. Quyền Kiểm Soát và Thu Hồi Quyền Truy Cập Google
+                <i class="fa-solid fa-lock text-blue-600" aria-hidden="true"></i> 4. Lưu trữ, bảo mật và sao lưu
               </h3>
-              <p>
-                Bạn có toàn quyền kiểm soát tài khoản của mình. Bạn có thể thu hồi quyền truy cập Google Drive bất kỳ lúc nào bằng cách:
-              </p>
-              <ol class="list-decimal pl-5 mt-2 space-y-2">
-                <li>Truy cập trang cài đặt bảo mật tài khoản Google của bạn tại: <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener" class="text-blue-600 font-bold hover:underline">My Account Permissions</a>.</li>
-                <li>Chọn ứng dụng <strong>NAFIQPM6 LIMS Cloud</strong>.</li>
-                <li>Nhấn nút <strong>Xóa quyền truy cập</strong>.</li>
-              </ol>
+              <ul class="list-disc pl-5 space-y-2">
+                <li><strong>Firebase:</strong> Authentication lưu thông tin xác thực, Firestore lưu hồ sơ tài khoản và nghiệp vụ; Firebase Cloud Messaging sử dụng mã thiết bị để gửi thông báo.</li>
+                <li><strong>Google OAuth:</strong> API backend trên Vercel trao đổi và làm mới mã truy cập với Google, có thể tải/xuất tệp theo yêu cầu. Phiên Drive thông thường và phiên sao lưu sử dụng cookie riêng, mã hóa AES-256-GCM, HttpOnly, Secure, SameSite=Lax với thời hạn tối đa 30 ngày; cookie trạng thái xác thực có thời hạn 10 phút. Luồng OAuth dự phòng có thể lưu mã truy cập và thời hạn trong sessionStorage. Sao lưu tự động có thể dùng mã làm mới được cấu hình bảo mật trên máy chủ.</li>
+                <li><strong>Vercel:</strong> vận hành giao diện và API backend, có thể ghi nhật ký kỹ thuật và truy cập. Thời gian lưu phụ thuộc cấu hình dịch vụ và chính sách của nhà cung cấp.</li>
+                <li><strong>Sao lưu quản trị:</strong> dữ liệu Firestore, hồ sơ Firebase Auth (có thể gồm giá trị băm và salt mật khẩu khi được cung cấp), tệp Drive và mã nguồn/thông tin triển khai Apps Script được sao lưu theo cấu hình. Các gói dữ liệu khôi phục được mã hóa AES-256-GCM; bản sao Google Workspace nguyên bản phục vụ khôi phục có thể được lưu riêng với quyền truy cập hạn chế. Sao lưu có thể chứa dữ liệu lịch sử trước thời điểm cập nhật hoặc ẩn danh hóa.</li>
+                <li>Hệ thống sử dụng xác thực, phân quyền, kết nối bảo mật và cơ chế sao lưu để giảm rủi ro truy cập trái phép, mất mát hoặc sửa đổi dữ liệu.</li>
+              </ul>
             </div>
 
-            <!-- Section 8: Lien he -->
-            <div class="border-t border-slate-200 dark:border-slate-700/80 pt-6 mt-8">
+            <div class="bg-slate-50 dark:bg-slate-900/50 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 my-6">
               <h3 class="text-lg font-extrabold text-slate-800 dark:text-white mb-3 flex items-center gap-2">
-                <i class="fa-solid fa-envelope-open-text text-blue-600"></i> 8. Liên Hệ Hỗ Trợ
+                <i class="fa-solid fa-mobile-screen text-blue-600" aria-hidden="true"></i> 5. Cookie, bộ nhớ thiết bị và thông báo
               </h3>
-              <p>
-                Nếu bạn có bất kỳ câu hỏi nào liên quan đến Chính sách Bảo mật này hoặc các vấn đề kỹ thuật khác, vui lòng liên hệ quản trị viên:
-              </p>
-              <div class="mt-4 p-4 bg-blue-50 dark:bg-slate-900 border border-blue-100 dark:border-slate-700/80 rounded-2xl flex items-center gap-3">
-                <div class="w-10 h-10 bg-blue-100 dark:bg-slate-800 rounded-xl flex items-center justify-center text-blue-600">
-                  <i class="fa-solid fa-envelope"></i>
-                </div>
-                <div>
-                  <div class="text-xs text-slate-400 dark:text-slate-500 font-semibold uppercase">Email liên hệ</div>
-                  <a href="mailto:chuannafi6@gmail.com" class="text-sm font-bold text-blue-600 dark:text-blue-400 hover:underline">chuannafi6&#64;gmail.com</a>
-                </div>
-              </div>
+              <ul class="list-disc pl-5 space-y-2">
+                <li>Cookie kỹ thuật phục vụ phiên Google OAuth và chống giả mạo yêu cầu xác thực.</li>
+                <li>localStorage, sessionStorage và IndexedDB lưu tùy chọn giao diện, chế độ thiết bị, thông tin phiên và bộ nhớ đệm đồng bộ theo tài khoản. Service Worker hỗ trợ bộ nhớ đệm tài nguyên ứng dụng và nhận thông báo nền.</li>
+                <li>Chế độ Máy dùng chung sử dụng phiên tạm và dọn dữ liệu phiên/cache theo cơ chế đăng xuất; trên máy tính, kể cả PWA trên máy tính, bộ đếm không hoạt động 30 phút có thể tự đăng xuất. Bộ đếm được tắt khi duy trì đăng nhập, trên thiết bị di động hoặc cửa sổ rộng không quá 768px. Chế độ Duy trì đăng nhập dành cho thiết bị cá nhân được bảo vệ.</li>
+                <li>Người dùng có thể quản lý thông báo trên từng thiết bị trong Cài đặt tài khoản → Thông báo hoặc thu hồi quyền thông báo/camera trong trình duyệt. Thông báo nội bộ quá 7 ngày thuộc diện dọn dẹp định kỳ; thời điểm xóa thực tế phụ thuộc lần chạy tác vụ.</li>
+              </ul>
+            </div>
+
+            <div class="bg-slate-50 dark:bg-slate-900/50 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 my-6">
+              <h3 class="text-lg font-extrabold text-slate-800 dark:text-white mb-3 flex items-center gap-2">
+                <i class="fa-solid fa-user-shield text-blue-600" aria-hidden="true"></i> 6. Lưu giữ dữ liệu và quyền của người dùng
+              </h3>
+              <p class="mb-3">Dữ liệu được lưu giữ theo mục đích nghiệp vụ, yêu cầu truy vết, quy định lưu trữ hồ sơ và cấu hình sao lưu. Bạn có thể liên hệ quản trị viên để yêu cầu cung cấp thông tin, truy cập, chỉnh sửa, xóa, hạn chế xử lý, phản đối xử lý hoặc rút lại sự đồng ý trong trường hợp áp dụng. Các yêu cầu được xem xét theo căn cứ xử lý và nghĩa vụ lưu giữ hồ sơ theo pháp luật.</p>
+              <ul class="list-disc pl-5 space-y-2">
+                <li><strong>Ẩn danh hóa tài khoản:</strong> vào <strong>Cài đặt tài khoản → Quyền riêng tư</strong>, chọn <strong>Ẩn danh hóa tài khoản</strong> và xác nhận. Sau khi API báo thành công, ứng dụng xóa mã thông báo đẩy cục bộ và thực hiện đăng xuất.</li>
+                <li>Email chính trong Firebase Auth và hồ sơ LIMS được thay bằng địa chỉ kỹ thuật; ảnh đại diện, cấu hình ảnh đại diện, danh sách mã nhận thông báo đẩy và quyền nghiệp vụ được loại bỏ. Tài khoản Firebase Auth bị vô hiệu hóa để chặn đăng nhập lại; hệ thống tiếp tục thu hồi phiên và gỡ phương thức đăng nhập liên kết. Nếu các bước bổ sung này thất bại, ứng dụng thông báo người dùng liên hệ quản trị viên. UID và tên hiển thị vẫn được giữ để phục vụ truy vết.</li>
+                <li>Thao tác này không tự động xóa nhật ký nghiệp vụ đã ghi nhận trước đó và dữ liệu trong các bản sao lưu lịch sử đã tạo.</li>
+                <li>Nếu cần xóa dữ liệu còn lưu hoặc hỗ trợ xử lý khác, hãy liên hệ quản trị viên qua email bên dưới.</li>
+                <li><strong>Thu hồi quyền Google:</strong> truy cập <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer" class="text-blue-600 dark:text-blue-400 font-bold hover:underline">trang quản lý quyền tài khoản Google</a>, chọn ứng dụng LIMS và thu hồi quyền truy cập. Việc thu hồi không tự xóa tài liệu đã tạo, quyền chia sẻ tệp hoặc bản sao lưu hiện có.</li>
+              </ul>
+            </div>
+
+            <div class="bg-slate-50 dark:bg-slate-900/50 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 my-6">
+              <h3 class="text-lg font-extrabold text-slate-800 dark:text-white mb-3 flex items-center gap-2">
+                <i class="fa-solid fa-file-lines text-blue-600" aria-hidden="true"></i> 7. Dữ liệu khi sử dụng công cụ AI bên ngoài
+              </h3>
+              <p class="mb-0">LIMS hỗ trợ tạo nội dung hướng dẫn và nhập kết quả TSV/Gemini hoặc nhận xét lịch trực do người dùng sao chép, dán. Nội dung có thể chứa tên, mã nhân sự và thống kê phân công. Khi người dùng chủ động đưa nội dung hoặc ảnh lịch trực sang công cụ AI ngoài LIMS, nhà cung cấp AI xử lý dữ liệu theo chính sách riêng. Chỉ sử dụng dữ liệu được phép chuyển giao và kiểm tra kết quả trước khi lưu vào LIMS.</p>
+            </div>
+
+            <div class="bg-slate-50 dark:bg-slate-900/50 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 my-6">
+              <h3 class="text-lg font-extrabold text-slate-800 dark:text-white mb-3 flex items-center gap-2">
+                <i class="fa-solid fa-envelope-open-text text-blue-600" aria-hidden="true"></i> 8. Cập nhật chính sách và liên hệ
+              </h3>
+              <p class="mb-0">Chính sách được cập nhật khi thay đổi tính năng hoặc yêu cầu pháp luật. Việc thực hiện quyền và nghĩa vụ bảo vệ dữ liệu cá nhân được xem xét theo pháp luật Việt Nam áp dụng, trong đó có Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15. Mọi yêu cầu về quyền riêng tư, sự cố bảo mật hoặc thông tin lưu giữ có thể gửi đến quản trị viên qua <a href="mailto:chuannafi6@gmail.com" class="text-blue-600 dark:text-blue-400 font-bold hover:underline">chuannafi6&#64;gmail.com</a>.</p>
             </div>
           </div>
         </div>
 
         <!-- Footer -->
-        <div class="text-center mt-8 text-xs text-slate-400 dark:text-slate-500 select-none">
+        <div class="text-center mt-8 text-xs text-slate-400 dark:text-slate-500">
+          <a routerLink="/terms-of-service" class="block mb-3 font-bold text-blue-600 dark:text-blue-400 hover:underline">Điều khoản sử dụng</a>
           &copy; {{year}} NAFIQPM6 LIMS Cloud. Bảo lưu mọi quyền.
         </div>
       </div>

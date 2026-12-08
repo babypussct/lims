@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 import type { VercelRequest, VercelResponse } from './vercel-types.js';
 
 export const GOOGLE_SESSION_COOKIE = 'lims_google_oauth';
+export const GOOGLE_BACKUP_SESSION_COOKIE = 'lims_google_backup_oauth';
 export const GOOGLE_STATE_COOKIE = 'lims_google_oauth_state';
 export const DRIVE_SCOPES = 'https://www.googleapis.com/auth/drive.file';
 /** Full Drive scope is deliberately restricted to the administrator backup flow. */
@@ -18,6 +19,8 @@ export interface GoogleSession {
   refreshToken?: string;
   expiresAt: number;
   scope?: string;
+  mode?: 'drive' | 'backup';
+  actorUid?: string;
 }
 
 export interface OAuthState {
@@ -25,6 +28,8 @@ export interface OAuthState {
   verifier: string;
   returnTo: string;
   createdAt: number;
+  mode?: 'drive' | 'backup';
+  actorUid?: string;
 }
 
 function requiredEnv(name: string): string {
@@ -114,20 +119,45 @@ export function codeChallenge(verifier: string): string {
   return createHash('sha256').update(verifier).digest('base64url');
 }
 
-export function setGoogleSession(res: VercelResponse, session: GoogleSession): void {
-  res.setHeader('Set-Cookie', cookieHeader(GOOGLE_SESSION_COOKIE, encryptCookie(session), 30 * 24 * 60 * 60));
+export function buildGoogleAuthorizeUrl(
+  req: VercelRequest,
+  state: Pick<OAuthState, 'nonce' | 'verifier'>,
+  scope: string,
+): string {
+  const params = new URLSearchParams({
+    client_id: oauthClientId(),
+    redirect_uri: callbackUrl(req),
+    response_type: 'code',
+    scope,
+    state: state.nonce,
+    code_challenge: codeChallenge(state.verifier),
+    code_challenge_method: 'S256',
+    access_type: 'offline',
+    include_granted_scopes: 'false',
+    prompt: 'consent select_account',
+  });
+  return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
 }
 
-export function readGoogleSession(req: VercelRequest): GoogleSession | null {
-  return decryptCookie<GoogleSession>(readCookie(req, GOOGLE_SESSION_COOKIE));
+export function setGoogleSession(res: VercelResponse, session: GoogleSession): void {
+  const name = session.mode === 'backup' ? GOOGLE_BACKUP_SESSION_COOKIE : GOOGLE_SESSION_COOKIE;
+  res.setHeader('Set-Cookie', cookieHeader(name, encryptCookie(session), 30 * 24 * 60 * 60));
+}
+
+export function readGoogleSession(req: VercelRequest, mode: 'drive' | 'backup' = 'drive'): GoogleSession | null {
+  const name = mode === 'backup' ? GOOGLE_BACKUP_SESSION_COOKIE : GOOGLE_SESSION_COOKIE;
+  return decryptCookie<GoogleSession>(readCookie(req, name));
 }
 
 export async function getValidGoogleSession(
   req: VercelRequest,
-  res: VercelResponse
+  res: VercelResponse,
+  mode: 'drive' | 'backup' = 'drive',
 ): Promise<GoogleSession | null> {
-  const session = readGoogleSession(req);
+  const session = readGoogleSession(req, mode);
   if (!session) return null;
+  if (mode === 'backup' && (session.mode !== 'backup' || !session.actorUid)) return null;
+  if (mode === 'drive' && (session.mode === 'backup' || (session.scope || '').split(/\s+/).includes(BACKUP_DRIVE_SCOPES))) return null;
   if (session.expiresAt > Date.now() + 60_000) return session;
   if (!session.refreshToken) return null;
 
@@ -144,11 +174,15 @@ export async function getValidGoogleSession(
   });
   if (!response.ok) return null;
   const token = await response.json() as { access_token: string; expires_in?: number; scope?: string };
+  if (!token.access_token) return null;
+  if (mode === 'drive' && (token.scope || session.scope || '').split(/\s+/).includes(BACKUP_DRIVE_SCOPES)) return null;
   const refreshed: GoogleSession = {
     accessToken: token.access_token,
     refreshToken: session.refreshToken,
     expiresAt: Date.now() + (token.expires_in || 3600) * 1000,
-    scope: token.scope || session.scope
+    scope: token.scope || session.scope,
+    ...(session.mode ? { mode: session.mode } : {}),
+    ...(session.actorUid ? { actorUid: session.actorUid } : {}),
   };
   setGoogleSession(res, refreshed);
   return refreshed;

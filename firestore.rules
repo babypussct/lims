@@ -231,6 +231,16 @@ service cloud.firestore {
         ['manager', 'staff'].hasAny([getUserProfile(appId).get('role', 'pending')]);
     }
 
+    function isApprovedUser(appId) {
+      return userExists(appId) &&
+        getUserProfile(appId).get('accountAnonymizedAt', null) == null &&
+        ['manager', 'staff', 'viewer'].hasAny([getUserProfile(appId).get('role', 'pending')]);
+    }
+
+    function isSignedInForApp(appId) {
+      return isSignedIn() && (!userExists(appId) || getUserProfile(appId).get('accountAnonymizedAt', null) == null);
+    }
+
     function canUseSopWorkspace(appId) {
       return isActiveUser(appId) && hasPermission(appId, 'sop_view');
     }
@@ -1501,10 +1511,10 @@ service cloud.firestore {
 
     // --- CAU HINH HE THONG VA VAI TRO ---
     
-    // Moi nguoi dung da dang nhap deu co the doc thong tin co ban de hien thi avatar,
-    // nhung chi nguoi dung do hoac Manager moi duoc phep chinh sua
+    // Chi tai khoan da duoc phe duyet (manager/staff/viewer) hoac chinh chu ho so moi duoc doc,
+    // tranh de tai khoan pending hoac Auth chua duyet liet ke danh ba nguoi dung.
     match /artifacts/{appId}/users/{uid} {
-      allow read: if isSignedIn();
+      allow read: if isSignedIn() && (request.auth.uid == uid || isApprovedUser(appId));
       allow create: if isSignedIn() && request.auth.uid == uid &&
         request.resource.data.role == 'pending' &&
         request.resource.data.get('permissions', []).size() == 0 &&
@@ -1519,12 +1529,14 @@ service cloud.firestore {
             request.resource.data.get('role', 'pending') != 'manager'
           )
         ) &&
+        resource.data.get('accountAnonymizedAt', null) == null &&
         resource.data.get('protectedAdmin', false) == false &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'role', 'roleId', 'permissions', 'customPermissions'
         ])
       ) || (
         isSignedIn() && request.auth.uid == uid &&
+        resource.data.get('accountAnonymizedAt', null) == null &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'photoURL', 'avatarStyle', 'fcmTokens', 'email', 'displayName', 'lastSeen', 'lastLogin',
           'localPasswordConfigured', 'localPasswordConfiguredAt', 'lastPasswordChangedAt'
@@ -1559,17 +1571,17 @@ service cloud.firestore {
 
     // Cau hinh nhom vai tro dong (Roles Config)
     match /artifacts/{appId}/roles_config/{roleId} {
-      allow read: if isSignedIn();
+      allow read: if isSignedInForApp(appId);
       allow write: if isManager(appId) || hasPermission(appId, 'user_manage');
     }
 
     // Metadata he thong va Cau hinh chung
     match /artifacts/{appId}/system/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isSignedInForApp(appId);
       allow write: if isManager(appId) || hasPermission(appId, 'system_manage');
     }
     match /artifacts/{appId}/config/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isSignedInForApp(appId);
       allow create: if (
         isManager(appId) ||
         (docId == 'system' && hasPermission(appId, 'system_manage')) ||
@@ -1620,11 +1632,11 @@ service cloud.firestore {
       );
     }
     match /artifacts/{appId}/sample_description_master/{itemId} {
-      allow read: if isSignedIn();
+      allow read: if isSignedInForApp(appId);
       allow write: if isManager(appId) || hasPermission(appId, 'master_data_manage') || hasPermission(appId, 'sop_edit');
     }
     match /artifacts/{appId}/system_updates/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isSignedInForApp(appId);
       allow write: if isManager(appId) || hasPermission(appId, 'system_manage');
     }
     match /artifacts/{appId}/stats/{docId} {
@@ -1651,13 +1663,13 @@ service cloud.firestore {
       allow delete: if isManager(appId);
     }
     match /artifacts/{appId}/notifications/{docId} {
-      allow read: if isSignedIn() && resource.data.recipientUid == request.auth.uid;
+      allow read: if isSignedInForApp(appId) && resource.data.recipientUid == request.auth.uid;
       allow create: if false; // Chi Firebase Admin trong /api/notifications duoc tao
-      allow update: if isSignedIn() &&
+      allow update: if isSignedInForApp(appId) &&
         resource.data.recipientUid == request.auth.uid &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']) &&
         request.resource.data.isRead == true;
-      allow delete: if isSignedIn() && resource.data.recipientUid == request.auth.uid;
+      allow delete: if isSignedInForApp(appId) && resource.data.recipientUid == request.auth.uid;
     }
     match /artifacts/{appId}/auth_sessions/{sessionId} {
       // [SECURITY FIX 2026-07-30] P0: Collection này KHÔNG cho phép client trực tiếp đọc/ghi.
@@ -2653,7 +2665,7 @@ service cloud.firestore {
       allow delete: if false;
     }
     match /artifacts/{appId}/daily_checklists/{analysisDate} {
-      allow read: if isSignedIn();
+      allow read: if isSignedInForApp(appId);
       allow create: if isManager(appId) ||
         hasPermission(appId, 'batch_run') ||
         validSopReassignmentDailyChecklistCreate(appId, analysisDate) || validSopSplitChecklistCreate(appId, analysisDate);
@@ -2663,13 +2675,13 @@ service cloud.firestore {
       allow delete: if isManager(appId) || hasPermission(appId, 'batch_run');
     }
     match /artifacts/{appId}/duty_staff/{staffId} {
-      allow read: if isSignedIn();
+      allow read: if isSignedInForApp(appId);
       allow create: if canManageDutySchedule(appId) && validDutyStaffCreate(appId);
       allow update: if canManageDutySchedule(appId) && validDutyStaffUpdate(appId);
       allow delete: if false;
     }
     match /artifacts/{appId}/duty_schedules/{scheduleDate} {
-      allow read: if isSignedIn();
+      allow read: if isSignedInForApp(appId);
       allow create: if canManageDutySchedule(appId) && validDutyScheduleCreate(scheduleDate);
       allow update: if canManageDutySchedule(appId) && validDutyScheduleUpdate(scheduleDate);
       allow delete: if false;
@@ -2677,7 +2689,7 @@ service cloud.firestore {
     // Append-only AI reviews: every signed-in person sees published records;
     // only duty managers can publish new versions for an existing staff member.
     match /artifacts/{appId}/duty_ai_profiles/{staffId}/reviews/{reviewId} {
-      allow read: if isSignedIn();
+      allow read: if isSignedInForApp(appId);
       allow create: if canManageDutySchedule(appId) && validDutyAiReviewCreate(appId, staffId);
       allow update, delete: if false;
     }
@@ -2726,23 +2738,23 @@ service cloud.firestore {
 
     // Thu vien Target Master
     match /artifacts/{appId}/target_groups/{tgId} {
-      allow read: if isSignedIn();
+      allow read: if isSignedInForApp(appId);
       allow write: if isManager(appId) || hasPermission(appId, 'master_data_manage') || hasPermission(appId, 'sop_edit');
     }
     match /artifacts/{appId}/master_targets/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isSignedInForApp(appId);
       allow write: if isManager(appId) || hasPermission(appId, 'master_data_manage');
     }
     match /artifacts/{appId}/master_analytes/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isSignedInForApp(appId);
       allow write: if isManager(appId) || hasPermission(appId, 'master_data_manage');
     }
     match /artifacts/{appId}/matrix_types/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isSignedInForApp(appId);
       allow write: if isManager(appId) || hasPermission(appId, 'master_data_manage');
     }
     match /artifacts/{appId}/master_devices/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isSignedInForApp(appId);
       allow write: if isManager(appId) || hasPermission(appId, 'master_data_manage');
     }
 

@@ -2,7 +2,7 @@ import type { VercelRequest, VercelResponse } from '../../_lib/vercel-types.js';
 import {
   callbackUrl, clearCookieHeader, decryptCookie, GOOGLE_STATE_COOKIE,
   OAuthState, oauthClientId, oauthClientSecret, readCookie, requestOrigin,
-  readGoogleSession, safeReturnTo, setGoogleSession
+  safeReturnTo, setGoogleSession
 } from '../../_lib/google-oauth.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -11,7 +11,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const state = decryptCookie<OAuthState>(readCookie(req, GOOGLE_STATE_COOKIE));
   const returnedState = typeof req.query['state'] === 'string' ? req.query['state'] : '';
   const code = typeof req.query['code'] === 'string' ? req.query['code'] : '';
-  if (!state || Date.now() - state.createdAt > 10 * 60 * 1000 || state.nonce !== returnedState || !code) {
+  if (
+    !state ||
+    Date.now() - state.createdAt > 10 * 60 * 1000 ||
+    state.nonce !== returnedState ||
+    !code ||
+    (state.mode === 'backup' && !state.actorUid)
+  ) {
     return res.status(400).send('Invalid or expired OAuth state. Please return to LIMS and try again.');
   }
 
@@ -38,9 +44,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     setGoogleSession(res, {
       accessToken: token.access_token,
-      refreshToken: token.refresh_token || readGoogleSession(req)?.refreshToken,
+      refreshToken: token.refresh_token,
       expiresAt: Date.now() + (token.expires_in || 3600) * 1000,
-      scope: token.scope
+      scope: token.scope,
+      mode: state.mode === 'backup' ? 'backup' : 'drive',
+      ...(state.actorUid ? { actorUid: state.actorUid } : {}),
     });
     const existing = res.getHeader('Set-Cookie');
     const cookies = Array.isArray(existing) ? existing : existing ? [String(existing)] : [];

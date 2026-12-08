@@ -29,4 +29,16 @@ describe('account anonymization contract', () => {
     assert.match(source, /process\.env\['APP_ID'\]\s*\|\|\s*'lims-cloud-fixed'/);
     assert.doesNotMatch(source, /\|\|\s*'default'/);
   });
+
+  it('verifies revocation, disables the Auth account, clears fcmTokens, revokes sessions, and unlinks providers', () => {
+    assert.match(source, /verifyIdToken\(idToken,\s*true\)/);
+    assert.match(source, /disabled:\s*true/);
+    assert.match(source, /disabled:\s*originalAuthProfile\.disabled/);
+    assert.match(source, /fcmTokens:\s*\[\]/);
+    assert.match(source, /role:\s*'pending'/);
+    assert.match(source, /permissions:\s*\[\]/);
+    assert.match(source, /customPermissions:\s*\[\]/);
+    assert.match(source, /revokeRefreshTokens\(uid\)/);
+    assert.match(source, /providersToUnlink/);
+  });
 });

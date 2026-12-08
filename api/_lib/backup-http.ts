@@ -104,7 +104,7 @@ export async function backupStatusHandler(req: VercelRequest, res: VercelRespons
     let driveAccessSource: string | null = null;
     let driveScope = '';
     try {
-      const access = await getBackupDriveAccess(req, res);
+      const access = await getBackupDriveAccess(req, res, authorization.actor.uid);
       driveAccess = Boolean(access?.accessToken);
       driveAccessSource = access?.source || null;
       driveScope = access?.scope || '';
@@ -179,7 +179,7 @@ export async function backupListHandler(req: VercelRequest, res: VercelResponse)
   const authorization = await requireBackupAuthorization(req, res, ['backup_create', 'backup_verify', 'backup_restore']);
   if (!authorization) return;
   try {
-    const access = await getBackupDriveAccess(req, res);
+    const access = await getBackupDriveAccess(req, res, authorization.actor.uid);
     if (!access) {
       return res.status(200).json({
         backups: [],
@@ -261,7 +261,7 @@ export async function backupCreateHandler(req: VercelRequest, res: VercelRespons
   let session: BackupSession | undefined;
   let sessionStore: BackupSessionStore | undefined;
   try {
-    const access = await getBackupDriveAccess(req, res);
+    const access = await getBackupDriveAccess(req, res, authorization.actor.uid);
     if (!access) return res.status(503).json({ error: 'Chưa kết nối Google Drive backup. Hãy đăng nhập Google hoặc cấu hình refresh token dành riêng cho backup.' });
     const body = bodyObject(req);
     const releaseVersion = typeof body['releaseVersion'] === 'string'
@@ -440,7 +440,7 @@ export async function backupInspectHandler(req: VercelRequest, res: VercelRespon
   const backupFolderId = requestedFolderId(req);
   if (!validDriveFolderId(backupFolderId)) return res.status(400).json({ error: 'backupFolderId không hợp lệ.' });
   try {
-    const access = await getBackupDriveAccess(req, res);
+    const access = await getBackupDriveAccess(req, res, authorization.actor.uid);
     if (!access) return res.status(503).json({ error: 'Chưa kết nối Google Drive backup.' });
     const loaded = await loadBackupManifest(new DriveBackupClient(access.accessToken), backupFolderId, backupEncryptionKey());
     return res.status(200).json(loaded);
@@ -460,7 +460,7 @@ export async function backupVerifyHandler(req: VercelRequest, res: VercelRespons
   const backupFolderId = requestedFolderId(req);
   if (!validDriveFolderId(backupFolderId)) return res.status(400).json({ error: 'backupFolderId không hợp lệ.' });
   try {
-    const access = await getBackupDriveAccess(req, res);
+    const access = await getBackupDriveAccess(req, res, authorization.actor.uid);
     if (!access) return res.status(503).json({ error: 'Chưa kết nối Google Drive backup.' });
     const key = backupEncryptionKey();
     const client = new DriveBackupClient(access.accessToken);
@@ -576,7 +576,7 @@ export async function backupRestoreHandler(req: VercelRequest, res: VercelRespon
     return res.status(400).json({ error: 'FULL_REPLACE cần confirmation = FULL_REPLACE_LIMS.' });
   }
   try {
-    const access = await getBackupDriveAccess(req, res);
+    const access = await getBackupDriveAccess(req, res, authorization.actor.uid);
     if (!access) return res.status(503).json({ error: 'Chưa kết nối Google Drive backup.' });
     const key = backupEncryptionKey();
     const client = new DriveBackupClient(access.accessToken);

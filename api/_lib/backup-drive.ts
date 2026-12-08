@@ -80,15 +80,21 @@ export function driveTemplateIds(): string[] {
     .filter(value => /^[A-Za-z0-9_-]+$/.test(value)))];
 }
 
-export async function getBackupDriveAccess(req: VercelRequest, res: VercelResponse): Promise<DriveAccess | null> {
+export async function getBackupDriveAccess(
+  req: VercelRequest,
+  res: VercelResponse,
+  expectedActorUid: string,
+): Promise<DriveAccess | null> {
   let browserAccess: DriveAccess | undefined;
   try {
-    const session = await getValidGoogleSession(req, res);
+    const session = await getValidGoogleSession(req, res, 'backup');
     const scopes = new Set((session?.scope || '').split(/\s+/).filter(Boolean));
+    const actorMatches = !!expectedActorUid && session?.actorUid === expectedActorUid;
+    const modeAllowed = session?.mode === 'backup';
     // drive.file is sufficient for the normal report uploader but cannot
     // enumerate arbitrary pre-existing CoA/template files. Backup therefore
-    // accepts only a full Drive grant in the browser session.
-    if (session?.accessToken && scopes.has('https://www.googleapis.com/auth/drive')) {
+    // accepts only a full Drive grant in the browser session bound to the caller.
+    if (session?.accessToken && scopes.has('https://www.googleapis.com/auth/drive') && actorMatches && modeAllowed) {
       browserAccess = { accessToken: session.accessToken, source: 'browser-session', scope: session.scope };
       // A browser session that can enumerate Drive but cannot read the live
       // Apps Script project must not shadow a correctly scoped server token.

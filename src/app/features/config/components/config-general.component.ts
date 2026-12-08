@@ -129,7 +129,7 @@ export class ConfigGeneralComponent implements OnInit, OnDestroy {
   backupStatus = signal<BackupStatusResponse | null>(null);
   backupList = signal<BackupListItem[]>([]);
   backupSelectedId = signal('');
-  backupBusy = signal<'idle' | 'status' | 'list' | 'create' | 'verify' | 'dry-run' | 'restore'>('idle');
+  backupBusy = signal<'idle' | 'oauth' | 'status' | 'list' | 'create' | 'verify' | 'dry-run' | 'restore'>('idle');
   backupLastCreate = signal<BackupCreateResponse | null>(null);
   backupLastVerification = signal<BackupVerificationResponse | null>(null);
   backupLastRestore = signal<RestoreResponse | null>(null);
@@ -382,9 +382,20 @@ export class ConfigGeneralComponent implements OnInit, OnDestroy {
     }
   }
 
-  connectBackupDrive() {
+  async connectBackupDrive() {
+    if (this.backupBusy() !== 'idle') return;
     const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-    window.location.assign(`/api/oauth/google/start?mode=backup&returnTo=${encodeURIComponent(returnTo)}`);
+    this.backupBusy.set('oauth');
+    try {
+      const { authUrl } = await this.backupService.startBackupDriveOAuth(returnTo);
+      if (!authUrl || !authUrl.startsWith('https://accounts.google.com/')) {
+        throw new Error('Máy chủ không trả về liên kết xác thực Google hợp lệ.');
+      }
+      window.location.assign(authUrl);
+    } catch (error) {
+      this.toast.show(this.backupErrorMessage(error), 'error');
+      if (this.backupBusy() === 'oauth') this.backupBusy.set('idle');
+    }
   }
 
   async createComprehensiveBackup() {
@@ -531,6 +542,7 @@ export class ConfigGeneralComponent implements OnInit, OnDestroy {
 
   backupBusyLabel(): string {
     switch (this.backupBusy()) {
+      case 'oauth': return 'Đang mở xác thực Google Drive...';
       case 'status': return 'Đang kiểm tra cấu hình...';
       case 'list': return 'Đang đọc danh sách bản sao lưu...';
       case 'create': return 'Đang tạo bản sao lưu toàn diện...';

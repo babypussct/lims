@@ -325,7 +325,7 @@
                                 <div class="font-bold flex items-center gap-1.5"><i class="fa-solid fa-triangle-exclamation text-amber-600"></i> Cần hoàn tất cấu hình triển khai</div>
                                 <div class="mt-0.5 text-xs">Sao lưu tự động chưa được thiết lập đầy đủ. Hãy hoàn tất cấu hình mã hóa và kết nối Google Drive.</div>
                             </div>
-                            <app-button size="sm" (click)="connectBackupDrive()" class="shrink-0">
+                            <app-button size="sm" (click)="connectBackupDrive()" [disabled]="backupBusy() !== 'idle'" [loading]="backupBusy() === 'oauth'" class="shrink-0">
                                 <i class="fa-brands fa-google-drive mr-1"></i> Kết nối Drive
                             </app-button>
                         </div>

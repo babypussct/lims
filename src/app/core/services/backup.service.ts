@@ -246,6 +246,13 @@ export class BackupService {
     return this.request<BackupListResponse>('/api/backup/list');
   }
 
+  startBackupDriveOAuth(returnTo: string): Promise<{ authUrl: string }> {
+    return this.request<{ authUrl: string }>('/api/oauth/google/backup-start', {
+      method: 'POST',
+      body: JSON.stringify({ returnTo }),
+    });
+  }
+
   async createBackup(
     releaseVersion?: string,
     initialBackupFolderId?: string,

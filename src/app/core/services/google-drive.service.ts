@@ -478,14 +478,14 @@ export class GoogleDriveService {
    * @param fileName - Desired filename on Drive (e.g., "CoA_Sulfadiazine_BCBW123.pdf")
    * @returns Preview URL: https://drive.google.com/file/d/{id}/preview
    */
-  async uploadFile(file: File, fileName: string): Promise<string> {
+  async uploadFile(file: File, fileName: string, options?: { sharePublicly?: boolean }): Promise<string> {
     await this.ensureInitialized();
     const token = await this.requestAccessToken();
 
     const fileId = await this.uploadToDrive(file, fileName, token);
 
-    // Set permission (non-fatal if fails)
-    await this.setPublicPermission(fileId, token);
+    // Set permission (non-fatal if fails; allowFileDiscovery stays false)
+    if (options?.sharePublicly ?? ((environment as any).googleDrive?.shareUploadedFilesPublicly !== false)) { await this.setPublicPermission(fileId, token); }
 
     return `https://drive.google.com/file/d/${fileId}/preview`;
   }
@@ -567,7 +567,7 @@ export class GoogleDriveService {
             Authorization: `Bearer ${token}`,
             'Content-Type': 'application/json'
           },
-          body: JSON.stringify({ role: 'reader', type: 'anyone' })
+          body: JSON.stringify({ role: 'reader', type: 'anyone', allowFileDiscovery: false })
         }
       );
       if (!res.ok) {

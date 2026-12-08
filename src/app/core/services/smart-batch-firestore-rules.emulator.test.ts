@@ -3886,3 +3886,41 @@ test('results integrity: privilege separation blocks worksheet bypass, enforces 
   })).acquired, true);
   assert.equal(await svcB.releaseLock(raceId), true);
 });
+
+test('pending and unapproved users cannot read other user profiles while approved directory readers can, and anonymized profiles block self-updates', async () => {
+  const orphanDb = env.authenticatedContext('orphan-auth-uid', { email: 'orphan@example.test' }).firestore();
+  const pendingDb = dbFor(users.pending);
+  const viewerDb = dbFor(users.viewer);
+  const staffDb = dbFor(users.staffDefault);
+
+  // Pending and unprovisioned accounts can only check their own profile document.
+  await assertSucceeds(getDoc(doc(pendingDb, `artifacts/${APP_ID}/users/${users.pending.uid}`)));
+  await assertSucceeds(getDoc(doc(orphanDb, `artifacts/${APP_ID}/users/orphan-auth-uid`)));
+
+  // Pending and unprovisioned accounts must not read other users or enumerate the directory.
+  await assertFails(getDoc(doc(pendingDb, `artifacts/${APP_ID}/users/${users.staffDefault.uid}`)));
+  await assertFails(getDocs(collection(pendingDb, `artifacts/${APP_ID}/users`)));
+  await assertFails(getDoc(doc(orphanDb, `artifacts/${APP_ID}/users/${users.staffDefault.uid}`)));
+  await assertFails(getDocs(collection(orphanDb, `artifacts/${APP_ID}/users`)));
+
+  // Approved accounts (viewer, staff, manager) retain directory read access.
+  await assertSucceeds(getDoc(doc(viewerDb, `artifacts/${APP_ID}/users/${users.staffDefault.uid}`)));
+  await assertSucceeds(getDocs(collection(staffDb, `artifacts/${APP_ID}/users`)));
+
+  // An anonymized profile cannot be mutated by client self-update even if a cached token exists.
+  const anonUid = 'anonymized-user-1';
+  await env.withSecurityRulesDisabled(async context => {
+    await setDoc(doc(context.firestore(), `artifacts/${APP_ID}/users/${anonUid}`), {
+      email: `deleted_${anonUid}@anonymized.lims`,
+      displayName: 'Anonymized User',
+      role: 'pending',
+      accountAnonymizedAt: '2026-12-08T00:00:00.000Z',
+    });
+  });
+  const anonDb = env.authenticatedContext(anonUid, { email: `deleted_${anonUid}@anonymized.lims` }).firestore();
+  await assertFails(getDocs(collection(anonDb, `artifacts/${APP_ID}/users`)));
+  await assertFails(getDoc(doc(anonDb, `artifacts/${APP_ID}/reference_standards/std-requester`)));
+  await assertFails(updateDoc(doc(anonDb, `artifacts/${APP_ID}/users/${anonUid}`), {
+    photoURL: 'https://example.test/restored.png',
+  }));
+});

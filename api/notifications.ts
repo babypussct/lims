@@ -112,7 +112,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     initializeFirebaseAdminIfNeeded();
 
-    const decoded = await getAuth().verifyIdToken(idToken);
+    const decoded = await getAuth().verifyIdToken(idToken, true);
     const db = getFirestore();
     const appId = typeof body.appId === 'string' ? body.appId : 'lims-cloud-fixed';
     const profileRef = db.doc(`artifacts/${appId}/users/${decoded.uid}`);
@@ -120,6 +120,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!profileSnap.exists) return res.status(403).json({ error: 'Tài khoản không thuộc hệ thống này.' });
 
     const profile = profileSnap.data() || {};
+    if (profile['accountAnonymizedAt'] != null) return res.status(403).json({ error: 'Tài khoản đã bị vô hiệu hóa.' });
     const isManager = profile['role'] === 'manager';
     const directPermissions = [
       ...(Array.isArray(profile['permissions']) ? profile['permissions'] : []),

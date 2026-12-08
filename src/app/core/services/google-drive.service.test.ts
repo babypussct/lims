@@ -188,3 +188,57 @@ test('exports Google Workspace files through the same-origin Drive proxy', async
     });
   }
 });
+
+test('uploadFile skips public sharing when sharePublicly is false and disables discovery otherwise', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalSessionStorage = globalThis.sessionStorage;
+  const requests: { url: string; method: string; body?: string }[] = [];
+
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    configurable: true,
+    value: createSessionStorageMock(),
+  });
+
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method || 'GET';
+    requests.push({
+      url,
+      method,
+      body: typeof init?.body === 'string' ? init.body : undefined,
+    });
+    if (url.includes('/upload/drive/v3/files')) {
+      return new Response(JSON.stringify({ id: 'uploaded-file-1', name: 'CoA_Test.pdf' }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ id: 'anyoneWithLink' }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const service = new GoogleDriveService();
+    (service as any).initialized = true;
+    service.setAccessToken('test-token', 3600);
+    const file = new File(['%PDF-1.4'], 'CoA_Test.pdf', { type: 'application/pdf' });
+
+    const privatePreview = await service.uploadFile(file, 'CoA_Test.pdf', { sharePublicly: false });
+    assert.equal(privatePreview, 'https://drive.google.com/file/d/uploaded-file-1/preview');
+    assert.equal(requests.length, 1);
+
+    requests.length = 0;
+    const sharedPreview = await service.uploadFile(file, 'CoA_Test.pdf');
+    assert.equal(sharedPreview, 'https://drive.google.com/file/d/uploaded-file-1/preview');
+    assert.equal(requests.length, 2);
+    assert.match(requests[1].url, /\/drive\/v3\/files\/uploaded-file-1\/permissions$/);
+    const permissionPayload = JSON.parse(requests[1].body || '{}');
+    assert.deepEqual(permissionPayload, {
+      role: 'reader',
+      type: 'anyone',
+      allowFileDiscovery: false,
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+    Object.defineProperty(globalThis, 'sessionStorage', {
+      configurable: true,
+      value: originalSessionStorage,
+    });
+  }
+});

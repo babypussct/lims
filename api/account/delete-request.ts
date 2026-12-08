@@ -1,14 +1,14 @@
 /**
  * POST /api/account/delete-request
  *
- * Ẩn danh hoá thông tin cá nhân của tài khoản (email + avatar).
- * Đây KHÔNG phải xoá hoàn toàn tài khoản Firebase Auth —
- * theo yêu cầu của tổ chức, tài khoản vẫn giữ để audit trail.
+ * Ẩn danh hoá thông tin cá nhân và vô hiệu hoá quyền truy cập của tài khoản.
+ * Tài khoản vẫn được giữ ở trạng thái disabled để bảo toàn audit trail.
  *
  * Thay đổi:
- *   - email → deleted_<uid>@anonymized.lims
- *   - photoURL → null
- *   - avatarStyle → null (về mặc định hệ thống)
+ *   - Firebase Auth: email → deleted_<uid>@anonymized.lims, photoURL → null,
+ *     disabled → true, thu hồi toàn bộ refresh token và gỡ provider liên kết
+ *   - Firestore users/{uid}: email → deleted_<uid>@anonymized.lims, photoURL → null,
+ *     avatarStyle → null, fcmTokens → [], localPasswordConfigured → false
  *   - displayName → GIỮ NGUYÊN (cần cho audit log)
  *
  * Auth: Firebase ID Token bắt buộc (Authorization: Bearer <idToken>)
@@ -42,11 +42,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Access-Control-Allow-Origin', origin || '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  res.setHeader('Cache-Control', 'no-store');
 
   if (req.method === 'OPTIONS') return res.status(204).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
-  // Xác thực người dùng qua Firebase ID Token
+  // Xác thực người dùng qua Firebase ID Token (kiểm tra cả trạng thái thu hồi/vô hiệu hóa)
   const authorization = req.headers['authorization'] || '';
   const idToken = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
   if (!idToken) return res.status(401).json({ error: 'Thiếu Firebase ID token.' });
@@ -56,10 +57,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const auth = getAuth();
     const db = getFirestore();
 
-    // Verify token
+    // Verify token including revocation check
     let decoded: any;
     try {
-      decoded = await auth.verifyIdToken(idToken);
+      decoded = await auth.verifyIdToken(idToken, true);
     } catch {
       return res.status(401).json({ error: 'Token không hợp lệ hoặc đã hết hạn.' });
     }
@@ -80,14 +81,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       email: authUser.email,
       photoURL: authUser.photoURL,
       displayName: authUser.displayName,
+      disabled: authUser.disabled,
     };
+    const providersToUnlink = (authUser.providerData || [])
+      .map(provider => provider.providerId)
+      .filter((providerId): providerId is string => Boolean(providerId));
 
-    // Cập nhật Firebase Auth trước. Nếu bước này thất bại, Firestore vẫn giữ
-    // nguyên PII và API không được phép báo thành công.
+    // Cập nhật Firebase Auth trước (vô hiệu hóa để chặn đăng nhập lại trong khi giữ UID cho audit).
+    // Nếu bước này thất bại, Firestore vẫn giữ nguyên PII và API không được phép báo thành công.
     try {
       await auth.updateUser(uid, {
         email: anonymizedEmail,
         photoURL: null,
+        disabled: true,
         displayName: originalAuthProfile.displayName || undefined,
       });
     } catch (authErr: any) {
@@ -103,6 +109,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         email: anonymizedEmail,
         photoURL: null,
         avatarStyle: null,
+        fcmTokens: [],
+        role: 'pending',
+        roleId: null,
+        permissions: [],
+        customPermissions: [],
+        localPasswordConfigured: false,
+        localPasswordConfiguredAt: null,
         accountAnonymizedAt: new Date().toISOString(),
       });
     } catch (firestoreErr: any) {
@@ -111,6 +124,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         await auth.updateUser(uid, {
           ...(originalAuthProfile.email ? { email: originalAuthProfile.email } : {}),
           photoURL: originalAuthProfile.photoURL || null,
+          disabled: originalAuthProfile.disabled,
           displayName: originalAuthProfile.displayName || undefined,
         });
       } catch (rollbackErr: any) {
@@ -129,7 +143,34 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     console.log(`[account/delete-request] Anonymized UID: ${uid}`);
-    return res.status(200).json({ success: true, message: 'Thông tin cá nhân đã được ẩn danh hoá.' });
+
+    // Sau khi cả Auth (disabled) và Firestore đều đã cập nhật, thu hồi phiên trên các thiết bị khác
+    // và gỡ toàn bộ provider liên kết để không còn nhận dạng hoặc đăng nhập lại qua OAuth/password.
+    let sessionsRevoked = false;
+    let providersUnlinked = providersToUnlink.length === 0;
+    try {
+      await auth.revokeRefreshTokens(uid);
+      sessionsRevoked = true;
+    } catch (revokeErr: any) {
+      console.warn(`[account/delete-request] Failed to revoke refresh tokens for UID ${uid}:`, revokeErr?.message || revokeErr);
+    }
+
+    if (providersToUnlink.length > 0) {
+      try {
+        await auth.updateUser(uid, { providersToUnlink });
+        providersUnlinked = true;
+      } catch (unlinkErr: any) {
+        console.warn(`[account/delete-request] Failed to unlink providers for UID ${uid}:`, unlinkErr?.message || unlinkErr);
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      accountDisabled: true,
+      sessionsRevoked,
+      providersUnlinked,
+      message: 'Thông tin cá nhân đã được ẩn danh hoá và tài khoản đã bị vô hiệu hóa.',
+    });
 
   } catch (err: any) {
     console.error('[account/delete-request] Error:', err);

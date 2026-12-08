@@ -2,7 +2,27 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.04-b05
+## Phiên bản hiện tại: v26.12.08-b01
+
+### v26.12.08-b01
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Bảo vệ luồng cấp quyền Google Drive dành cho sao lưu.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Cập nhật chính sách quyền riêng tư và điều khoản sử dụng.
+- Hạn chế quyền đọc danh bạ người dùng và dữ liệu của tài khoản đã ẩn danh.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Vô hiệu hóa tài khoản khi yêu cầu xóa thông tin cá nhân, thu hồi phiên và gỡ liên kết nhà cung cấp đăng nhập.
+- Kiểm tra quyền quản trị và phiên Google OAuth cho thao tác sao lưu.
 
 ### v26.12.04-b05
 

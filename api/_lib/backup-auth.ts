@@ -74,7 +74,7 @@ export async function requireBackupAuthorization(
 
   try {
     initializeFirebaseAdminIfNeeded();
-    const decoded = await getAuth().verifyIdToken(idToken);
+    const decoded = await getAuth().verifyIdToken(idToken, true);
     const appId = configuredBackupAppId();
     const db = getFirestore();
     const profileSnapshot = await db.doc(`artifacts/${appId}/users/${decoded.uid}`).get();
@@ -83,6 +83,10 @@ export async function requireBackupAuthorization(
       return null;
     }
     const profile = profileSnapshot.data() || {};
+    if (profile['accountAnonymizedAt'] != null) {
+      res.status(403).json({ error: 'Tài khoản đã bị vô hiệu hóa.' });
+      return null;
+    }
     const direct = [
       ...(Array.isArray(profile['permissions']) ? profile['permissions'] : []),
       ...(Array.isArray(profile['customPermissions']) ? profile['customPermissions'] : []),
