@@ -4,12 +4,25 @@ import { describe, it } from 'node:test';
 import { PERMISSIONS } from '../../core/auth/permission-catalog';
 import {
   PREP_LAUNCHER_MODES,
+  analyzeTraceabilityLauncherInput,
+  buildDocumentsLaunchRoute,
   buildLauncherResultBatches,
   evaluateStandardLauncherActions,
+  filterLauncherDriveItems,
   filterLauncherSops,
+  matchSampleBatchesForTraceability,
   matchStandardsForLauncher,
-  parseStandardQrCapture
+  parseStandardQrCapture,
+  parseTraceabilityQrCapture
 } from './workspace-launcher.utils';
+import {
+  DOCUMENTS_ROOT_FOLDER_ID,
+  DOCUMENTS_ROOT_FOLDER_NAME,
+  DRIVE_FOLDER_MIME_TYPE,
+  DriveItem,
+  isValidDriveFolderId
+} from '../documents/document-viewer.models';
+import { parseDocumentsFolderPath } from '../documents/document-viewer.utils';
 import type { Request } from '../../core/models/request.model';
 import type { Sop } from '../../core/models/sop.model';
 import type { ReferenceStandard, StandardRequest } from '../../core/models/standard.model';
@@ -306,5 +319,194 @@ describe('Phase 3 target module contracts & lifecycle safety', () => {
     assert.match(modalHtml, /openDirectModule\(\)/);
     assert.match(modalHtml, /Quét lại/);
     assert.match(homeHtml, /@if \(activeLauncher\(\)\)\s*\{\s*<app-workspace-launcher-modal/);
+  });
+});
+
+describe('Phase 4 Milestone 1: Documents & Traceability Launchers', () => {
+  const nowMs = new Date(2026, 11, 8, 10, 0, 0).getTime();
+  const documentsRoot = { id: DOCUMENTS_ROOT_FOLDER_ID, name: DOCUMENTS_ROOT_FOLDER_NAME };
+  const monthFolder = { id: 'subFolder_20261208', name: 'Tháng 12.2026' };
+
+  it('validates Drive folder IDs and sorts/filters launcher Drive items (folders first, newest first, diacritic-insensitive)', () => {
+    assert.equal(isValidDriveFolderId(DOCUMENTS_ROOT_FOLDER_ID), true);
+    assert.equal(isValidDriveFolderId('folder_2026-12'), true);
+    assert.equal(isValidDriveFolderId('../bad'), false);
+    assert.equal(isValidDriveFolderId('short'), false);
+
+    const items: DriveItem[] = [
+      { id: 'file-old', name: 'Phiếu giao nhận 26-0400.pdf', mimeType: 'application/pdf', modifiedTime: '2026-12-01T08:00:00Z' },
+      { id: 'folder-old', name: 'Tháng 11-2026', mimeType: DRIVE_FOLDER_MIME_TYPE, modifiedTime: '2026-11-30T08:00:00Z' },
+      { id: 'file-new', name: 'Phiếu giao nhận 26-0451.pdf', mimeType: 'application/pdf', modifiedTime: '2026-12-08T08:00:00Z' },
+      { id: 'folder-new', name: 'Tháng 12-2026', mimeType: DRIVE_FOLDER_MIME_TYPE, modifiedTime: '2026-12-08T09:00:00Z' }
+    ];
+
+    const all = filterLauncherDriveItems(items, '');
+    assert.deepEqual(all.map(e => e.id), ['folder-new', 'folder-old', 'file-new', 'file-old']);
+    assert.equal(all[0].isFolder, true);
+    assert.equal(all[2].isFolder, false);
+
+    const searched = filterLauncherDriveItems(items, 'phieu giao nhan 26-0451');
+    assert.deepEqual(searched.map(e => e.id), ['file-new']);
+  });
+
+  it('builds /documents launch routes for root, subfolders, and file pre-filled filters', () => {
+    assert.deepEqual(
+      buildDocumentsLaunchRoute([documentsRoot]),
+      {
+        commands: ['/documents'],
+        queryParams: { folderId: DOCUMENTS_ROOT_FOLDER_ID }
+      }
+    );
+
+    assert.deepEqual(
+      buildDocumentsLaunchRoute([documentsRoot, monthFolder], 'PGN-26-0451.pdf'),
+      {
+        commands: ['/documents'],
+        queryParams: {
+          folderId: 'subFolder_20261208',
+          folderName: 'Tháng 12.2026',
+          q: 'PGN-26-0451.pdf'
+        }
+      }
+    );
+  });
+
+  it('restores all breadcrumbs and the file filter when launching a nested Drive folder', () => {
+    const deliveryFolder = { id: 'delivery_20261207', name: 'chuyenmau07_12_2026' };
+    const folderStack = [documentsRoot, monthFolder, deliveryFolder];
+    const { queryParams } = buildDocumentsLaunchRoute(folderStack, 'Chi_tieu_kem_theo_07122026.pdf');
+    assert.ok(queryParams);
+    assert.equal(queryParams['folderId'], deliveryFolder.id);
+    assert.equal(queryParams['q'], 'Chi_tieu_kem_theo_07122026.pdf');
+    assert.deepEqual(parseDocumentsFolderPath(queryParams['folderPath'], queryParams['folderId']), folderStack);
+
+    assert.equal(parseDocumentsFolderPath(queryParams['folderPath'], monthFolder.id), null);
+    assert.equal(parseDocumentsFolderPath(JSON.stringify([monthFolder, monthFolder, deliveryFolder]), deliveryFolder.id), null);
+    assert.equal(parseDocumentsFolderPath(JSON.stringify([{ ...monthFolder, id: '../bad' }, deliveryFolder]), deliveryFolder.id), null);
+    assert.equal(parseDocumentsFolderPath('[', deliveryFolder.id), null);
+  });
+
+  it('distinguishes preferred traceability record IDs/URLs from raw sample codes', () => {
+    const trc = analyzeTraceabilityLauncherInput('TRC-2026-001');
+    assert.equal(trc.preferredRecord, true);
+    assert.equal(trc.recordCode, 'TRC-2026-001');
+
+    const req = analyzeTraceabilityLauncherInput('REQ-9911');
+    assert.equal(req.preferredRecord, true);
+    assert.equal(req.recordCode, 'REQ-9911');
+
+    const url = analyzeTraceabilityLauncherInput('https://nafiqpm6.vercel.app/traceability/LOG-12345');
+    assert.equal(url.preferredRecord, true);
+    assert.equal(url.recordCode, 'LOG-12345');
+
+    const rawSample = analyzeTraceabilityLauncherInput('26-0451');
+    assert.equal(rawSample.preferredRecord, false);
+    assert.equal(rawSample.recordCode, null);
+
+    assert.deepEqual(parseTraceabilityQrCapture('TRC-2026-001'), { kind: 'record', code: 'TRC-2026-001' });
+    assert.deepEqual(parseTraceabilityQrCapture('26-0451'), { kind: 'sample_or_text', value: '26-0451' });
+    assert.deepEqual(parseTraceabilityQrCapture('   '), { kind: 'invalid' });
+  });
+
+  it('matches sample batches for traceability, ranks exact hits first, and enforces Audit Mode & SOP_VIEW permissions', () => {
+    const approvedRequests = [
+      {
+        id: 'batch-partial',
+        sopId: 'sop-1',
+        sopName: 'SOP Kháng sinh',
+        items: [],
+        sampleList: ['26-04510', '26-04511'],
+        user: 'KTV Minh',
+        status: 'approved',
+        timestamp: nowMs
+      },
+      {
+        id: 'batch-exact',
+        sopId: 'sop-2',
+        sopName: 'SOP Thuốc BVTV',
+        items: [],
+        sampleList: ['26-0450', '26-0451'],
+        user: 'KTV An',
+        status: 'approved',
+        timestamp: nowMs - 5000
+      }
+    ] as Request[];
+
+    const techContext = {
+      isAdmin: false,
+      isStandardAuditMode: false,
+      hasPermission: (p: string) => p === PERMISSIONS.SOP_VIEW
+    };
+
+    const hits = matchSampleBatchesForTraceability(approvedRequests, '26-0451', techContext);
+    assert.deepEqual(hits.map(h => h.id), ['batch-exact', 'batch-partial']);
+    assert.deepEqual(hits[0].traceRoute, ['/traceability', 'batch-exact']);
+    assert.deepEqual(hits[0].viewResultRoute, ['/results-view', 'batch-exact']);
+    assert.deepEqual(hits[0].matchedSamples, ['26-0451']);
+
+    // Short queries (< 2 chars) do not trigger noisy matches
+    assert.deepEqual(matchSampleBatchesForTraceability(approvedRequests, '2', techContext), []);
+
+    // Audit Mode hides internal batch/sample search completely
+    const auditContext = {
+      isAdmin: false,
+      isStandardAuditMode: true,
+      hasPermission: (p: string) => p === PERMISSIONS.SOP_VIEW || p === PERMISSIONS.STANDARD_AUDIT_VIEW
+    };
+    assert.deepEqual(matchSampleBatchesForTraceability(approvedRequests, '26-0451', auditContext), []);
+
+    // Users without SOP_VIEW cannot search batches
+    const invOnlyContext = {
+      isAdmin: false,
+      isStandardAuditMode: false,
+      hasPermission: (p: string) => p === PERMISSIONS.INVENTORY_VIEW
+    };
+    assert.deepEqual(matchSampleBatchesForTraceability(approvedRequests, '26-0451', invOnlyContext), []);
+  });
+
+  it('enforces Documents query-param contract, 6 Quick Start cards, lazy Drive loading, and bundle boundaries', () => {
+    const docsTs = read('../documents/documents.component.ts');
+    const modalTs = read('./workspace-launcher-modal.component.ts');
+    const modalHtml = read('./workspace-launcher-modal.component.html');
+    const homeTs = read('./workspace-home.component.ts');
+    const homeHtml = read('./workspace-home.component.html');
+
+    // Documents consumes and clears launcher parameters while preserving the filter across loadFolder().
+    assert.match(docsTs, /this\.restoreNavigationState\(\);\s*const initialParams/);
+    assert.match(docsTs, /this\.loadFolder\(this\.currentFolderId\(\),\s*false,\s*initialLauncher\.hasQuery\)/);
+    assert.match(docsTs, /if \(!preserveSearch\)\s*\{\s*this\.searchInputValue\.set\(''\);\s*this\.searchTerm\.set\(''\);\s*\}/);
+    assert.match(docsTs, /isValidDriveFolderId\(rawFolderId\)/);
+    assert.match(docsTs, /parseDocumentsFolderPath\(rawFolderPath, rawFolderId\);\s*if \(folderPath\) \{\s*this\.folderStack\.set\(folderPath\)/);
+    assert.match(docsTs, /queryParams:\s*\{\s*folderId:\s*null,\s*folderName:\s*null,\s*folderPath:\s*null,\s*q:\s*null\s*\}/);
+    assert.match(docsTs, /replaceUrl:\s*true/);
+    assert.match(docsTs, /if \(this\.queryParamsSub\) this\.queryParamsSub\.unsubscribe\(\)/);
+
+    // Launcher modal cleans up AbortController, supports QR for traceability, shows folder scope & exact empty message
+    assert.match(modalTs, /this\.abortDocRequest\(\)/);
+    assert.match(modalTs, /this\.docAbortController\.abort\(\)/);
+    assert.match(modalTs, /handleCapturedTraceabilityCode/);
+    assert.match(modalTs, /buildDocumentsLaunchRoute\(\[\.\.\.this\.docFolderStack\(\), \{ id: folderId, name: folderName \}\]\)/);
+    assert.match(modalTs, /buildDocumentsLaunchRoute\(this\.docFolderStack\(\), entry\.name\)/);
+    assert.match(modalTs, /buildDocumentsLaunchRoute\(this\.docFolderStack\(\), this\.query\(\)\)/);
+    assert.doesNotMatch(modalTs, /DocumentsComponent/);
+    assert.match(modalHtml, /Đang lọc theo tên tệp\/thư mục trong:/);
+    assert.match(modalHtml, /Không tìm thấy trong các mẻ gần đây đã tải\./);
+    assert.doesNotMatch(modalHtml, /Thử tra cứu trực tiếp mã này/);
+    assert.match(modalHtml, /kind === 'standards' \|\| kind === 'traceability'/);
+
+    // WorkspaceHome has 6 separate Quick Start cards including Phiếu giao nhận mẫu & Truy xuất nguồn gốc, zero AG Grid/DocumentsComponent import
+    assert.doesNotMatch(homeTs, /DocumentsComponent/);
+    assert.doesNotMatch(homeTs, /ag-grid/i);
+    assert.match(homeTs, /title:\s*'Phiếu giao nhận mẫu'[\s\S]*?launcherKind:\s*'documents'/);
+    assert.match(homeTs, /title:\s*'Truy xuất nguồn gốc'[\s\S]*?launcherKind:\s*'traceability'/);
+    assert.match(homeTs, /\.slice\(0,\s*6\)/);
+    assert.match(homeHtml, /lg:grid-cols-3/);
+  });
+
+  it('opens traceability QR records directly and only offers sample matching to users with access', () => {
+    const modalTs = read('./workspace-launcher-modal.component.ts');
+    const qrHandler = modalTs.slice(modalTs.indexOf('private handleCapturedTraceabilityCode('), modalTs.indexOf('  onQueryChange('));
+    assert.match(qrHandler, /if \(parsed\.kind === 'record'\) \{\s*this\.launchTraceRecord\(parsed\.code\);\s*return;\s*\}/);
+    assert.match(qrHandler, /if \(!this\.canSearchSampleBatches\(\)\) \{\s*this\.qrNotice\.set\(\{\s*tone: 'warning',[\s\S]*Hãy nhập mã hồ sơ hoặc quét QR truy xuất\.[\s\S]*\} else \{\s*this\.qrNotice\.set\(\{\s*tone: 'info'/);
   });
 });

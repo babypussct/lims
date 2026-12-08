@@ -183,7 +183,7 @@ export class WorkspaceHomeComponent {
 
   readonly recentPages = computed(() => this.workspacePrefs.recentlyVisited().slice(0, 4));
 
-  /** Zone 4: Quick Start — up to 4 high-frequency workflow entry points filtered by permissions. */
+  /** Zone 4: Quick Start — up to 6 high-frequency workflow entry points filtered by permissions. */
   readonly quickStartCards = computed<QuickStartCard[]>(() => {
     const context = this.accessContext();
     const candidates: (QuickStartCard & { segment: string })[] = [
@@ -230,6 +230,28 @@ export class WorkspaceHomeComponent {
         accentClass: 'bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-300'
       },
       {
+        id: 'qs-documents',
+        segment: 'documents',
+        title: 'Phiếu giao nhận mẫu',
+        description: 'Tìm thư mục hoặc mở nhanh phiếu giao nhận trên Drive',
+        icon: 'fa-file-signature',
+        path: '/documents',
+        launcherKind: 'documents',
+        accentClass: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'
+      },
+      {
+        id: 'qs-traceability',
+        segment: 'traceability',
+        title: 'Truy xuất nguồn gốc',
+        description: !context.isStandardAuditMode && canAccessRouteSegment('results', context)
+          ? 'Quét QR, tra mã hồ sơ hoặc tìm mẻ theo mã mẫu'
+          : 'Quét QR hoặc nhập mã hồ sơ truy xuất nguồn gốc',
+        icon: 'fa-route',
+        path: '/traceability',
+        launcherKind: 'traceability',
+        accentClass: 'bg-sky-50 text-sky-600 dark:bg-sky-950/60 dark:text-sky-300'
+      },
+      {
         id: 'qs-result-explorer',
         segment: 'result-explorer',
         title: 'Tra cứu kết quả',
@@ -237,30 +259,12 @@ export class WorkspaceHomeComponent {
         icon: 'fa-magnifying-glass',
         path: '/result-explorer',
         accentClass: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-300'
-      },
-      {
-        id: 'qs-documents',
-        segment: 'documents',
-        title: 'Giao nhận mẫu',
-        description: 'Mở phiếu giao nhận và tài liệu mẫu',
-        icon: 'fa-file-signature',
-        path: '/documents',
-        accentClass: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'
-      },
-      {
-        id: 'qs-traceability',
-        segment: 'traceability',
-        title: 'Truy xuất nguồn gốc',
-        description: 'Kiểm tra lịch sử mẻ, mẫu và hóa chất',
-        icon: 'fa-route',
-        path: '/traceability',
-        accentClass: 'bg-sky-50 text-sky-600 dark:bg-sky-950/60 dark:text-sky-300'
       }
     ];
 
     return candidates
       .filter(card => canAccessRouteSegment(card.segment, context))
-      .slice(0, 4);
+      .slice(0, 6);
   });
 
   /** Zone 5: Pinned shortcuts for the current user. */

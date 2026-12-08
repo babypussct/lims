@@ -1,6 +1,7 @@
 import { Component, inject, OnInit, OnDestroy, signal, computed, HostListener, ViewChild, ElementRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, ParamMap, Router } from '@angular/router';
 import { Subject, Subscription } from 'rxjs';
 import { debounceTime } from 'rxjs/operators';
 import { GoogleDriveService } from '../../core/services/google-drive.service';
@@ -14,8 +15,14 @@ import {
   AppToolbarComponent,
 } from '../../shared/components/ui';
 import { DocumentPreviewModalComponent } from './document-preview-modal.component';
-import { DriveItem } from './document-viewer.models';
-import { formatDocumentSize, removeDiacritics } from './document-viewer.utils';
+import {
+  DOCUMENTS_ROOT_FOLDER_ID,
+  DOCUMENTS_ROOT_FOLDER_NAME,
+  DocumentBreadcrumb,
+  DriveItem,
+  isValidDriveFolderId
+} from './document-viewer.models';
+import { formatDocumentSize, parseDocumentsFolderPath, removeDiacritics } from './document-viewer.utils';
 import { createFolderZip, folderZipFileName } from './folder-download';
 import { AgGridAngular } from 'ag-grid-angular';
 import {
@@ -35,11 +42,6 @@ import {
 } from 'ag-grid-community';
 
 ModuleRegistry.registerModules([AllCommunityModule]);
-
-interface Breadcrumb {
-  id: string;
-  name: string;
-}
 
 type SortColumn = 'name' | 'modifiedTime' | 'size';
 type SortDirection = 'asc' | 'desc';
@@ -525,13 +527,15 @@ export class DocumentsComponent implements OnInit, OnDestroy {
   private readonly sortDirectionKey = 'documents_sort_direction';
   private readonly scrollPositionsKey = '__documents_scroll_positions';
   private driveService = inject(GoogleDriveService);
+  private route = inject(ActivatedRoute, { optional: true });
+  private router = inject(Router, { optional: true });
   readonly state = inject(StateService);
 
   @ViewChild('searchInput') searchInputElement!: ElementRef<HTMLInputElement>;
   @ViewChild('fileScroller') fileScroller?: ElementRef<HTMLDivElement>;
 
-  readonly ROOT_FOLDER_ID = '19N6TRGCUuWX9N7ZaB1H5P3hygeeCUJUN';
-  readonly ROOT_FOLDER_NAME = 'Phiếu giao nhận mẫu';
+  readonly ROOT_FOLDER_ID = DOCUMENTS_ROOT_FOLDER_ID;
+  readonly ROOT_FOLDER_NAME = DOCUMENTS_ROOT_FOLDER_NAME;
 
   // Signals
   files = signal<DriveItem[]>([]);
@@ -544,7 +548,7 @@ export class DocumentsComponent implements OnInit, OnDestroy {
   windowWidth = signal<number>(window.innerWidth);
   isMobile = computed(() => this.windowWidth() < 640);
   
-  folderStack = signal<Breadcrumb[]>([{ id: this.ROOT_FOLDER_ID, name: this.ROOT_FOLDER_NAME }]);
+  folderStack = signal<DocumentBreadcrumb[]>([{ id: this.ROOT_FOLDER_ID, name: this.ROOT_FOLDER_NAME }]);
   currentFolderId = signal<string>(this.ROOT_FOLDER_ID);
   
   viewMode = signal<ViewMode>(readStoredOption(this.viewModeKey, ['list', 'grid'] as const, 'list'));
@@ -690,6 +694,7 @@ export class DocumentsComponent implements OnInit, OnDestroy {
 
   // Subscriptions
   private searchSub?: Subscription;
+  private queryParamsSub?: Subscription;
   private onlineListener?: () => void;
   private offlineListener?: () => void;
   private folderAbortController?: AbortController;
@@ -762,7 +767,25 @@ export class DocumentsComponent implements OnInit, OnDestroy {
   ngOnInit() {
     this.restoreScrollPositions();
     this.restoreNavigationState();
-    this.loadFolder(this.currentFolderId());
+    const initialParams = this.route?.snapshot?.queryParamMap ?? null;
+    const initialLauncher = initialParams
+      ? this.applyLauncherQueryParams(initialParams, false)
+      : { folderChanged: false, hasQuery: false };
+    this.loadFolder(this.currentFolderId(), false, initialLauncher.hasQuery);
+
+    if (this.route) {
+      let skippedInitial = false;
+      this.queryParamsSub = this.route.queryParamMap.subscribe(params => {
+        if (!skippedInitial) {
+          skippedInitial = true;
+          return;
+        }
+        const applied = this.applyLauncherQueryParams(params, true);
+        if (applied.folderChanged) {
+          this.loadFolder(this.currentFolderId(), false, applied.hasQuery);
+        }
+      });
+    }
 
     // 2. Search debouncing
     this.searchSub = this.searchSubject.pipe(
@@ -801,11 +824,66 @@ export class DocumentsComponent implements OnInit, OnDestroy {
     this.downloadAbortController?.abort();
     this.closePreview();
     if (this.searchSub) this.searchSub.unsubscribe();
+    if (this.queryParamsSub) this.queryParamsSub.unsubscribe();
     if (this.onlineListener) window.removeEventListener('online', this.onlineListener);
     if (this.offlineListener) window.removeEventListener('offline', this.offlineListener);
   }
 
-  async loadFolder(folderId: string, skipCache = false) {
+  private applyLauncherQueryParams(params: ParamMap, allowReload: boolean): { folderChanged: boolean; hasQuery: boolean } {
+    const rawFolderId = params.get('folderId')?.trim() || '';
+    const rawFolderName = params.get('folderName')?.trim() || '';
+    const rawFolderPath = params.get('folderPath');
+    const rawQuery = params.get('q')?.trim() || '';
+
+    if (!rawFolderId && !rawFolderName && rawFolderPath === null && !rawQuery) {
+      return { folderChanged: false, hasQuery: false };
+    }
+
+    let folderChanged = false;
+    if (rawFolderId && isValidDriveFolderId(rawFolderId)) {
+      const folderPath = parseDocumentsFolderPath(rawFolderPath, rawFolderId);
+      if (folderPath) {
+        this.folderStack.set(folderPath);
+      } else if (rawFolderId === this.ROOT_FOLDER_ID) {
+        this.folderStack.set([{ id: this.ROOT_FOLDER_ID, name: this.ROOT_FOLDER_NAME }]);
+      } else {
+        const existingIndex = this.folderStack().findIndex(item => item.id === rawFolderId);
+        if (existingIndex >= 0) {
+          this.folderStack.set(this.folderStack().slice(0, existingIndex + 1));
+        } else {
+          const safeName = rawFolderName.slice(0, 120) || 'Thư mục đã chọn';
+          this.folderStack.set([
+            { id: this.ROOT_FOLDER_ID, name: this.ROOT_FOLDER_NAME },
+            { id: rawFolderId, name: safeName }
+          ]);
+        }
+      }
+      this.currentFolderId.set(rawFolderId);
+      this.saveNavigationState();
+      folderChanged = true;
+    }
+
+    if (rawQuery) {
+      this.searchInputValue.set(rawQuery);
+      this.searchTerm.set(rawQuery);
+    } else if (folderChanged && allowReload) {
+      this.searchInputValue.set('');
+      this.searchTerm.set('');
+    }
+
+    if (this.router) {
+      void this.router.navigate([], {
+        relativeTo: this.route ?? undefined,
+        queryParams: { folderId: null, folderName: null, folderPath: null, q: null },
+        queryParamsHandling: 'merge',
+        replaceUrl: true
+      });
+    }
+
+    return { folderChanged, hasQuery: !!rawQuery };
+  }
+
+  async loadFolder(folderId: string, skipCache = false, preserveSearch = false) {
     const previousFolderId = this.currentFolderId();
     const requestId = ++this.folderRequestId;
     this.folderAbortController?.abort();
@@ -816,9 +894,11 @@ export class DocumentsComponent implements OnInit, OnDestroy {
     this.folderError.set(null);
     this.currentFolderId.set(folderId);
 
-    // Reset local search inputs
-    this.searchInputValue.set('');
-    this.searchTerm.set('');
+    // Reset local search inputs unless explicitly preserving a launcher pre-filled query
+    if (!preserveSearch) {
+      this.searchInputValue.set('');
+      this.searchTerm.set('');
+    }
 
     // If offline, abort API load immediately
     if (!this.isOnline()) {
@@ -1151,7 +1231,7 @@ export class DocumentsComponent implements OnInit, OnDestroy {
       );
       if (!isValid || parsed[0].id !== this.ROOT_FOLDER_ID) return;
 
-      const restored = parsed as Breadcrumb[];
+      const restored = parsed as DocumentBreadcrumb[];
       this.folderStack.set(restored);
       this.currentFolderId.set(restored[restored.length - 1].id);
     } catch {

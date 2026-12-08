@@ -161,12 +161,7 @@
             <p class="truncate text-[11px] text-slate-400 dark:text-slate-500">Theo các mẻ đã tải gần đây & bản nháp trên máy</p>
           </div>
         </div>
-        @if (continueItems().length === 0 && continueLoading()) {
-        <div class="space-y-2.5" aria-busy="true" aria-label="Đang tải các mẻ đang thực hiện">
-          <app-skeleton width="100%" height="76px"></app-skeleton>
-          <app-skeleton width="100%" height="76px"></app-skeleton>
-        </div>
-      } @else if (continueItems().length > 0) {
+        @if (continueItems().length > 0) {
           <button
             type="button"
             (click)="navigateTo('/results')"
@@ -248,13 +243,13 @@
     </section>
   </div>
 
-  <!-- ZONE 4: BẮT ĐẦU NHANH (4 NÚT CHÍNH) -->
+  <!-- ZONE 4: BẮT ĐẦU NHANH (TỐI ĐA 6 THẺ) -->
   @if (quickStartCards().length > 0) {
     <section aria-label="Bắt đầu nhanh">
       <div class="mb-2.5 flex items-center justify-between px-0.5">
         <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Bắt đầu nhanh</h2>
       </div>
-      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         @for (card of quickStartCards(); track card.id) {
           <button
             type="button"

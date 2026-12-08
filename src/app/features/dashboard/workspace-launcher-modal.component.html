@@ -8,30 +8,39 @@
 
     <div modalBody class="space-y-4">
 
-      <!-- Search + Optional QR bar (for smart-batch, standards, results) -->
+      <!-- Search + Optional QR bar (for smart-batch, standards, results, documents, traceability) -->
       @if (kind !== 'prep') {
-        <div class="flex items-center gap-2">
-          <div class="relative flex-1 min-w-0">
-            <i class="fa-solid fa-magnifying-glass pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-xs text-slate-400" aria-hidden="true"></i>
-            <input
-              #searchInput
-              type="text"
-              [ngModel]="query()"
-              (ngModelChange)="onQueryChange($event)"
-              (keydown)="onKeydown($event)"
-              [placeholder]="modalMeta().searchPlaceholder"
-              [attr.aria-label]="modalMeta().searchPlaceholder"
-              class="soft-ui-control h-11 w-full rounded-xl pl-9 pr-3 text-base sm:text-sm font-medium text-slate-700 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+        <div class="space-y-1.5">
+          <div class="flex items-center gap-2">
+            <div class="relative flex-1 min-w-0">
+              <i class="fa-solid fa-magnifying-glass pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-xs text-slate-400" aria-hidden="true"></i>
+              <input
+                #searchInput
+                type="text"
+                [ngModel]="query()"
+                (ngModelChange)="onQueryChange($event)"
+                (keydown)="onKeydown($event)"
+                [placeholder]="modalMeta().searchPlaceholder"
+                [attr.aria-label]="modalMeta().searchPlaceholder"
+                class="soft-ui-control h-11 w-full rounded-xl pl-9 pr-3 text-base sm:text-sm font-medium text-slate-700 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            </div>
+
+            @if (kind === 'standards' || kind === 'traceability') {
+              <button
+                type="button"
+                (click)="startQrScan()"
+                class="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 text-xs font-bold text-white shadow-xs transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+                <i class="fa-solid fa-qrcode text-sm" aria-hidden="true"></i>
+                <span class="hidden sm:inline">Quét QR</span>
+              </button>
+            }
           </div>
 
-          @if (kind === 'standards') {
-            <button
-              type="button"
-              (click)="startQrScan()"
-              class="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 text-xs font-bold text-white shadow-xs transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
-              <i class="fa-solid fa-qrcode text-sm" aria-hidden="true"></i>
-              <span class="hidden sm:inline">Quét QR</span>
-            </button>
+          @if (kind === 'documents') {
+            <p class="flex items-center gap-1.5 px-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+              <i class="fa-solid fa-circle-info text-[10px] text-indigo-500 shrink-0" aria-hidden="true"></i>
+              <span class="truncate">Đang lọc theo tên tệp/thư mục trong: <strong class="text-slate-700 dark:text-slate-200">{{ currentDocFolder().name }}</strong></span>
+            </p>
           }
         </div>
       }
@@ -314,6 +323,241 @@
               </div>
             </div>
           }
+        }
+      }
+
+      <!-- 5. PHIẾU GIAO NHẬN MẪU (GOOGLE DRIVE) -->
+      @if (kind === 'documents') {
+        <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-2 dark:border-slate-800 dark:bg-slate-900/40">
+          <div class="flex min-w-0 items-center gap-2">
+            @if (docFolderStack().length > 1) {
+              <button
+                type="button"
+                (click)="goBackDocFolder()"
+                aria-label="Quay lại thư mục trước"
+                class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-xs text-slate-600 transition hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
+              </button>
+            }
+            <i class="fa-solid fa-folder-open text-xs text-amber-500 shrink-0" aria-hidden="true"></i>
+            <span class="truncate text-xs font-bold text-slate-700 dark:text-slate-200">
+              {{ currentDocFolder().name }}
+            </span>
+          </div>
+          <button
+            type="button"
+            (click)="launchDocCurrentFolderWithQuery()"
+            class="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 px-2.5 py-1 text-[11px] font-bold text-white transition">
+            <i class="fa-solid fa-arrow-up-right-from-square text-[10px]" aria-hidden="true"></i>
+            <span>{{ query().trim() ? 'Mở & lọc thư mục này' : 'Mở thư mục này' }}</span>
+          </button>
+        </div>
+
+        @if (docLoadState() === 'error') {
+          <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800 dark:border-amber-800/50 dark:bg-amber-950/40 dark:text-amber-300">
+            <span>{{ docErrorMessage() || 'Chưa thể tải thư mục Google Drive lúc này.' }}</span>
+            <div class="flex items-center gap-2">
+              <button type="button" (click)="retryLoadDocFolder()" class="font-bold underline hover:no-underline">Thử lại</button>
+              <button type="button" (click)="openDirectModule()" class="font-bold underline hover:no-underline">Mở thẳng</button>
+            </div>
+          </div>
+        } @else if (docLoadState() === 'loading') {
+          <div class="space-y-2" aria-busy="true" aria-label="Đang tải thư mục Phiếu giao nhận mẫu">
+            <app-skeleton width="100%" height="52px"></app-skeleton>
+            <app-skeleton width="100%" height="52px"></app-skeleton>
+            <app-skeleton width="100%" height="52px"></app-skeleton>
+          </div>
+        } @else {
+          <div class="max-h-[44dvh] overflow-y-auto custom-scrollbar space-y-2 pr-0.5">
+            @for (entry of filteredDriveEntries(); track entry.id; let i = $index) {
+              @if (entry.isFolder) {
+                <div
+                  class="group flex w-full min-h-12 items-center gap-2 rounded-xl border px-2.5 py-1.5 transition"
+                  [ngClass]="i === activeIndex()
+                    ? 'border-indigo-300 bg-indigo-50/70 dark:border-indigo-700 dark:bg-indigo-950/40'
+                    : 'border-slate-100 bg-slate-50/70 hover:border-indigo-200 hover:bg-white dark:border-slate-800 dark:bg-slate-900/40 dark:hover:bg-slate-800'">
+                  <button
+                    type="button"
+                    (click)="enterDocFolder(entry)"
+                    class="flex min-h-10 min-w-0 flex-1 items-center gap-3 rounded-lg px-1 py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+                    <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-600 dark:bg-amber-950/70 dark:text-amber-300">
+                      <i class="fa-solid fa-folder text-xs" aria-hidden="true"></i>
+                    </span>
+                    <div class="min-w-0 flex-1">
+                      <div class="truncate text-sm font-bold text-slate-800 dark:text-slate-100">{{ entry.name }}</div>
+                      <div class="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                        Thư mục{{ entry.modifiedLabel ? ' · Cập nhật ' + entry.modifiedLabel : '' }}
+                      </div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    (click)="launchDocFolder(entry.id, entry.name)"
+                    class="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                    <span>Mở</span>
+                  </button>
+                </div>
+              } @else {
+                <button
+                  type="button"
+                  (click)="launchDocFile(entry)"
+                  class="group flex w-full min-h-12 items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                  [ngClass]="i === activeIndex()
+                    ? 'border-indigo-300 bg-indigo-50/70 dark:border-indigo-700 dark:bg-indigo-950/40'
+                    : 'border-slate-100 bg-slate-50/70 hover:border-indigo-200 hover:bg-white dark:border-slate-800 dark:bg-slate-900/40 dark:hover:bg-slate-800'">
+                  <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-100 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-300">
+                    <i class="fa-solid fa-file-lines text-xs" aria-hidden="true"></i>
+                  </span>
+                  <div class="min-w-0 flex-1">
+                    <div class="truncate text-sm font-bold text-slate-800 dark:text-slate-100">{{ entry.name }}</div>
+                    <div class="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                      Mở thư mục & điền sẵn bộ lọc{{ entry.modifiedLabel ? ' · ' + entry.modifiedLabel : '' }}
+                    </div>
+                  </div>
+                  <i class="fa-solid fa-arrow-right text-xs text-slate-300 group-hover:text-indigo-600 dark:text-slate-600" aria-hidden="true"></i>
+                </button>
+              }
+            } @empty {
+              <div class="rounded-xl border border-dashed border-slate-200 px-4 py-6 text-center text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400 space-y-2">
+                <p>Không tìm thấy tệp hoặc thư mục phù hợp trong <strong>{{ currentDocFolder().name }}</strong>.</p>
+                <button
+                  type="button"
+                  (click)="launchDocCurrentFolderWithQuery()"
+                  class="font-bold text-indigo-600 hover:underline dark:text-indigo-400">
+                  Mở thư mục này trong Phiếu giao nhận mẫu →
+                </button>
+              </div>
+            }
+          </div>
+        }
+      }
+
+      <!-- 6. TRUY XUẤT NGUỒN GỐC -->
+      @if (kind === 'traceability') {
+        @if (qrNotice(); as notice) {
+          <div
+            class="flex flex-wrap items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-xs"
+            [ngClass]="notice.tone === 'warning'
+              ? 'border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/50 dark:bg-amber-950/40 dark:text-amber-300'
+              : 'border border-indigo-200 bg-indigo-50 text-indigo-800 dark:border-indigo-800/50 dark:bg-indigo-950/40 dark:text-indigo-300'">
+            <span>{{ notice.text }}</span>
+            <button type="button" (click)="startQrScan()" class="shrink-0 font-bold underline hover:no-underline">Quét lại</button>
+          </div>
+        }
+
+        @if (traceInput().preferredRecord && traceInput().recordCode; as recordCode) {
+          <button
+            type="button"
+            (click)="launchTraceRecord(recordCode)"
+            class="group flex w-full min-h-14 items-center gap-3 rounded-xl border border-indigo-500 bg-indigo-600 px-4 py-3 text-left text-white shadow-xs transition hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/15">
+              <i class="fa-solid fa-route text-sm" aria-hidden="true"></i>
+            </span>
+            <div class="min-w-0 flex-1">
+              <div class="truncate text-sm font-bold">Mở hồ sơ truy xuất: {{ recordCode }}</div>
+              <div class="mt-0.5 truncate text-[11px] text-indigo-100">Mở thẳng hồ sơ đầy đủ và lịch sử nguồn gốc</div>
+            </div>
+            <i class="fa-solid fa-arrow-right text-xs text-indigo-100 group-hover:translate-x-0.5 transition-transform" aria-hidden="true"></i>
+          </button>
+        }
+
+        @if (isAuditMode()) {
+          <div class="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3.5 text-xs text-amber-900 dark:border-amber-800/50 dark:bg-amber-950/30 dark:text-amber-200 space-y-2">
+            <div class="flex items-start gap-2.5">
+              <i class="fa-solid fa-shield-halved mt-0.5 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true"></i>
+              <p class="leading-relaxed">
+                Chế độ <strong>Standard Audit</strong> chỉ hỗ trợ truy xuất theo mã hồ sơ hợp lệ (<code>TRC-</code>, <code>REQ-</code>, <code>LOG-</code>...) hoặc quét QR. Tìm kiếm mẻ nội bộ được ẩn trong chế độ này.
+              </p>
+            </div>
+            @if (canViewStandardsDirectory()) {
+              <button
+                type="button"
+                (click)="openStandardsDirectoryWithQuery()"
+                class="inline-flex items-center gap-1.5 font-bold text-indigo-700 hover:underline dark:text-indigo-300">
+                <span>Mở Danh mục Chất chuẩn</span>
+                <i class="fa-solid fa-arrow-right text-[10px]" aria-hidden="true"></i>
+              </button>
+            }
+          </div>
+        } @else if (canSearchSampleBatches()) {
+          @if (traceInput().normalizedQuery.length < 2 && !traceInput().preferredRecord) {
+            <div class="rounded-xl border border-dashed border-slate-200 px-4 py-5 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400 space-y-1.5">
+              <p class="font-semibold text-slate-700 dark:text-slate-200">Hai cách truy xuất nhanh:</p>
+              <ul class="list-disc pl-4 space-y-1">
+                <li><strong>Quét QR hoặc nhập mã hồ sơ</strong> (<code>TRC-</code>, <code>REQ-</code>, <code>LOG-</code>...) để mở thẳng hồ sơ truy xuất.</li>
+                <li><strong>Nhập mã mẫu</strong> (từ 2 ký tự trở lên) để tìm mẻ phân tích tương ứng trong các mẻ gần đây đã tải.</li>
+              </ul>
+            </div>
+          } @else if (traceHydrating() && traceSampleMatches().length === 0) {
+            <div class="space-y-2" aria-busy="true" aria-label="Đang tải danh sách mẻ gần đây">
+              <app-skeleton width="100%" height="58px"></app-skeleton>
+              <app-skeleton width="100%" height="58px"></app-skeleton>
+            </div>
+          } @else if (traceSampleMatches().length > 0) {
+            <div class="space-y-2">
+              <div class="px-0.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                Mẻ phân tích khớp mã mẫu (trong các mẻ gần đây đã tải)
+              </div>
+              <div class="max-h-[40dvh] overflow-y-auto custom-scrollbar space-y-2 pr-0.5">
+                @for (batch of traceSampleMatches(); track batch.id; let i = $index) {
+                  <div
+                    class="flex w-full min-h-12 items-center gap-2 rounded-xl border px-3 py-2 transition"
+                    [ngClass]="(traceInput().preferredRecord ? i + 1 : i) === activeIndex()
+                      ? 'border-indigo-300 bg-indigo-50/70 dark:border-indigo-700 dark:bg-indigo-950/40'
+                      : 'border-slate-100 bg-slate-50/70 hover:border-indigo-200 hover:bg-white dark:border-slate-800 dark:bg-slate-900/40 dark:hover:bg-slate-800'">
+                    <button
+                      type="button"
+                      (click)="launchTraceCommands(batch.traceRoute)"
+                      class="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+                      <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-sky-100 text-sky-600 dark:bg-sky-950/70 dark:text-sky-300">
+                        <i class="fa-solid fa-route text-xs" aria-hidden="true"></i>
+                      </span>
+                      <div class="min-w-0 flex-1">
+                        <div class="truncate text-sm font-bold text-slate-800 dark:text-slate-100">{{ batch.sopName }}</div>
+                        <div class="mt-0.5 flex flex-wrap items-center gap-1">
+                          @for (sample of batch.matchedSamples.slice(0, 3); track sample) {
+                            <span class="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300">
+                              {{ sample }}
+                            </span>
+                          }
+                          @if (batch.matchedSamples.length > 3) {
+                            <span class="text-[10px] font-semibold text-slate-400">+{{ batch.matchedSamples.length - 3 }}</span>
+                          }
+                        </div>
+                        <div class="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">{{ batch.subtitle }}</div>
+                      </div>
+                    </button>
+                    @if (batch.viewResultRoute; as resultRoute) {
+                      <button
+                        type="button"
+                        (click)="launchTraceCommands(resultRoute)"
+                        class="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                        <i class="fa-solid fa-eye text-[10px]" aria-hidden="true"></i>
+                        <span>Kết quả</span>
+                      </button>
+                    }
+                  </div>
+                }
+              </div>
+            </div>
+          } @else if (!traceInput().preferredRecord) {
+            <div class="rounded-xl border border-dashed border-slate-200 px-4 py-6 text-center text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400 space-y-2">
+              <p class="font-semibold text-slate-700 dark:text-slate-200">Không tìm thấy trong các mẻ gần đây đã tải.</p>
+              <p>Kiểm tra lại mã mẫu, quét mã QR trên phiếu phân tích hoặc nhập mã hồ sơ truy xuất (<code>TRC-</code>, <code>REQ-</code>, <code>LOG-</code>...).</p>
+              @if (canViewResultExplorer()) {
+                <button
+                  type="button"
+                  (click)="openResultExplorer()"
+                  class="font-bold text-indigo-600 hover:underline dark:text-indigo-400">
+                  Tìm trong Tra cứu kết quả →
+                </button>
+              }
+            </div>
+          }
+        } @else if (!traceInput().preferredRecord) {
+          <div class="rounded-xl border border-dashed border-slate-200 px-4 py-5 text-center text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
+            Nhập mã hồ sơ truy xuất hợp lệ (<code>TRC-</code>, <code>REQ-</code>, <code>LOG-</code>...) hoặc bấm <strong>Quét QR</strong> để mở thẳng hồ sơ.
+          </div>
         }
       }
 

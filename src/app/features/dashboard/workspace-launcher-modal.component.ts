@@ -16,24 +16,38 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
+import { GoogleDriveService } from '../../core/services/google-drive.service';
 import { QrGlobalService } from '../../core/services/qr-global.service';
 import { StateService } from '../../core/services/state.service';
 import { StandardService } from '../standards/standard.service';
 import { ReferenceStandard } from '../../core/models/standard.model';
 import { NavigationAccessContext, canAccessRouteSegment } from '../../core/layout/navigation.config';
+import {
+  DOCUMENTS_ROOT_FOLDER_ID,
+  DOCUMENTS_ROOT_FOLDER_NAME,
+  DocumentBreadcrumb,
+  DriveItem
+} from '../documents/document-viewer.models';
 import { AppButtonComponent, AppModalShellComponent } from '../../shared/components/ui';
 import { SkeletonComponent } from '../../shared/components/skeleton/skeleton.component';
 import {
+  LauncherDriveEntry,
   LauncherResultBatchOption,
   LauncherSopOption,
+  LauncherTraceBatchMatch,
   PREP_LAUNCHER_MODES,
   PrepLauncherModeOption,
   WorkspaceLauncherKind,
+  analyzeTraceabilityLauncherInput,
+  buildDocumentsLaunchRoute,
   buildLauncherResultBatches,
   evaluateStandardLauncherActions,
+  filterLauncherDriveItems,
   filterLauncherSops,
+  matchSampleBatchesForTraceability,
   matchStandardsForLauncher,
-  parseStandardQrCapture
+  parseStandardQrCapture,
+  parseTraceabilityQrCapture
 } from './workspace-launcher.utils';
 
 @Component({
@@ -47,6 +61,7 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
   private readonly auth = inject(AuthService);
   private readonly state = inject(StateService);
   private readonly stdService = inject(StandardService);
+  private readonly driveService = inject(GoogleDriveService);
   private readonly qrService = inject(QrGlobalService);
   private readonly router = inject(Router);
 
@@ -84,10 +99,23 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
   readonly standardsLoadState = signal<'idle' | 'loading' | 'ready' | 'partial' | 'error'>('idle');
   readonly prepModes: readonly PrepLauncherModeOption[] = PREP_LAUNCHER_MODES;
 
+  // Phase 4: Documents (Phiếu giao nhận mẫu) lazy folder browser state
+  readonly docFolderStack = signal<DocumentBreadcrumb[]>([
+    { id: DOCUMENTS_ROOT_FOLDER_ID, name: DOCUMENTS_ROOT_FOLDER_NAME }
+  ]);
+  readonly currentDocFolder = computed(() => {
+    const stack = this.docFolderStack();
+    return stack[stack.length - 1] ?? { id: DOCUMENTS_ROOT_FOLDER_ID, name: DOCUMENTS_ROOT_FOLDER_NAME };
+  });
+  readonly docItems = signal<DriveItem[]>([]);
+  readonly docLoadState = signal<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  readonly docErrorMessage = signal('');
+
   private activeUid: string | null = this.auth.currentUser()?.uid || null;
   private launcherSessionId = 0;
   private qrCaptureDispose: (() => void) | null = null;
   private pendingQrCode: string | null = null;
+  private docAbortController: AbortController | null = null;
 
   private readonly accessContext = computed<NavigationAccessContext>(() => ({
     isAdmin: this.state.isAdmin(),
@@ -153,6 +181,32 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
     !this.state.approvedRequestsReady()
   );
 
+  readonly filteredDriveEntries = computed<LauncherDriveEntry[]>(() =>
+    filterLauncherDriveItems(this.docItems(), this.query())
+  );
+
+  // Phase 4: Traceability launcher signals
+  readonly isAuditMode = computed(() => this.auth.isStandardAuditMode());
+  readonly canSearchSampleBatches = computed(() =>
+    !this.isAuditMode() && canAccessRouteSegment('results', this.accessContext())
+  );
+  readonly canViewResultExplorer = computed(() =>
+    canAccessRouteSegment('result-explorer', this.accessContext())
+  );
+  readonly canViewStandardsDirectory = computed(() =>
+    canAccessRouteSegment('standards', this.accessContext())
+  );
+  readonly traceInput = computed(() => analyzeTraceabilityLauncherInput(this.query()));
+  readonly traceSampleMatches = computed<LauncherTraceBatchMatch[]>(() =>
+    matchSampleBatchesForTraceability(this.state.approvedRequests(), this.query(), this.accessContext())
+  );
+  readonly traceHydrating = computed(() =>
+    this._kind() === 'traceability' &&
+    this.canSearchSampleBatches() &&
+    !!this.auth.currentUser()?.uid &&
+    !this.state.approvedRequestsReady()
+  );
+
   readonly modalMeta = computed(() => {
     const kind = this._kind();
     const context = this.accessContext();
@@ -193,6 +247,26 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
           directPath: '/results',
           searchPlaceholder: 'Tìm theo tên SOP, mã mẻ, mã mẫu hoặc KTV...'
         };
+      case 'documents':
+        return {
+          title: 'Phiếu giao nhận mẫu',
+          description: 'Chọn thư mục hoặc tệp phiếu trên Google Drive để mở đúng vị trí và lọc sẵn.',
+          directLabel: 'Mở thẳng Phiếu giao nhận mẫu',
+          directPath: '/documents',
+          searchPlaceholder: 'Lọc theo tên thư mục hoặc tệp trong thư mục hiện tại...'
+        };
+      case 'traceability':
+        return {
+          title: 'Truy xuất nguồn gốc',
+          description: context.isStandardAuditMode
+            ? 'Quét mã QR hoặc nhập mã hồ sơ truy xuất (TRC-, REQ-, LOG-...) trong phạm vi Audit.'
+            : 'Quét mã QR, nhập mã hồ sơ (TRC-, REQ-, LOG-...) hoặc tìm theo mã mẫu trong các mẻ gần đây.',
+          directLabel: 'Mở thẳng Truy xuất nguồn gốc',
+          directPath: '/traceability',
+          searchPlaceholder: context.isStandardAuditMode
+            ? 'Nhập mã hồ sơ (TRC-, REQ-, LOG-...) hoặc quét QR...'
+            : 'Nhập mã hồ sơ (TRC-, REQ-, LOG-...), mã mẫu hoặc quét QR...'
+        };
       default:
         return { title: '', description: '', directLabel: '', directPath: '/dashboard', searchPlaceholder: '' };
     }
@@ -224,6 +298,15 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
       void this.ensureStandardsCatalogue(sessionId, false);
     }
     if (kind === 'results' && canAccessRouteSegment('results', context)) {
+      this.state.ensureApprovedRequestsListener();
+    }
+    if (kind === 'documents' && canAccessRouteSegment('documents', context)) {
+      this.docFolderStack.set([{ id: DOCUMENTS_ROOT_FOLDER_ID, name: DOCUMENTS_ROOT_FOLDER_NAME }]);
+      this.docItems.set([]);
+      this.docErrorMessage.set('');
+      void this.loadDriveFolder(DOCUMENTS_ROOT_FOLDER_ID, sessionId, false);
+    }
+    if (kind === 'traceability' && this.canSearchSampleBatches()) {
       this.state.ensureApprovedRequestsListener();
     }
 
@@ -266,8 +349,91 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
     void this.ensureStandardsCatalogue(sessionId, true);
   }
 
+  private async loadDriveFolder(folderId: string, sessionId: number, forceRefresh: boolean): Promise<void> {
+    this.abortDocRequest();
+
+    if (!forceRefresh) {
+      const cached = this.driveService.getCachedFolder(folderId);
+      if (cached) {
+        this.docItems.set(cached as DriveItem[]);
+        this.docLoadState.set('ready');
+        this.docErrorMessage.set('');
+        return;
+      }
+    }
+
+    const controller = new AbortController();
+    this.docAbortController = controller;
+    this.docLoadState.set('loading');
+    this.docErrorMessage.set('');
+
+    try {
+      const items = await this.driveService.getFolderContents(folderId, controller.signal);
+      if (controller.signal.aborted || sessionId !== this.launcherSessionId || this._kind() !== 'documents') return;
+      this.driveService.setCachedFolder(folderId, items);
+      this.docItems.set(items as DriveItem[]);
+      this.docLoadState.set('ready');
+    } catch (error: unknown) {
+      if (controller.signal.aborted || sessionId !== this.launcherSessionId || this._kind() !== 'documents') return;
+      this.docLoadState.set('error');
+      const message = error instanceof Error && error.message
+        ? error.message
+        : 'Không thể tải danh sách thư mục lúc này.';
+      this.docErrorMessage.set(message);
+    } finally {
+      if (this.docAbortController === controller) {
+        this.docAbortController = null;
+      }
+    }
+  }
+
+  enterDocFolder(entry: LauncherDriveEntry) {
+    if (!entry.isFolder) return;
+    this.docFolderStack.update(stack => [...stack, { id: entry.id, name: entry.name }]);
+    this.query.set('');
+    this.activeIndex.set(0);
+    this.docItems.set([]);
+    void this.loadDriveFolder(entry.id, this.launcherSessionId, false);
+  }
+
+  goBackDocFolder() {
+    const stack = this.docFolderStack();
+    if (stack.length <= 1) return;
+    const nextStack = stack.slice(0, -1);
+    const parent = nextStack[nextStack.length - 1];
+    this.docFolderStack.set(nextStack);
+    this.query.set('');
+    this.activeIndex.set(0);
+    this.docItems.set([]);
+    void this.loadDriveFolder(parent.id, this.launcherSessionId, false);
+  }
+
+  retryLoadDocFolder() {
+    const folder = this.currentDocFolder();
+    void this.loadDriveFolder(folder.id, this.launcherSessionId, true);
+  }
+
+  launchDocFolder(folderId: string, folderName: string) {
+    const route = buildDocumentsLaunchRoute([...this.docFolderStack(), { id: folderId, name: folderName }]);
+    this.close();
+    void this.router.navigate(route.commands, route.queryParams ? { queryParams: route.queryParams } : undefined);
+  }
+
+  launchDocFile(entry: LauncherDriveEntry) {
+    const route = buildDocumentsLaunchRoute(this.docFolderStack(), entry.name);
+    this.close();
+    void this.router.navigate(route.commands, route.queryParams ? { queryParams: route.queryParams } : undefined);
+  }
+
+  launchDocCurrentFolderWithQuery() {
+    const route = buildDocumentsLaunchRoute(this.docFolderStack(), this.query());
+    this.close();
+    void this.router.navigate(route.commands, route.queryParams ? { queryParams: route.queryParams } : undefined);
+  }
+
   startQrScan() {
-    if (this._kind() !== 'standards') return;
+    const activeKind = this._kind();
+    if (activeKind !== 'standards' && activeKind !== 'traceability') return;
     this.disposeQrCapture();
     this.pendingQrCode = null;
     this.selectedStandardId.set(null);
@@ -281,9 +447,13 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
     this.qrCaptureDispose = this.qrService.startScanForCapture(
       (rawValue) => {
         this.qrCaptureDispose = null;
-        if (sessionId !== this.launcherSessionId || this._kind() !== 'standards') return;
+        if (sessionId !== this.launcherSessionId || this._kind() !== activeKind) return;
         if ((this.auth.currentUser()?.uid || null) !== expectedUid) return;
-        this.handleCapturedStandardCode(rawValue);
+        if (activeKind === 'standards') {
+          this.handleCapturedStandardCode(rawValue);
+        } else {
+          this.handleCapturedTraceabilityCode(rawValue);
+        }
       },
       () => {
         this.qrCaptureDispose = null;
@@ -330,12 +500,41 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
     }
   }
 
+  private handleCapturedTraceabilityCode(rawValue: string) {
+    const parsed = parseTraceabilityQrCapture(rawValue);
+    if (parsed.kind === 'invalid') {
+      this.qrNotice.set({ tone: 'warning', text: 'Mã QR trống hoặc không hợp lệ. Vui lòng thử quét lại.' });
+      return;
+    }
+
+    if (parsed.kind === 'record') {
+      this.launchTraceRecord(parsed.code);
+      return;
+    }
+
+    this.query.set(parsed.value);
+    this.activeIndex.set(0);
+    if (!this.canSearchSampleBatches()) {
+      this.qrNotice.set({
+        tone: 'warning',
+        text: `Mã "${parsed.value}" chưa đúng định dạng mã hồ sơ truy xuất. Hãy nhập mã hồ sơ hoặc quét QR truy xuất.`
+      });
+    } else {
+      this.qrNotice.set({
+        tone: 'info',
+        text: `Đã nhận mã "${parsed.value}". Đang đối chiếu với các mẻ gần đây đã tải.`
+      });
+    }
+  }
+
   onQueryChange(value: string) {
     this.pendingQrCode = null;
     this.query.set(value);
     this.activeIndex.set(0);
     if (this._kind() === 'standards') {
       this.selectedStandardId.set(null);
+      this.qrNotice.set(null);
+    } else if (this._kind() === 'traceability') {
       this.qrNotice.set(null);
     }
   }
@@ -363,6 +562,9 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
       case 'prep': return this.prepModes.length;
       case 'standards': return this.selectedStandard() ? 0 : this.standardMatchResult().matches.length;
       case 'results': return this.filteredResultBatches().length;
+      case 'documents': return this.filteredDriveEntries().length;
+      case 'traceability':
+        return (this.traceInput().preferredRecord ? 1 : 0) + this.traceSampleMatches().length;
       default: return 0;
     }
   }
@@ -381,6 +583,27 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
     } else if (kind === 'results') {
       const batch = this.filteredResultBatches()[index];
       if (batch) this.launchResultBatch(batch);
+    } else if (kind === 'documents') {
+      const entry = this.filteredDriveEntries()[index];
+      if (!entry) return;
+      if (entry.isFolder) {
+        this.enterDocFolder(entry);
+      } else {
+        this.launchDocFile(entry);
+      }
+    } else if (kind === 'traceability') {
+      const input = this.traceInput();
+      if (input.preferredRecord && input.recordCode) {
+        if (index === 0) {
+          this.launchTraceRecord(input.recordCode);
+          return;
+        }
+        const batch = this.traceSampleMatches()[index - 1];
+        if (batch) this.launchTraceCommands(batch.traceRoute);
+      } else {
+        const batch = this.traceSampleMatches()[index];
+        if (batch) this.launchTraceCommands(batch.traceRoute);
+      }
     }
   }
 
@@ -419,6 +642,21 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
     void this.router.navigate(['/results'], { queryParams: { sopId } });
   }
 
+  launchTraceRecord(code: string) {
+    this.close();
+    void this.router.navigate(['/traceability', code]);
+  }
+
+  launchTraceCommands(commands: string[]) {
+    this.close();
+    void this.router.navigate(commands);
+  }
+
+  openResultExplorer() {
+    this.close();
+    void this.router.navigate(['/result-explorer']);
+  }
+
   openDirectModule() {
     const path = this.modalMeta().directPath;
     this.close();
@@ -445,6 +683,7 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
     this.pendingQrCode = null;
     this.launcherSessionId++;
     this.disposeQrCapture();
+    this.abortDocRequest();
   }
 
   private disposeQrCapture() {
@@ -452,6 +691,13 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
       const dispose = this.qrCaptureDispose;
       this.qrCaptureDispose = null;
       dispose();
+    }
+  }
+
+  private abortDocRequest() {
+    if (this.docAbortController) {
+      this.docAbortController.abort();
+      this.docAbortController = null;
     }
   }
 

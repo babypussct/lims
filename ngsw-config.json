@@ -2,14 +2,14 @@
   "$schema": "./node_modules/@angular/service-worker/config/schema.json",
   "index": "/index.html",
   "appData": {
-    "version": "v26.12.08-b02",
-    "title": "Ra mắt Trang Chủ làm việc cá nhân, tách riêng Tổng Quan và bổ sung lối tắt khởi tạo nhanh",
+    "version": "v26.12.08-b03",
+    "title": "Bổ sung lối tắt Phiếu giao nhận mẫu và Truy xuất nguồn gốc ngay trên Trang Chủ",
     "features": [
-      "Mở ứng dụng nhẹ và vào việc ngay trên Trang Chủ mới với khu vực Việc cần xử lý, Tiếp tục công việc và Bắt đầu nhanh.",
-      "Tách màn hình giám sát KPI, biểu đồ hiệu suất, hoạt động gần đây và lịch trực sang mục Tổng Quan để theo dõi tập trung.",
-      "Thêm 4 hộp thoại khởi tạo nhanh cho Lập mẻ phân tích, Chuẩn bị dung dịch, Sử dụng chất chuẩn và Nhập kết quả.",
-      "Trang Chủ mới hiển thị việc cần duyệt, yêu cầu của bạn đang chờ xử lý, các mẻ đang nhập dở và lối tắt chức năng theo đúng quyền của tài khoản.",
-      "Cho phép ghim tối đa 6 chức năng hay dùng nhất và sắp xếp thứ tự riêng cho từng tài khoản tại mục Ghim của tôi."
+      "Mở rộng khu vực Bắt đầu nhanh trên Trang Chủ lên 6 lối tắt riêng, giúp vào nhanh Phiếu giao nhận mẫu và Truy xuất nguồn gốc ngay sau khi đăng nhập.",
+      "Chọn thư mục hoặc tệp phiếu trực tiếp từ Trang Chủ, tự động mở đúng thư mục kèm bộ lọc tên tệp điền sẵn và giữ nguyên đường dẫn quay lại thư mục cha.",
+      "Quét mã QR, nhập mã hồ sơ để mở thẳng hồ sơ truy xuất, hoặc tìm nhanh theo mã mẫu trong các mẻ gần đây theo đúng quyền tài khoản.",
+      "Thêm thẻ và hộp thoại Phiếu giao nhận mẫu ngay tại Trang Chủ → Bắt đầu nhanh, cho phép đi vào từng thư mục ngày, lọc nhanh theo tên tệp và mở đúng vị trí thư mục với bộ lọc điền sẵn.",
+      "Thêm thẻ và hộp thoại Truy xuất nguồn gốc tại Trang Chủ → Bắt đầu nhanh, hỗ trợ quét mã QR, mở thẳng hồ sơ theo mã hợp lệ hoặc tìm mẻ phân tích theo mã mẫu kèm lối tắt xem kết quả."
     ]
   },
   "assetGroups": [

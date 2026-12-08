@@ -7,9 +7,16 @@ import { getFefoUnavailableReason, isFefoCandidate } from '../../shared/utils/st
 import { timestampToDate, timestampToMillis } from '../../shared/utils/timestamp';
 import { canUserEditResults, isRunActivelyLockedByOthers, ResultEditCapability } from '../results/services/result-write-guard';
 import { isRequestOwnedByUser } from './workspace-home.utils';
+import {
+  DOCUMENTS_ROOT_FOLDER_ID,
+  DRIVE_FOLDER_MIME_TYPE,
+  DocumentBreadcrumb,
+  DriveItem
+} from '../documents/document-viewer.models';
+import { getTraceabilitySearchCandidate } from '../../shared/utils/traceability-lookup';
 import type { PrepMode } from '../preparation/prep-domain.types';
 
-export type WorkspaceLauncherKind = 'smart-batch' | 'prep' | 'standards' | 'results';
+export type WorkspaceLauncherKind = 'smart-batch' | 'prep' | 'standards' | 'results' | 'documents' | 'traceability';
 
 export interface PrepLauncherModeOption {
   id: PrepMode;
@@ -342,4 +349,199 @@ function resolveBatchResultStatus(req: Request): 'pending' | 'draft' | 'complete
     return 'draft';
   }
   return 'pending';
+}
+
+
+// ─── Phase 4: Phiếu giao nhận mẫu & Truy xuất nguồn gốc ──────────────────────
+
+export interface LauncherDriveEntry {
+  id: string;
+  name: string;
+  isFolder: boolean;
+  modifiedLabel: string;
+}
+
+export function filterLauncherDriveItems(
+  items: readonly DriveItem[],
+  rawQuery: string,
+  limit = 16
+): LauncherDriveEntry[] {
+  const q = normalizeVietnameseSearchText(rawQuery);
+  return items
+    .filter(item => !!item?.id && !!item?.name)
+    .filter(item => !q || normalizeVietnameseSearchText(item.name).includes(q))
+    .slice()
+    .sort((a, b) => {
+      const aFolder = a.mimeType === DRIVE_FOLDER_MIME_TYPE ? 1 : 0;
+      const bFolder = b.mimeType === DRIVE_FOLDER_MIME_TYPE ? 1 : 0;
+      if (aFolder !== bFolder) return bFolder - aFolder;
+      const aTime = a.modifiedTime ? new Date(a.modifiedTime).getTime() || 0 : 0;
+      const bTime = b.modifiedTime ? new Date(b.modifiedTime).getTime() || 0 : 0;
+      if (aTime !== bTime) return bTime - aTime;
+      return (a.name || '').localeCompare(b.name || '', 'vi');
+    })
+    .slice(0, limit)
+    .map(item => {
+      const dateObj = item.modifiedTime ? new Date(item.modifiedTime) : null;
+      const modifiedLabel = dateObj && !Number.isNaN(dateObj.getTime())
+        ? dateObj.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })
+        : '';
+      return {
+        id: item.id,
+        name: item.name,
+        isFolder: item.mimeType === DRIVE_FOLDER_MIME_TYPE,
+        modifiedLabel
+      };
+    });
+}
+
+export function buildDocumentsLaunchRoute(
+  folderStack: readonly DocumentBreadcrumb[],
+  searchQuery?: string
+): { commands: string[]; queryParams?: Record<string, string> } {
+  const queryParams: Record<string, string> = {};
+  const folder = folderStack.at(-1);
+  const cleanFolderId = folder?.id.trim();
+  const cleanFolderName = folder?.name.trim();
+  const cleanQuery = String(searchQuery || '').trim();
+
+  if (cleanFolderId) {
+    queryParams['folderId'] = cleanFolderId;
+    if (cleanFolderId !== DOCUMENTS_ROOT_FOLDER_ID && cleanFolderName) {
+      queryParams['folderName'] = cleanFolderName;
+    }
+    if (folderStack.length > 2) {
+      queryParams['folderPath'] = JSON.stringify(folderStack.slice(1));
+    }
+  }
+  if (cleanQuery) {
+    queryParams['q'] = cleanQuery;
+  }
+
+  return Object.keys(queryParams).length > 0
+    ? { commands: ['/documents'], queryParams }
+    : { commands: ['/documents'] };
+}
+
+export interface TraceabilityInputAnalysis {
+  recordCode: string | null;
+  preferredRecord: boolean;
+  normalizedQuery: string;
+}
+
+export function analyzeTraceabilityLauncherInput(rawValue: string): TraceabilityInputAnalysis {
+  const trimmed = String(rawValue || '').trim();
+  const normalizedQuery = normalizeVietnameseSearchText(trimmed);
+  if (!trimmed) {
+    return { recordCode: null, preferredRecord: false, normalizedQuery: '' };
+  }
+
+  const candidate = getTraceabilitySearchCandidate(trimmed);
+  if (candidate?.preferred) {
+    return {
+      recordCode: candidate.code,
+      preferredRecord: true,
+      normalizedQuery
+    };
+  }
+
+  return {
+    recordCode: null,
+    preferredRecord: false,
+    normalizedQuery
+  };
+}
+
+export type TraceabilityQrParseResult =
+  | { kind: 'record'; code: string }
+  | { kind: 'sample_or_text'; value: string }
+  | { kind: 'invalid' };
+
+export function parseTraceabilityQrCapture(rawValue: string): TraceabilityQrParseResult {
+  const trimmed = String(rawValue || '').trim();
+  if (!trimmed) return { kind: 'invalid' };
+  const candidate = getTraceabilitySearchCandidate(trimmed);
+  if (candidate?.preferred) {
+    return { kind: 'record', code: candidate.code };
+  }
+  return { kind: 'sample_or_text', value: trimmed };
+}
+
+export interface LauncherTraceBatchMatch {
+  id: string;
+  sopName: string;
+  matchedSamples: string[];
+  totalSamples: number;
+  subtitle: string;
+  traceRoute: string[];
+  viewResultRoute: string[] | null;
+}
+
+export function matchSampleBatchesForTraceability(
+  approvedRequests: readonly Request[],
+  rawQuery: string,
+  accessContext: NavigationAccessContext,
+  limit = 10
+): LauncherTraceBatchMatch[] {
+  if (accessContext.isStandardAuditMode || !canAccessRouteSegment('results', accessContext)) {
+    return [];
+  }
+
+  const q = normalizeVietnameseSearchText(rawQuery);
+  if (q.length < 2) return [];
+
+  const canViewResults = canAccessRouteSegment('results-view', accessContext);
+
+  const matched: { req: Request; matchedSamples: string[]; hasExact: boolean; ts: number }[] = [];
+  for (const req of approvedRequests) {
+    if (!req?.id || !Array.isArray(req.sampleList) || req.sampleList.length === 0) continue;
+    const hits: string[] = [];
+    let hasExact = false;
+    for (const sample of req.sampleList) {
+      const sampleNorm = normalizeVietnameseSearchText(String(sample || ''));
+      if (!sampleNorm) continue;
+      if (sampleNorm === q) {
+        hasExact = true;
+        hits.push(String(sample));
+      } else if (sampleNorm.includes(q)) {
+        hits.push(String(sample));
+      }
+    }
+    if (hits.length > 0) {
+      matched.push({
+        req,
+        matchedSamples: hits,
+        hasExact,
+        ts: timestampToMillis(req.lastUpdated || req.approvedAt || req.timestamp) ?? 0
+      });
+    }
+  }
+
+  matched.sort((a, b) => {
+    if (a.hasExact !== b.hasExact) return a.hasExact ? -1 : 1;
+    return b.ts - a.ts;
+  });
+
+  return matched.slice(0, limit).map(({ req, matchedSamples }) => {
+    const sampleCount = req.sampleList?.length || 0;
+    const dateObj = timestampToDate(req.lastUpdated || req.approvedAt || req.timestamp);
+    const dateText = dateObj
+      ? dateObj.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })
+      : '';
+    const subtitle = [
+      req.user || '',
+      sampleCount > 0 ? `${sampleCount} mẫu` : '',
+      dateText
+    ].filter(Boolean).join(' · ') || `Mẻ ${req.id.slice(0, 8)}`;
+
+    return {
+      id: req.id,
+      sopName: req.sopName || `Mẻ ${req.id.slice(0, 8)}`,
+      matchedSamples,
+      totalSamples: sampleCount,
+      subtitle,
+      traceRoute: ['/traceability', req.id],
+      viewResultRoute: canViewResults ? ['/results-view', req.id] : null
+    };
+  });
 }

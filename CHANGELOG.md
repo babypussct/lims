@@ -2,7 +2,31 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.08-b02
+## Phiên bản hiện tại: v26.12.08-b03
+
+### v26.12.08-b03
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Mở rộng khu vực Bắt đầu nhanh trên Trang Chủ lên 6 lối tắt riêng, giúp vào nhanh Phiếu giao nhận mẫu và Truy xuất nguồn gốc ngay sau khi đăng nhập.
+- Chọn thư mục hoặc tệp phiếu trực tiếp từ Trang Chủ, tự động mở đúng thư mục kèm bộ lọc tên tệp điền sẵn và giữ nguyên đường dẫn quay lại thư mục cha.
+- Quét mã QR, nhập mã hồ sơ để mở thẳng hồ sơ truy xuất, hoặc tìm nhanh theo mã mẫu trong các mẻ gần đây theo đúng quyền tài khoản.
+
+#### ✨ Tính Năng Mới
+
+- Thêm thẻ và hộp thoại Phiếu giao nhận mẫu ngay tại Trang Chủ → Bắt đầu nhanh, cho phép đi vào từng thư mục ngày, lọc nhanh theo tên tệp và mở đúng vị trí thư mục với bộ lọc điền sẵn.
+- Thêm thẻ và hộp thoại Truy xuất nguồn gốc tại Trang Chủ → Bắt đầu nhanh, hỗ trợ quét mã QR, mở thẳng hồ sơ theo mã hợp lệ hoặc tìm mẻ phân tích theo mã mẫu kèm lối tắt xem kết quả.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Mở Trang Chủ vẫn nhẹ và nhanh vì danh sách thư mục phiếu chỉ tải khi người dùng mở hộp thoại Phiếu giao nhận mẫu.
+- Áp dụng nhất quán phạm vi quyền trên Trang Chủ và trong hộp thoại: chế độ Standard Audit và tài khoản không có quyền xem mẻ sẽ ẩn danh sách tìm mẻ nội bộ và hướng dẫn nhập mã hồ sơ hoặc quét mã QR truy xuất.
+- Khi mở tệp hoặc thư mục lồng sâu từ Trang Chủ sang màn hình Giao Nhận Mẫu, thanh đường dẫn thư mục vẫn giữ đầy đủ các cấp cha để quay lại thuận tiện.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Khắc phục lỗi ô lọc bị xóa trắng khi chuyển từ Trang Chủ sang màn hình Giao Nhận Mẫu với tên tệp đã chọn sẵn.
+- Hiển thị rõ phạm vi tìm kiếm theo từng thư mục đang mở và thông báo chính xác khi mã mẫu không nằm trong các mẻ gần đây đã tải.
 
 ### v26.12.08-b02
 

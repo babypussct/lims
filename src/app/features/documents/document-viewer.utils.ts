@@ -1,4 +1,36 @@
-import { DocumentPreviewKind, DriveItem, ExcelViewerRow } from './document-viewer.models';
+import {
+  DOCUMENTS_ROOT_FOLDER_ID,
+  DOCUMENTS_ROOT_FOLDER_NAME,
+  DocumentBreadcrumb,
+  DocumentPreviewKind,
+  DriveItem,
+  ExcelViewerRow,
+  isValidDriveFolderId
+} from './document-viewer.models';
+
+export function parseDocumentsFolderPath(rawPath: string | null, folderId: string): DocumentBreadcrumb[] | null {
+  if (!rawPath) return null;
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawPath);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(parsed) || parsed.at(-1)?.id !== folderId) return null;
+
+  const path = [{ id: DOCUMENTS_ROOT_FOLDER_ID, name: DOCUMENTS_ROOT_FOLDER_NAME }];
+  const seenIds = new Set([DOCUMENTS_ROOT_FOLDER_ID]);
+  for (const folder of parsed) {
+    if (typeof folder?.id !== 'string' || typeof folder.name !== 'string') return null;
+    const id = folder.id.trim();
+    const name = folder.name.trim().slice(0, 120);
+    if (!isValidDriveFolderId(id) || !name || seenIds.has(id)) return null;
+    path.push({ id, name });
+    seenIds.add(id);
+  }
+  return path;
+}
 
 /**
  * Normalizes Vietnamese diacritics and special characters for search and matching.
