@@ -20,9 +20,10 @@ import {
   DOCUMENTS_ROOT_FOLDER_NAME,
   DocumentBreadcrumb,
   DriveItem,
-  isValidDriveFolderId
+  isValidDriveFolderId,
+  isValidDriveItemId
 } from './document-viewer.models';
-import { formatDocumentSize, parseDocumentsFolderPath, removeDiacritics } from './document-viewer.utils';
+import { formatDocumentSize, parseDocumentsFolderPath, removeDiacritics, resolvePendingPdfPreview } from './document-viewer.utils';
 import { createFolderZip, folderZipFileName } from './folder-download';
 import { AgGridAngular } from 'ag-grid-angular';
 import {
@@ -191,6 +192,17 @@ function readStoredOption<T extends string>(key: string, allowed: readonly T[], 
           <div class="mx-2.5 mt-2 px-3 py-2 rounded-lg text-xs flex items-center gap-2 shrink-0" [class.bg-red-50]="folderDownloadError()" [class.text-red-700]="folderDownloadError()" [class.bg-fuchsia-50]="!folderDownloadError()" [class.text-fuchsia-700]="!folderDownloadError()" role="status" aria-live="polite">
             <i class="fa-solid" [class.fa-triangle-exclamation]="folderDownloadError()" [class.fa-spinner]="isDownloadingFolder() && !folderDownloadError()" [class.fa-spin]="isDownloadingFolder() && !folderDownloadError()" [class.fa-circle-check]="!isDownloadingFolder() && !folderDownloadError()" aria-hidden="true"></i>
             <span>{{ folderDownloadStatus() }}</span>
+          </div>
+        }
+
+        @if (previewNotice()) {
+          <div class="mx-2.5 mt-2 px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/50 text-xs text-amber-800 dark:text-amber-300 flex flex-wrap items-center gap-2 shrink-0" role="status" aria-live="polite">
+            <i class="fa-solid fa-circle-info shrink-0" aria-hidden="true"></i>
+            <span class="flex-1 min-w-0">{{ previewNotice() }}</span>
+            @if (searchTerm()) {
+              <button type="button" (click)="clearSearch()" class="font-bold hover:underline shrink-0">Hiện tất cả tệp</button>
+            }
+            <button type="button" (click)="dismissPreviewNotice()" class="font-bold hover:underline shrink-0">Đóng</button>
           </div>
         }
 
@@ -541,6 +553,7 @@ export class DocumentsComponent implements OnInit, OnDestroy {
   files = signal<DriveItem[]>([]);
   loading = signal<boolean>(true);
   folderError = signal<string | null>(null);
+  previewNotice = signal<string | null>(null);
   folderDownloadStatus = signal('');
   folderDownloadError = signal(false);
   isDownloadingFolder = signal(false);
@@ -700,6 +713,7 @@ export class DocumentsComponent implements OnInit, OnDestroy {
   private folderAbortController?: AbortController;
   private downloadAbortController?: AbortController;
   private folderRequestId = 0;
+  private pendingLauncherPreview: { fileId: string; folderId: string; requestId: number } | null = null;
   private scrollPositions: Record<string, number> = {};
   private gridApi?: GridApi<DriveItem>;
 
@@ -770,8 +784,8 @@ export class DocumentsComponent implements OnInit, OnDestroy {
     const initialParams = this.route?.snapshot?.queryParamMap ?? null;
     const initialLauncher = initialParams
       ? this.applyLauncherQueryParams(initialParams, false)
-      : { folderChanged: false, hasQuery: false };
-    this.loadFolder(this.currentFolderId(), false, initialLauncher.hasQuery);
+      : { folderChanged: false, hasQuery: false, previewFileId: null };
+    this.loadFolder(this.currentFolderId(), false, initialLauncher.hasQuery, initialLauncher.previewFileId);
 
     if (this.route) {
       let skippedInitial = false;
@@ -782,7 +796,9 @@ export class DocumentsComponent implements OnInit, OnDestroy {
         }
         const applied = this.applyLauncherQueryParams(params, true);
         if (applied.folderChanged) {
-          this.loadFolder(this.currentFolderId(), false, applied.hasQuery);
+          this.loadFolder(this.currentFolderId(), false, applied.hasQuery, applied.previewFileId);
+        } else if (applied.previewFileId) {
+          this.requestPreviewInCurrentFolder(applied.previewFileId);
         }
       });
     }
@@ -801,6 +817,7 @@ export class DocumentsComponent implements OnInit, OnDestroy {
     };
     this.offlineListener = () => {
       this.isOnline.set(false);
+      this.pendingLauncherPreview = null;
       this.folderAbortController?.abort();
       this.downloadAbortController?.abort();
       this.loading.set(false);
@@ -820,6 +837,7 @@ export class DocumentsComponent implements OnInit, OnDestroy {
 
   ngOnDestroy() {
     this.folderRequestId++;
+    this.pendingLauncherPreview = null;
     this.folderAbortController?.abort();
     this.downloadAbortController?.abort();
     this.closePreview();
@@ -829,14 +847,18 @@ export class DocumentsComponent implements OnInit, OnDestroy {
     if (this.offlineListener) window.removeEventListener('offline', this.offlineListener);
   }
 
-  private applyLauncherQueryParams(params: ParamMap, allowReload: boolean): { folderChanged: boolean; hasQuery: boolean } {
+  private applyLauncherQueryParams(
+    params: ParamMap,
+    allowReload: boolean
+  ): { folderChanged: boolean; hasQuery: boolean; previewFileId: string | null } {
     const rawFolderId = params.get('folderId')?.trim() || '';
     const rawFolderName = params.get('folderName')?.trim() || '';
     const rawFolderPath = params.get('folderPath');
     const rawQuery = params.get('q')?.trim() || '';
+    const rawPreviewFileId = params.get('previewFileId')?.trim() || '';
 
-    if (!rawFolderId && !rawFolderName && rawFolderPath === null && !rawQuery) {
-      return { folderChanged: false, hasQuery: false };
+    if (!rawFolderId && !rawFolderName && rawFolderPath === null && !rawQuery && !rawPreviewFileId) {
+      return { folderChanged: false, hasQuery: false, previewFileId: null };
     }
 
     let folderChanged = false;
@@ -871,27 +893,40 @@ export class DocumentsComponent implements OnInit, OnDestroy {
       this.searchTerm.set('');
     }
 
+    const previewFileId = rawPreviewFileId && isValidDriveItemId(rawPreviewFileId)
+      ? rawPreviewFileId
+      : null;
+
     if (this.router) {
       void this.router.navigate([], {
         relativeTo: this.route ?? undefined,
-        queryParams: { folderId: null, folderName: null, folderPath: null, q: null },
+        queryParams: { folderId: null, folderName: null, folderPath: null, q: null, previewFileId: null },
         queryParamsHandling: 'merge',
         replaceUrl: true
       });
     }
 
-    return { folderChanged, hasQuery: !!rawQuery };
+    return { folderChanged, hasQuery: !!rawQuery, previewFileId };
   }
 
-  async loadFolder(folderId: string, skipCache = false, preserveSearch = false) {
+  async loadFolder(
+    folderId: string,
+    skipCache = false,
+    preserveSearch = false,
+    pendingPreviewFileId: string | null = null
+  ) {
     const previousFolderId = this.currentFolderId();
     const requestId = ++this.folderRequestId;
+    this.pendingLauncherPreview = pendingPreviewFileId
+      ? { fileId: pendingPreviewFileId, folderId, requestId }
+      : null;
     this.folderAbortController?.abort();
     const controller = new AbortController();
     this.folderAbortController = controller;
 
     this.loading.set(true);
     this.folderError.set(null);
+    this.previewNotice.set(null);
     this.currentFolderId.set(folderId);
 
     // Reset local search inputs unless explicitly preserving a launcher pre-filled query
@@ -902,7 +937,10 @@ export class DocumentsComponent implements OnInit, OnDestroy {
 
     // If offline, abort API load immediately
     if (!this.isOnline()) {
-      if (requestId === this.folderRequestId) this.loading.set(false);
+      if (requestId === this.folderRequestId) {
+        this.loading.set(false);
+        this.pendingLauncherPreview = null;
+      }
       return;
     }
 
@@ -914,6 +952,7 @@ export class DocumentsComponent implements OnInit, OnDestroy {
           this.files.set(cached);
           this.loading.set(false);
           this.restoreFolderScroll();
+          this.consumePendingLauncherPreview(folderId, requestId, cached);
         }
         return;
       }
@@ -927,14 +966,56 @@ export class DocumentsComponent implements OnInit, OnDestroy {
       this.files.set(items);
       this.driveService.setCachedFolder(folderId, items);
       this.restoreFolderScroll();
+      this.consumePendingLauncherPreview(folderId, requestId, items);
     } catch (err: any) {
       if (err?.name === 'AbortError' || requestId !== this.folderRequestId) return;
+      this.pendingLauncherPreview = null;
       this.folderError.set(err?.message || 'Có lỗi xảy ra khi tải thư mục.');
     } finally {
       if (requestId === this.folderRequestId) {
         this.loading.set(false);
         if (this.folderAbortController === controller) this.folderAbortController = undefined;
       }
+    }
+  }
+
+  dismissPreviewNotice() {
+    this.previewNotice.set(null);
+  }
+
+  private requestPreviewInCurrentFolder(fileId: string) {
+    this.previewNotice.set(null);
+    if (!this.isOnline()) {
+      this.pendingLauncherPreview = null;
+      this.previewNotice.set('Không thể mở xem trước PDF khi đang ngoại tuyến.');
+      return;
+    }
+    const folderId = this.currentFolderId();
+    const requestId = this.folderRequestId;
+    this.pendingLauncherPreview = { fileId, folderId, requestId };
+    if (!this.loading()) {
+      this.consumePendingLauncherPreview(folderId, requestId, this.files());
+    }
+  }
+
+  private consumePendingLauncherPreview(folderId: string, requestId: number, items: readonly DriveItem[]) {
+    const pending = this.pendingLauncherPreview;
+    if (!pending || pending.folderId !== folderId || pending.requestId !== requestId || this.currentFolderId() !== folderId) {
+      return;
+    }
+    this.pendingLauncherPreview = null;
+
+    if (!this.isOnline()) {
+      this.previewNotice.set('Không thể mở xem trước PDF khi đang ngoại tuyến.');
+      return;
+    }
+
+    const resolution = resolvePendingPdfPreview(items, pending.fileId);
+    if (resolution.status === 'open') {
+      this.previewNotice.set(null);
+      this.previewItem.set(resolution.item);
+    } else {
+      this.previewNotice.set(resolution.message);
     }
   }
 
@@ -1114,6 +1195,7 @@ export class DocumentsComponent implements OnInit, OnDestroy {
   }
 
   clearSearch() {
+    this.previewNotice.set(null);
     this.searchInputValue.set('');
     this.searchTerm.set('');
     this.searchSubject.next('');

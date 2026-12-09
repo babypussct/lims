@@ -11,7 +11,9 @@ import {
   DOCUMENTS_ROOT_FOLDER_ID,
   DRIVE_FOLDER_MIME_TYPE,
   DocumentBreadcrumb,
-  DriveItem
+  DriveItem,
+  isPdfDriveItem,
+  isValidDriveItemId
 } from '../documents/document-viewer.models';
 import { getTraceabilitySearchCandidate } from '../../shared/utils/traceability-lookup';
 import type { PrepMode } from '../preparation/prep-domain.types';
@@ -358,6 +360,7 @@ export interface LauncherDriveEntry {
   id: string;
   name: string;
   isFolder: boolean;
+  isPdf: boolean;
   modifiedLabel: string;
 }
 
@@ -386,10 +389,12 @@ export function filterLauncherDriveItems(
       const modifiedLabel = dateObj && !Number.isNaN(dateObj.getTime())
         ? dateObj.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })
         : '';
+      const isFolder = item.mimeType === DRIVE_FOLDER_MIME_TYPE;
       return {
         id: item.id,
         name: item.name,
-        isFolder: item.mimeType === DRIVE_FOLDER_MIME_TYPE,
+        isFolder,
+        isPdf: !isFolder && isPdfDriveItem(item),
         modifiedLabel
       };
     });
@@ -397,13 +402,15 @@ export function filterLauncherDriveItems(
 
 export function buildDocumentsLaunchRoute(
   folderStack: readonly DocumentBreadcrumb[],
-  searchQuery?: string
+  searchQuery?: string,
+  previewFileId?: string
 ): { commands: string[]; queryParams?: Record<string, string> } {
   const queryParams: Record<string, string> = {};
   const folder = folderStack.at(-1);
   const cleanFolderId = folder?.id.trim();
   const cleanFolderName = folder?.name.trim();
   const cleanQuery = String(searchQuery || '').trim();
+  const cleanPreviewFileId = String(previewFileId || '').trim();
 
   if (cleanFolderId) {
     queryParams['folderId'] = cleanFolderId;
@@ -416,6 +423,9 @@ export function buildDocumentsLaunchRoute(
   }
   if (cleanQuery) {
     queryParams['q'] = cleanQuery;
+  }
+  if (cleanPreviewFileId && isValidDriveItemId(cleanPreviewFileId)) {
+    queryParams['previewFileId'] = cleanPreviewFileId;
   }
 
   return Object.keys(queryParams).length > 0

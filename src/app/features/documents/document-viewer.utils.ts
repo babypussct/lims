@@ -1,12 +1,40 @@
 import {
   DOCUMENTS_ROOT_FOLDER_ID,
   DOCUMENTS_ROOT_FOLDER_NAME,
+  DRIVE_FOLDER_MIME_TYPE,
+  isPdfDriveItem,
   DocumentBreadcrumb,
   DocumentPreviewKind,
   DriveItem,
   ExcelViewerRow,
   isValidDriveFolderId
 } from './document-viewer.models';
+
+export type PendingDocumentPreviewResolution =
+  | { status: 'open'; item: DriveItem }
+  | { status: 'missing'; message: string }
+  | { status: 'unsupported'; message: string };
+
+export function resolvePendingPdfPreview(
+  items: readonly DriveItem[],
+  fileId: string
+): PendingDocumentPreviewResolution {
+  const targetId = String(fileId || '').trim();
+  const match = items.find(item => item?.id === targetId);
+  if (!match || match.mimeType === DRIVE_FOLDER_MIME_TYPE) {
+    return {
+      status: 'missing',
+      message: 'Không tìm thấy tệp PDF trong thư mục này. Tệp có thể đã bị di chuyển hoặc xóa.'
+    };
+  }
+  if (!isPdfDriveItem(match)) {
+    return {
+      status: 'unsupported',
+      message: 'Tệp đã chọn không phải định dạng PDF để mở xem trước tự động.'
+    };
+  }
+  return { status: 'open', item: match };
+}
 
 export function parseDocumentsFolderPath(rawPath: string | null, folderId: string): DocumentBreadcrumb[] | null {
   if (!rawPath) return null;

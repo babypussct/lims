@@ -2,14 +2,14 @@
   "$schema": "./node_modules/@angular/service-worker/config/schema.json",
   "index": "/index.html",
   "appData": {
-    "version": "v26.12.08-b03",
-    "title": "Bổ sung lối tắt Phiếu giao nhận mẫu và Truy xuất nguồn gốc ngay trên Trang Chủ",
+    "version": "v26.12.09-b01",
+    "title": "Mở thẳng bản xem trước PDF từ lối tắt Phiếu giao nhận mẫu trên Trang Chủ",
     "features": [
-      "Mở rộng khu vực Bắt đầu nhanh trên Trang Chủ lên 6 lối tắt riêng, giúp vào nhanh Phiếu giao nhận mẫu và Truy xuất nguồn gốc ngay sau khi đăng nhập.",
-      "Chọn thư mục hoặc tệp phiếu trực tiếp từ Trang Chủ, tự động mở đúng thư mục kèm bộ lọc tên tệp điền sẵn và giữ nguyên đường dẫn quay lại thư mục cha.",
-      "Quét mã QR, nhập mã hồ sơ để mở thẳng hồ sơ truy xuất, hoặc tìm nhanh theo mã mẫu trong các mẻ gần đây theo đúng quyền tài khoản.",
-      "Thêm thẻ và hộp thoại Phiếu giao nhận mẫu ngay tại Trang Chủ → Bắt đầu nhanh, cho phép đi vào từng thư mục ngày, lọc nhanh theo tên tệp và mở đúng vị trí thư mục với bộ lọc điền sẵn.",
-      "Thêm thẻ và hộp thoại Truy xuất nguồn gốc tại Trang Chủ → Bắt đầu nhanh, hỗ trợ quét mã QR, mở thẳng hồ sơ theo mã hợp lệ hoặc tìm mẻ phân tích theo mã mẫu kèm lối tắt xem kết quả."
+      "Chạm hoặc bấm một tệp PDF ngay trong hộp thoại Phiếu giao nhận mẫu trên Trang Chủ để mở thẳng bản xem trước của đúng tệp đó.",
+      "Phân biệt chính xác từng tệp ngay cả khi có nhiều phiếu PDF trùng tên trong cùng một thư mục.",
+      "Khi đóng bản xem trước, màn hình vẫn giữ nguyên thư mục đang xem, đầy đủ thanh đường dẫn thư mục và bộ lọc tên tệp để tiếp tục thao tác.",
+      "Tại Trang Chủ → Bắt đầu nhanh → Phiếu giao nhận mẫu, các tệp PDF được đánh dấu biểu tượng riêng và mở thẳng trình xem trước PDF ngay khi chọn.",
+      "Tái sử dụng danh sách thư mục vừa mở nên việc chuyển sang bản xem trước diễn ra nhanh gọn mà không phải tải lại thư mục."
     ]
   },
   "assetGroups": [

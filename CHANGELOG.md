@@ -2,7 +2,29 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.08-b03
+## Phiên bản hiện tại: v26.12.09-b01
+
+### v26.12.09-b01
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Chạm hoặc bấm một tệp PDF ngay trong hộp thoại Phiếu giao nhận mẫu trên Trang Chủ để mở thẳng bản xem trước của đúng tệp đó.
+- Phân biệt chính xác từng tệp ngay cả khi có nhiều phiếu PDF trùng tên trong cùng một thư mục.
+- Khi đóng bản xem trước, màn hình vẫn giữ nguyên thư mục đang xem, đầy đủ thanh đường dẫn thư mục và bộ lọc tên tệp để tiếp tục thao tác.
+
+#### ✨ Tính Năng Mới
+
+- Tại Trang Chủ → Bắt đầu nhanh → Phiếu giao nhận mẫu, các tệp PDF được đánh dấu biểu tượng riêng và mở thẳng trình xem trước PDF ngay khi chọn.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Tái sử dụng danh sách thư mục vừa mở nên việc chuyển sang bản xem trước diễn ra nhanh gọn mà không phải tải lại thư mục.
+- Tự động hủy yêu cầu mở bản xem trước cũ nếu người dùng chuyển sang thư mục khác trong lúc đang tải hoặc khi mất kết nối mạng.
+- Khi tải lại trang Giao Nhận Mẫu sau khi mở từ Trang Chủ, hệ thống không tự bật lại bản xem trước ngoài ý muốn.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Hiển thị thông báo rõ ràng ngay tại danh sách kèm nút Hiện tất cả tệp nếu phiếu PDF đã bị di chuyển hoặc xóa khỏi thư mục.
 
 ### v26.12.08-b03
 

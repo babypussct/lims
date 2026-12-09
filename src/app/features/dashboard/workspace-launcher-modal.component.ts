@@ -420,7 +420,11 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
   }
 
   launchDocFile(entry: LauncherDriveEntry) {
-    const route = buildDocumentsLaunchRoute(this.docFolderStack(), entry.name);
+    const route = buildDocumentsLaunchRoute(
+      this.docFolderStack(),
+      entry.name,
+      entry.isPdf ? entry.id : undefined
+    );
     this.close();
     void this.router.navigate(route.commands, route.queryParams ? { queryParams: route.queryParams } : undefined);
   }

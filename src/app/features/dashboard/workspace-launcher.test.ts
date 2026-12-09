@@ -20,9 +20,10 @@ import {
   DOCUMENTS_ROOT_FOLDER_NAME,
   DRIVE_FOLDER_MIME_TYPE,
   DriveItem,
+  isPdfDriveItem,
   isValidDriveFolderId
 } from '../documents/document-viewer.models';
-import { parseDocumentsFolderPath } from '../documents/document-viewer.utils';
+import { parseDocumentsFolderPath, resolvePendingPdfPreview } from '../documents/document-viewer.utils';
 import type { Request } from '../../core/models/request.model';
 import type { Sop } from '../../core/models/sop.model';
 import type { ReferenceStandard, StandardRequest } from '../../core/models/standard.model';
@@ -473,11 +474,12 @@ describe('Phase 4 Milestone 1: Documents & Traceability Launchers', () => {
 
     // Documents consumes and clears launcher parameters while preserving the filter across loadFolder().
     assert.match(docsTs, /this\.restoreNavigationState\(\);\s*const initialParams/);
-    assert.match(docsTs, /this\.loadFolder\(this\.currentFolderId\(\),\s*false,\s*initialLauncher\.hasQuery\)/);
+    assert.match(docsTs, /this\.loadFolder\(this\.currentFolderId\(\),\s*false,\s*initialLauncher\.hasQuery,\s*initialLauncher\.previewFileId\)/);
     assert.match(docsTs, /if \(!preserveSearch\)\s*\{\s*this\.searchInputValue\.set\(''\);\s*this\.searchTerm\.set\(''\);\s*\}/);
     assert.match(docsTs, /isValidDriveFolderId\(rawFolderId\)/);
+    assert.match(docsTs, /isValidDriveItemId\(rawPreviewFileId\)/);
     assert.match(docsTs, /parseDocumentsFolderPath\(rawFolderPath, rawFolderId\);\s*if \(folderPath\) \{\s*this\.folderStack\.set\(folderPath\)/);
-    assert.match(docsTs, /queryParams:\s*\{\s*folderId:\s*null,\s*folderName:\s*null,\s*folderPath:\s*null,\s*q:\s*null\s*\}/);
+    assert.match(docsTs, /queryParams:\s*\{\s*folderId:\s*null,\s*folderName:\s*null,\s*folderPath:\s*null,\s*q:\s*null,\s*previewFileId:\s*null\s*\}/);
     assert.match(docsTs, /replaceUrl:\s*true/);
     assert.match(docsTs, /if \(this\.queryParamsSub\) this\.queryParamsSub\.unsubscribe\(\)/);
 
@@ -486,7 +488,7 @@ describe('Phase 4 Milestone 1: Documents & Traceability Launchers', () => {
     assert.match(modalTs, /this\.docAbortController\.abort\(\)/);
     assert.match(modalTs, /handleCapturedTraceabilityCode/);
     assert.match(modalTs, /buildDocumentsLaunchRoute\(\[\.\.\.this\.docFolderStack\(\), \{ id: folderId, name: folderName \}\]\)/);
-    assert.match(modalTs, /buildDocumentsLaunchRoute\(this\.docFolderStack\(\), entry\.name\)/);
+    assert.match(modalTs, /buildDocumentsLaunchRoute\(\s*this\.docFolderStack\(\),\s*entry\.name,\s*entry\.isPdf \? entry\.id : undefined\s*\)/);
     assert.match(modalTs, /buildDocumentsLaunchRoute\(this\.docFolderStack\(\), this\.query\(\)\)/);
     assert.doesNotMatch(modalTs, /DocumentsComponent/);
     assert.match(modalHtml, /Đang lọc theo tên tệp\/thư mục trong:/);
@@ -508,5 +510,94 @@ describe('Phase 4 Milestone 1: Documents & Traceability Launchers', () => {
     const qrHandler = modalTs.slice(modalTs.indexOf('private handleCapturedTraceabilityCode('), modalTs.indexOf('  onQueryChange('));
     assert.match(qrHandler, /if \(parsed\.kind === 'record'\) \{\s*this\.launchTraceRecord\(parsed\.code\);\s*return;\s*\}/);
     assert.match(qrHandler, /if \(!this\.canSearchSampleBatches\(\)\) \{\s*this\.qrNotice\.set\(\{\s*tone: 'warning',[\s\S]*Hãy nhập mã hồ sơ hoặc quét QR truy xuất\.[\s\S]*\} else \{\s*this\.qrNotice\.set\(\{\s*tone: 'info'/);
+  });
+});
+
+describe('Phase 4 Milestone 2: Direct PDF Preview from Documents Launcher', () => {
+  const documentsRoot = { id: DOCUMENTS_ROOT_FOLDER_ID, name: DOCUMENTS_ROOT_FOLDER_NAME };
+  const monthFolder = { id: 'subFolder_20261208', name: 'Tháng 12.2026' };
+  const deliveryFolder = { id: 'delivery_20261207', name: 'chuyenmau07_12_2026' };
+
+  it('classifies PDF files accurately and attaches previewFileId only for valid PDF IDs', () => {
+    assert.equal(isPdfDriveItem({ name: 'Phieu.pdf', mimeType: 'application/pdf' }), true);
+    assert.equal(isPdfDriveItem({ name: 'PHIEU.PDF', mimeType: 'application/octet-stream' }), true);
+    assert.equal(isPdfDriveItem({ name: 'Bang_tong_hop.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), false);
+    assert.equal(isPdfDriveItem({ name: 'Folder.pdf', mimeType: DRIVE_FOLDER_MIME_TYPE }), false);
+
+    const items: DriveItem[] = [
+      { id: 'pdf_file_0001', name: 'Phieu_giao_nhan.pdf', mimeType: 'application/pdf', modifiedTime: '2026-12-08T08:00:00Z' },
+      { id: 'xlsx_file_001', name: 'Danh_sach.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', modifiedTime: '2026-12-08T07:00:00Z' },
+      { id: 'folder_00001', name: 'Thư mục.pdf', mimeType: DRIVE_FOLDER_MIME_TYPE, modifiedTime: '2026-12-08T09:00:00Z' }
+    ];
+    const entries = filterLauncherDriveItems(items, '');
+    assert.equal(entries.find(e => e.id === 'pdf_file_0001')?.isPdf, true);
+    assert.equal(entries.find(e => e.id === 'xlsx_file_001')?.isPdf, false);
+    assert.equal(entries.find(e => e.id === 'folder_00001')?.isPdf, false);
+
+    const pdfRoute = buildDocumentsLaunchRoute(
+      [documentsRoot, monthFolder, deliveryFolder],
+      'Phieu_giao_nhan.pdf',
+      'pdf_file_0001'
+    );
+    assert.equal(pdfRoute.queryParams?.['previewFileId'], 'pdf_file_0001');
+    assert.equal(pdfRoute.queryParams?.['q'], 'Phieu_giao_nhan.pdf');
+    assert.equal(pdfRoute.queryParams?.['folderId'], deliveryFolder.id);
+    assert.ok(pdfRoute.queryParams?.['folderPath']);
+
+    const invalidPreviewRoute = buildDocumentsLaunchRoute(
+      [documentsRoot, monthFolder],
+      'Phieu_giao_nhan.pdf',
+      '../bad'
+    );
+    assert.equal(invalidPreviewRoute.queryParams?.['previewFileId'], undefined);
+  });
+
+  it('resolves exact PDF by Drive ID even when duplicate filenames exist, and reports missing/non-PDF cleanly', () => {
+    const items: DriveItem[] = [
+      { id: 'pdf_dup_first', name: 'Chi_tieu.pdf', mimeType: 'application/pdf', size: '1000' },
+      { id: 'pdf_dup_second', name: 'Chi_tieu.pdf', mimeType: 'application/pdf', size: '2500' },
+      { id: 'xlsx_item_01', name: 'Ket_qua.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
+      { id: 'folder_item1', name: 'Subfolder', mimeType: DRIVE_FOLDER_MIME_TYPE }
+    ];
+
+    const second = resolvePendingPdfPreview(items, 'pdf_dup_second');
+    assert.equal(second.status, 'open');
+    if (second.status === 'open') {
+      assert.equal(second.item.id, 'pdf_dup_second');
+      assert.equal(second.item.size, '2500');
+    }
+
+    const missing = resolvePendingPdfPreview(items, 'deleted_pdf_999');
+    assert.equal(missing.status, 'missing');
+    if (missing.status === 'missing') {
+      assert.match(missing.message, /di chuyển hoặc xóa/);
+    }
+
+    const folderTarget = resolvePendingPdfPreview(items, 'folder_item1');
+    assert.equal(folderTarget.status, 'missing');
+
+    const nonPdf = resolvePendingPdfPreview(items, 'xlsx_item_01');
+    assert.equal(nonPdf.status, 'unsupported');
+  });
+
+  it('enforces one-shot auto-preview, zero extra Drive reads, folder-switch cancellation, and filter preservation on close', () => {
+    const docsTs = read('../documents/documents.component.ts');
+
+    // Reuses cached and fresh folder lists without calling getFileMetadata()
+    assert.doesNotMatch(docsTs, /getFileMetadata/);
+    assert.match(docsTs, /this\.files\.set\(cached\);[\s\S]*?this\.consumePendingLauncherPreview\(folderId, requestId, cached\)/);
+    assert.match(docsTs, /this\.files\.set\(items\);[\s\S]*?this\.consumePendingLauncherPreview\(folderId, requestId, items\)/);
+
+    // Invalidates pending preview when folder/request changes, offline occurs, or component destroys
+    assert.match(docsTs, /!pending \|\| pending\.folderId !== folderId \|\| pending\.requestId !== requestId \|\| this\.currentFolderId\(\) !== folderId/);
+    assert.match(docsTs, /this\.pendingLauncherPreview = null;/);
+    assert.match(docsTs, /this\.offlineListener = \(\) => \{[\s\S]*?this\.pendingLauncherPreview = null;/);
+    assert.match(docsTs, /ngOnDestroy\(\) \{[\s\S]*?this\.pendingLauncherPreview = null;/);
+
+    // Closing preview keeps the folder, breadcrumb, and filename filter intact
+    const closeSection = docsTs.slice(docsTs.indexOf('  closePreview() {'), docsTs.indexOf('  goToBreadcrumb('));
+    assert.match(closeSection, /this\.previewItem\.set\(null\)/);
+    assert.doesNotMatch(closeSection, /searchTerm\.set\(''\)/);
+    assert.doesNotMatch(closeSection, /searchInputValue\.set\(''\)/);
   });
 });
