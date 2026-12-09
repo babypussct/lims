@@ -241,10 +241,18 @@ function startStaticDistServer(distDir, options = {}) {
       resolve({
         baseUrl: `http://127.0.0.1:${addr.port}`,
         close: () => new Promise(done => {
+          if (typeof server.closeIdleConnections === 'function') {
+            server.closeIdleConnections();
+          }
           if (typeof server.closeAllConnections === 'function') {
             server.closeAllConnections();
           }
-          server.close(() => done());
+          const timer = setTimeout(done, 1500);
+          timer.unref?.();
+          server.close(() => {
+            clearTimeout(timer);
+            done();
+          });
         }),
       });
     });
@@ -415,17 +423,232 @@ function toFirestoreValue(value) {
   return { stringValue: String(value) };
 }
 
-async function waitForHttpPort(url, timeoutMs = 45000) {
+async function waitForHttpPort(url, timeoutMs = 45000, shouldAbort = null) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
+    if (shouldAbort?.()) return false;
     try {
       await fetch(url, { signal: AbortSignal.timeout(1500) });
       return true;
     } catch {
+      if (shouldAbort?.()) return false;
       await sleep(300);
     }
   }
   return false;
+}
+
+function buildEmulatorSpawnOptions({
+  cwd = process.cwd(),
+  env = process.env,
+  platform = process.platform,
+} = {}) {
+  return {
+    cwd,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    // Own POSIX process group so stop() kills npx, its /bin/sh wrapper, and firebase CLI together.
+    detached: platform !== 'win32',
+    windowsHide: true,
+    env: { ...env, METADATA_SERVER_DETECTION: 'none' },
+  };
+}
+
+function buildChromeSpawnOptions({ platform = process.platform } = {}) {
+  return {
+    stdio: 'ignore',
+    detached: platform !== 'win32',
+    windowsHide: true,
+  };
+}
+
+function closeStreamSafely(stream, onData) {
+  if (!stream) return;
+  try {
+    if (onData) {
+      if (typeof stream.off === 'function') stream.off('data', onData);
+      else if (typeof stream.removeListener === 'function') stream.removeListener('data', onData);
+    }
+    stream.pause?.();
+    stream.destroy?.();
+    stream.unref?.();
+  } catch {}
+}
+
+function isProcessAlive(pid, killFn = process.kill) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    killFn(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === 'EPERM';
+  }
+}
+
+function isProcessGroupAlive(pgid, killFn = process.kill) {
+  if (!Number.isInteger(pgid) || pgid <= 0) return false;
+  try {
+    killFn(-pgid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === 'EPERM';
+  }
+}
+
+async function collectHubEmulatorPids(hubUrl, fetchImpl = fetch) {
+  if (!hubUrl) return [];
+  try {
+    const res = await fetchImpl(`${hubUrl}/emulators`, { signal: AbortSignal.timeout(1000) });
+    if (!res.ok) return [];
+    const payload = await res.json();
+    const pids = new Set();
+    if (payload && typeof payload === 'object') {
+      for (const entry of Object.values(payload)) {
+        const pid = entry?.pid;
+        if (Number.isInteger(pid) && pid > 0 && pid !== process.pid) {
+          pids.add(pid);
+        }
+      }
+    }
+    return [...pids];
+  } catch {
+    return [];
+  }
+}
+
+function waitForProcessTargetsExit(proc, {
+  pgid = 0,
+  extraPids = [],
+  timeoutMs = 5000,
+  pollIntervalMs = 50,
+  killFn = process.kill,
+} = {}) {
+  const isProcStillRunning = () => !!proc && proc.exitCode === null && proc.signalCode === null;
+  const anyTargetAlive = () => isProcStillRunning()
+    || (pgid > 0 && isProcessGroupAlive(pgid, killFn))
+    || extraPids.some(pid => isProcessAlive(pid, killFn));
+
+  if (!anyTargetAlive() || timeoutMs <= 0) {
+    return Promise.resolve(!anyTargetAlive());
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    let pollTimer = null;
+    let deadlineTimer = null;
+
+    const finish = (exited) => {
+      if (settled) return;
+      settled = true;
+      if (pollTimer) clearInterval(pollTimer);
+      if (deadlineTimer) clearTimeout(deadlineTimer);
+      proc?.removeListener?.('exit', check);
+      proc?.removeListener?.('close', check);
+      resolve(exited);
+    };
+
+    const check = () => {
+      if (!anyTargetAlive()) finish(true);
+    };
+
+    proc?.once?.('exit', check);
+    proc?.once?.('close', check);
+    pollTimer = setInterval(check, pollIntervalMs);
+    deadlineTimer = setTimeout(() => finish(!anyTargetAlive()), timeoutMs);
+    check();
+  });
+}
+
+async function terminateProcessTree(proc, {
+  platform = process.platform,
+  graceTimeoutMs = 6000,
+  killTimeoutMs = 2000,
+  pollIntervalMs = 50,
+  extraPids = [],
+  onStdoutData,
+  onStderrData,
+  killFn = process.kill,
+  spawnSyncFn = spawnSync,
+} = {}) {
+  if (!proc) return;
+  const uniqueExtraPids = [...new Set(
+    extraPids.filter(pid => Number.isInteger(pid) && pid > 0 && pid !== process.pid && pid !== proc.pid)
+  )];
+
+  try {
+    if (platform === 'win32') {
+      if (proc.pid) {
+        try {
+          spawnSyncFn('taskkill.exe', ['/PID', String(proc.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+        } catch {}
+      }
+      for (const pid of uniqueExtraPids) {
+        if (isProcessAlive(pid, killFn)) {
+          try {
+            spawnSyncFn('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+          } catch {}
+        }
+      }
+      await waitForProcessTargetsExit(proc, {
+        extraPids: uniqueExtraPids,
+        timeoutMs: killTimeoutMs,
+        pollIntervalMs,
+        killFn,
+      });
+      return;
+    }
+
+    const pgid = Number.isInteger(proc.pid) && proc.pid > 0 ? proc.pid : 0;
+    const sendSignal = (target, signal) => {
+      try {
+        killFn(target, signal);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    if (pgid > 0) {
+      if (!sendSignal(-pgid, 'SIGTERM') && proc.exitCode === null && proc.signalCode === null) {
+        try { proc.kill?.('SIGTERM'); } catch {}
+      }
+    }
+
+    // firebase-tools spawns Java emulators with detached: true (separate PGID), so also signal them if parent group is gone.
+    if (pgid === 0 || !isProcessGroupAlive(pgid, killFn)) {
+      for (const pid of uniqueExtraPids) {
+        if (isProcessAlive(pid, killFn)) sendSignal(pid, 'SIGTERM');
+      }
+    }
+
+    const exited = await waitForProcessTargetsExit(proc, {
+      pgid,
+      extraPids: uniqueExtraPids,
+      timeoutMs: graceTimeoutMs,
+      pollIntervalMs,
+      killFn,
+    });
+
+    if (!exited) {
+      if (pgid > 0) sendSignal(-pgid, 'SIGKILL');
+      if (proc.exitCode === null && proc.signalCode === null) {
+        try { proc.kill?.('SIGKILL'); } catch {}
+      }
+      for (const pid of uniqueExtraPids) {
+        if (isProcessAlive(pid, killFn)) sendSignal(pid, 'SIGKILL');
+      }
+      await waitForProcessTargetsExit(proc, {
+        pgid,
+        extraPids: uniqueExtraPids,
+        timeoutMs: killTimeoutMs,
+        pollIntervalMs,
+        killFn,
+      });
+    }
+  } finally {
+    closeStreamSafely(proc.stdout, onStdoutData);
+    closeStreamSafely(proc.stderr, onStderrData);
+    try { proc.unref?.(); } catch {}
+  }
 }
 
 async function startFirebaseEmulatorsForAudit(projectId = EMULATOR_PROJECT_ID) {
@@ -492,38 +715,43 @@ async function startFirebaseEmulatorsForAudit(projectId = EMULATOR_PROJECT_ID) {
       '--only',
       'auth,firestore',
     ],
-    {
-      cwd: process.cwd(),
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
-      env: { ...process.env, METADATA_SERVER_DETECTION: 'none' },
-    }
+    buildEmulatorSpawnOptions()
   );
+  let emuExitedEarly = false;
+  emuProc.once('exit', () => { emuExitedEarly = true; });
   const appendLog = (chunk) => {
     stderrTail = (stderrTail + String(chunk)).slice(-2000);
   };
   emuProc.stdout?.on('data', appendLog);
   emuProc.stderr?.on('data', appendLog);
 
-  const stop = async () => {
-    try {
-      if (emuProc.pid && process.platform === 'win32') {
-        spawnSync('taskkill.exe', ['/PID', String(emuProc.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
-      } else if (emuProc.pid) {
-        emuProc.kill('SIGTERM');
-      }
-    } catch {}
-    try { fs.rmSync(tempConfigDir, { recursive: true, force: true }); } catch {}
+  const hubUrl = `http://127.0.0.1:${hubPort}`;
+  let knownEmulatorPids = [];
+  let stopPromise = null;
+  const stop = () => {
+    if (stopPromise) return stopPromise;
+    stopPromise = (async () => {
+      const liveHubPids = await collectHubEmulatorPids(hubUrl);
+      const extraPids = liveHubPids.length > 0 ? liveHubPids : knownEmulatorPids;
+      await terminateProcessTree(emuProc, {
+        extraPids,
+        onStdoutData: appendLog,
+        onStderrData: appendLog,
+      });
+      try { fs.rmSync(tempConfigDir, { recursive: true, force: true }); } catch {}
+    })();
+    return stopPromise;
   };
 
   const [authReady, fsReady] = await Promise.all([
-    waitForHttpPort(`http://127.0.0.1:${authPort}/`, 60000),
-    waitForHttpPort(`http://127.0.0.1:${firestorePort}/`, 60000),
+    waitForHttpPort(`http://127.0.0.1:${authPort}/`, 60000, () => emuExitedEarly),
+    waitForHttpPort(`http://127.0.0.1:${firestorePort}/`, 60000, () => emuExitedEarly),
   ]);
   if (!authReady || !fsReady) {
     await stop();
     throw new Error(`Firebase Emulators did not start in time (auth=${authReady}, firestore=${fsReady}). Output: ${stderrTail}`);
   }
+  knownEmulatorPids = await collectHubEmulatorPids(hubUrl);
 
   return {
     projectId,
@@ -807,6 +1035,14 @@ class CdpClient {
   }
 
   close() {
+    for (const [, { reject }] of this.pending) {
+      try { reject(new Error('CDP WebSocket closed')); } catch {}
+    }
+    this.pending.clear();
+    this.listeners.clear();
+    this.ws.onmessage = null;
+    this.ws.onclose = null;
+    this.ws.onerror = null;
     try {
       this.ws.close();
     } catch (e) {}
@@ -949,7 +1185,7 @@ async function preflightCheck(baseUrl) {
   } catch (err) {
     console.error(`\n[PREFLIGHT ERROR] App server is not reachable at ${baseUrl}.`);
     console.error(`Please ensure 'npm start' is running in another terminal or build dist/lims-cloud-pro first.\nReason: ${err.message}\n`);
-    process.exit(1);
+    throw err;
   }
 }
 
@@ -1063,6 +1299,10 @@ async function run() {
       await seedEmulatorAuditFixtures(emulatorHandle, creds);
       console.log(`[ZeroJump Audit] Emulators ready (Firestore ${emulatorHandle.firestoreHost}:${emulatorHandle.firestorePort}, Auth ${emulatorHandle.authUrl}).`);
     } catch (error) {
+      if (emulatorHandle) {
+        try { await emulatorHandle.stop(); } catch {}
+        emulatorHandle = null;
+      }
       const reason = error instanceof Error ? error.message : String(error);
       const status = strictRequired ? 'failed' : 'skipped';
       writeAuditReport(DEFAULT_REPORT_PATH, {
@@ -1088,19 +1328,30 @@ async function run() {
   let staticServer = null;
   let serverMode = 'external';
   let baseUrl = (process.env.UI_AUDIT_BASE_URL || '').trim();
-  if (baseUrl) {
-    await preflightCheck(baseUrl);
-  } else if (await isServerReachable('http://127.0.0.1:4200')) {
-    baseUrl = 'http://127.0.0.1:4200';
-    serverMode = 'external-4200';
-  } else if (distDir) {
-    staticServer = await startStaticDistServer(distDir, { disableServiceWorker: true });
-    baseUrl = staticServer.baseUrl;
-    serverMode = 'static-dist';
-    console.log(`[ZeroJump Audit] Serving production build (${distDir}) at ${baseUrl}`);
-  } else {
-    baseUrl = 'http://127.0.0.1:4200';
-    await preflightCheck(baseUrl);
+  try {
+    if (baseUrl) {
+      await preflightCheck(baseUrl);
+    } else if (await isServerReachable('http://127.0.0.1:4200')) {
+      baseUrl = 'http://127.0.0.1:4200';
+      serverMode = 'external-4200';
+    } else if (distDir) {
+      staticServer = await startStaticDistServer(distDir, { disableServiceWorker: true });
+      baseUrl = staticServer.baseUrl;
+      serverMode = 'static-dist';
+      console.log(`[ZeroJump Audit] Serving production build (${distDir}) at ${baseUrl}`);
+    } else {
+      baseUrl = 'http://127.0.0.1:4200';
+      await preflightCheck(baseUrl);
+    }
+  } catch (error) {
+    if (staticServer) {
+      try { await staticServer.close(); } catch {}
+    }
+    if (emulatorHandle) {
+      try { await emulatorHandle.stop(); } catch {}
+    }
+    process.exitCode = 1;
+    return;
   }
 
   const tempProfileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lims-zero-jump-'));
@@ -1118,24 +1369,31 @@ async function run() {
   ];
 
   console.log(`[ZeroJump Audit] Launching browser (${chromeBin}) on port ${cdpPort} with isolated profile: ${tempProfileDir}`);
-  const chromeProc = spawn(chromeBin, chromeArgs, { stdio: 'ignore' });
+  const chromeProc = spawn(chromeBin, chromeArgs, buildChromeSpawnOptions());
 
-  let cleanedUp = false;
-  const cleanup = async () => {
-    if (cleanedUp) return;
-    cleanedUp = true;
-    try { chromeProc.kill('SIGKILL'); } catch (e) {}
-    if (staticServer) {
-      try { await staticServer.close(); } catch (e) {}
-    }
-    if (emulatorHandle) {
-      try { await emulatorHandle.stop(); } catch (e) {}
-    }
-    try { fs.rmSync(tempProfileDir, { recursive: true, force: true }); } catch (e) {}
+  let cleanupPromise = null;
+  const cleanup = () => {
+    if (cleanupPromise) return cleanupPromise;
+    cleanupPromise = (async () => {
+      await terminateProcessTree(chromeProc, {
+        graceTimeoutMs: 2000,
+        killTimeoutMs: 1500,
+      });
+      if (staticServer) {
+        try { await staticServer.close(); } catch (e) {}
+      }
+      if (emulatorHandle) {
+        try { await emulatorHandle.stop(); } catch (e) {}
+      }
+      try { fs.rmSync(tempProfileDir, { recursive: true, force: true }); } catch (e) {}
+    })();
+    return cleanupPromise;
   };
 
-  process.on('SIGINT', () => { void cleanup().finally(() => process.exit(1)); });
-  process.on('SIGTERM', () => { void cleanup().finally(() => process.exit(1)); });
+  const onSigint = () => { void cleanup().finally(() => process.exit(1)); };
+  const onSigterm = () => { void cleanup().finally(() => process.exit(1)); };
+  process.on('SIGINT', onSigint);
+  process.on('SIGTERM', onSigterm);
 
   let client = null;
   const blockedProductionRequests = [];
@@ -2539,6 +2797,8 @@ async function run() {
     }
     process.exitCode = 1;
   } finally {
+    process.off('SIGINT', onSigint);
+    process.off('SIGTERM', onSigterm);
     if (client) client.close();
     await cleanup();
   }
@@ -2562,4 +2822,12 @@ module.exports = {
   computeBuildFingerprint,
   startStaticDistServer,
   writeAuditReport,
+  buildEmulatorSpawnOptions,
+  buildChromeSpawnOptions,
+  closeStreamSafely,
+  isProcessAlive,
+  isProcessGroupAlive,
+  collectHubEmulatorPids,
+  waitForProcessTargetsExit,
+  terminateProcessTree,
 };

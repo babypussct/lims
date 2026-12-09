@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const { EventEmitter } = require('node:events');
 const { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -18,7 +20,11 @@ const {
   isForbiddenFirebaseRequestUrl,
   resolveChromeBinary,
   computeBuildFingerprint,
-  startStaticDistServer
+  startStaticDistServer,
+  buildEmulatorSpawnOptions,
+  buildChromeSpawnOptions,
+  collectHubEmulatorPids,
+  terminateProcessTree
 } = require('./ui-zero-jump-audit');
 
 const notes = {
@@ -297,4 +303,187 @@ test('computeBuildFingerprint and startStaticDistServer handle assets, SPA fallb
     if (server) await server.close();
     rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+function createFakeChildProcess(pid = 42424) {
+  const proc = new EventEmitter();
+  proc.pid = pid;
+  proc.exitCode = null;
+  proc.signalCode = null;
+  proc.unrefCalled = false;
+  proc.killCalls = [];
+  proc.unref = () => { proc.unrefCalled = true; };
+  proc.kill = (sig) => { proc.killCalls.push(sig); };
+
+  const createFakeStream = () => {
+    const stream = new EventEmitter();
+    stream.paused = false;
+    stream.destroyed = false;
+    stream.unrefCalled = false;
+    stream.pause = () => { stream.paused = true; };
+    stream.destroy = () => { stream.destroyed = true; };
+    stream.unref = () => { stream.unrefCalled = true; };
+    return stream;
+  };
+
+  proc.stdout = createFakeStream();
+  proc.stderr = createFakeStream();
+  return proc;
+}
+
+test('emulator and chrome spawn options isolate POSIX process groups while keeping Windows tree-kill compatible', () => {
+  const linuxEmu = buildEmulatorSpawnOptions({ platform: 'linux', env: { PATH: '/usr/bin' } });
+  assert.equal(linuxEmu.detached, true);
+  assert.deepEqual(linuxEmu.stdio, ['ignore', 'pipe', 'pipe']);
+  assert.equal(linuxEmu.env.METADATA_SERVER_DETECTION, 'none');
+
+  const winEmu = buildEmulatorSpawnOptions({ platform: 'win32', env: {} });
+  assert.equal(winEmu.detached, false);
+  assert.equal(winEmu.windowsHide, true);
+
+  assert.equal(buildChromeSpawnOptions({ platform: 'linux' }).detached, true);
+  assert.equal(buildChromeSpawnOptions({ platform: 'win32' }).detached, false);
+});
+
+test('collectHubEmulatorPids extracts unique child emulator PIDs and ignores invalid or unreachable responses', async () => {
+  const pids = await collectHubEmulatorPids('http://127.0.0.1:4400', async () => ({
+    ok: true,
+    async json() {
+      return {
+        firestore: { pid: 9001 },
+        auth: { pid: null },
+        hub: { pid: process.pid },
+        duplicate: { pid: 9001 }
+      };
+    }
+  }));
+  assert.deepEqual(pids, [9001]);
+
+  assert.deepEqual(await collectHubEmulatorPids('http://127.0.0.1:4400', async () => {
+    throw new Error('ECONNREFUSED');
+  }), []);
+});
+
+test('terminateProcessTree stops POSIX process group cleanly on SIGTERM and closes pipes', async () => {
+  const proc = createFakeChildProcess(51000);
+  const onOut = () => {};
+  const onErr = () => {};
+  proc.stdout.on('data', onOut);
+  proc.stderr.on('data', onErr);
+
+  let groupAlive = true;
+  const signals = [];
+  const killFn = (target, sig) => {
+    signals.push([target, sig]);
+    if (target === -51000 && sig === 0) {
+      if (!groupAlive) throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' });
+      return;
+    }
+    if (target === -51000 && sig === 'SIGTERM') {
+      setTimeout(() => {
+        groupAlive = false;
+        proc.exitCode = 0;
+        proc.emit('exit', 0, null);
+      }, 25);
+    }
+  };
+
+  await terminateProcessTree(proc, {
+    platform: 'linux',
+    graceTimeoutMs: 500,
+    killTimeoutMs: 200,
+    pollIntervalMs: 10,
+    onStdoutData: onOut,
+    onStderrData: onErr,
+    killFn
+  });
+
+  assert.equal(signals.some(([t, s]) => t === -51000 && s === 'SIGTERM'), true);
+  assert.equal(signals.some(([, s]) => s === 'SIGKILL'), false);
+  assert.equal(proc.stdout.destroyed, true);
+  assert.equal(proc.stderr.destroyed, true);
+  assert.equal(proc.stdout.unrefCalled, true);
+  assert.equal(proc.stderr.unrefCalled, true);
+  assert.equal(proc.stdout.listenerCount('data'), 0);
+  assert.equal(proc.stderr.listenerCount('data'), 0);
+  assert.equal(proc.unrefCalled, true);
+});
+
+test('terminateProcessTree escalates to SIGKILL for stubborn POSIX process group and detached Java PIDs, still closing pipes', async () => {
+  const proc = createFakeChildProcess(61000);
+  const javaPid = 61099;
+  const livePids = new Set([javaPid]);
+  let groupAlive = true;
+  const signals = [];
+
+  const killFn = (target, sig) => {
+    signals.push([target, sig]);
+    if (sig === 0) {
+      if (target === -61000) {
+        if (!groupAlive) throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' });
+        return;
+      }
+      if (!livePids.has(target)) throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' });
+      return;
+    }
+    if (target === -61000 && sig === 'SIGTERM') {
+      // Simulate npx exiting while group/detached java ignore SIGTERM
+      proc.exitCode = 0;
+      proc.emit('exit', 0, null);
+      return;
+    }
+    if (target === -61000 && sig === 'SIGKILL') {
+      groupAlive = false;
+      return;
+    }
+    if (target === javaPid && sig === 'SIGKILL') {
+      livePids.delete(javaPid);
+    }
+  };
+
+  await terminateProcessTree(proc, {
+    platform: 'linux',
+    extraPids: [javaPid],
+    graceTimeoutMs: 60,
+    killTimeoutMs: 200,
+    pollIntervalMs: 10,
+    killFn
+  });
+
+  assert.equal(signals.some(([t, s]) => t === -61000 && s === 'SIGTERM'), true);
+  assert.equal(signals.some(([t, s]) => t === -61000 && s === 'SIGKILL'), true);
+  assert.equal(signals.some(([t, s]) => t === javaPid && s === 'SIGKILL'), true);
+  assert.equal(proc.stdout.destroyed, true);
+  assert.equal(proc.stderr.destroyed, true);
+  assert.equal(proc.unrefCalled, true);
+});
+
+test('terminateProcessTree stops a real child process with open stdio pipes cleanly', async () => {
+  const child = spawn(
+    process.execPath,
+    ['-e', 'process.stdout.write("ready\\n"); setInterval(() => {}, 1000);'],
+    buildEmulatorSpawnOptions()
+  );
+  const onData = () => {};
+  child.stdout.on('data', onData);
+  child.stderr.on('data', onData);
+
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Child process did not emit ready')), 5000);
+    child.stdout.once('data', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+
+  await terminateProcessTree(child, {
+    graceTimeoutMs: 500,
+    killTimeoutMs: 1000,
+    onStdoutData: onData,
+    onStderrData: onData
+  });
+
+  assert.equal(child.exitCode !== null || child.signalCode !== null, true);
+  assert.equal(child.stdout.destroyed, true);
+  assert.equal(child.stderr.destroyed, true);
 });
