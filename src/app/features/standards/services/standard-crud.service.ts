@@ -25,7 +25,7 @@ import { FirestoreReadMonitor } from '../../../core/services/firestore-read-moni
 import { StandardTagCatalogService } from './standard-tag-catalog.service';
 import { StandardCodeRegistryService } from './standard-code-registry.service';
 import { hasUnreleasedCodeLifecycle, isSpecialInternalId, isValidInternalId, normalizeInternalId } from '../../../shared/utils/standard-internal-id';
-import { ACTIVE_STANDARD_STATUSES } from '../../../shared/utils/standard-query';
+import { ACTIVE_STANDARD_STATUSES, buildStandardSearchIndexFields } from '../../../shared/utils/standard-query';
 import {
   applyTagMode,
   assertTagLimit,
@@ -161,6 +161,7 @@ export class StandardCrudService {
       std.sop_tags = this.tagCatalog.assertSelectableKeys(std.sop_tags, 'Nhãn chất chuẩn');
     }
     std.search_key = this.generateSearchKey(std);
+    Object.assign(std, buildStandardSearchIndexFields(std));
     const ref = doc(this.fb.db, `artifacts/${this.fb.APP_ID}/reference_standards/${std.id}`);
     const { derivedDeviceCodes: _derivedDeviceCodes, derivedMethodLabels: _derivedMethodLabels, ...persistedStandard } = std;
     const specialBusinessCode = isSpecialInternalId(std.internal_id);
@@ -214,6 +215,7 @@ export class StandardCrudService {
       await this.tagCatalog.refresh();
     }
     std.search_key = this.generateSearchKey(std);
+    Object.assign(std, buildStandardSearchIndexFields(std));
     const ref = doc(this.fb.db, `artifacts/${this.fb.APP_ID}/reference_standards/${std.id}`);
     let updatedProjection: ReferenceStandard | null = null;
     await runTransaction(this.fb.db, async transaction => {
@@ -372,15 +374,18 @@ export class StandardCrudService {
           ...after,
         };
         const searchKey = this.generateSearchKey(updated);
+        const searchIndexFields = buildStandardSearchIndexFields(updated);
         transaction.update(refs[index], sanitizeForFirebase({
           ...after,
           normalized_at: serverTimestamp(),
           search_key: searchKey,
+          ...searchIndexFields,
           lastUpdated: serverTimestamp(),
         }));
         updatedProjections.push({
           ...updated,
           search_key: searchKey,
+          ...searchIndexFields,
           normalized_at: Date.now(),
           lastUpdated: Date.now()
         } as ReferenceStandard);
@@ -478,6 +483,7 @@ export class StandardCrudService {
           normalized_by: before.normalized_by,
         } as ReferenceStandard;
         if (hasCasSnapshot) restored.cas_number = before.cas_number;
+        const restoreSearchIndexFields = buildStandardSearchIndexFields(restored);
         const restoreData: Record<string, any> = {
           name: before.name,
           chemical_name: before.chemical_name ?? deleteField(),
@@ -491,6 +497,7 @@ export class StandardCrudService {
           normalized_at: before.normalized_at ?? deleteField(),
           normalized_by: before.normalized_by ?? deleteField(),
           search_key: this.generateSearchKey(restored),
+          ...restoreSearchIndexFields,
           lastUpdated: serverTimestamp(),
         };
         if (hasCasSnapshot) restoreData['cas_number'] = before.cas_number ?? deleteField();
@@ -498,6 +505,7 @@ export class StandardCrudService {
         restoredProjections.push({
           ...restored,
           search_key: restoreData['search_key'],
+          ...restoreSearchIndexFields,
           lastUpdated: Date.now()
         });
       });

@@ -21,7 +21,7 @@ import { QrGlobalService } from '../../core/services/qr-global.service';
 import { StateService } from '../../core/services/state.service';
 import { StandardService } from '../standards/standard.service';
 import { ReferenceStandard } from '../../core/models/standard.model';
-import { NavigationAccessContext, canAccessRouteSegment } from '../../core/layout/navigation.config';
+import { NavigationAccessContext, canAccessRouteSegment, normalizeVietnameseSearchText } from '../../core/layout/navigation.config';
 import {
   DOCUMENTS_ROOT_FOLDER_ID,
   DOCUMENTS_ROOT_FOLDER_NAME,
@@ -97,6 +97,7 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
   );
 
   readonly standardsLoadState = signal<'idle' | 'loading' | 'ready' | 'partial' | 'error'>('idle');
+  private readonly remoteStandardMatches = signal<ReferenceStandard[]>([]);
   readonly prepModes: readonly PrepLauncherModeOption[] = PREP_LAUNCHER_MODES;
 
   // Phase 4: Documents (Phiếu giao nhận mẫu) lazy folder browser state
@@ -115,6 +116,7 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
   private launcherSessionId = 0;
   private qrCaptureDispose: (() => void) | null = null;
   private pendingQrCode: string | null = null;
+  private standardsDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private docAbortController: AbortController | null = null;
 
   private readonly accessContext = computed<NavigationAccessContext>(() => ({
@@ -132,15 +134,35 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
     };
   });
 
-  /** Live standards source synced directly with StandardCacheService. */
+  /**
+   * Warm local standards synced with StandardCacheService merged with any bounded
+   * on-demand query/QR hits for the active launcher session.
+   */
   private readonly availableStandardsCatalogue = computed<ReferenceStandard[]>(() => {
     this.stdService.cacheVersion();
     if (!canAccessRouteSegment('standards', this.accessContext())) return [];
     const mem = this.stdService.getCompleteCatalogueFromMemory();
     if (mem) return mem;
+
     const cached = this.stdService.getAllStandardsFromCache();
-    if (cached && cached.length > 0) return cached;
-    return this.state.standards();
+    const stateStandards = this.state.standards();
+    const remote = this.remoteStandardMatches();
+    if (cached.length === 0 && stateStandards.length === 0 && remote.length === 0) {
+      return [];
+    }
+
+    const byId = new Map<string, ReferenceStandard>();
+    for (const std of [...remote, ...cached, ...stateStandards]) {
+      if (std?.id && std._isDeleted !== true && std.status !== 'DELETED' && !byId.has(std.id)) {
+        byId.set(std.id, std);
+      }
+    }
+    return [...byId.values()];
+  });
+
+  readonly hasWarmStandardsCache = computed(() => {
+    this.stdService.cacheVersion();
+    return this.stdService.isOperationalStandardsCacheReady();
   });
 
   readonly filteredSops = computed<LauncherSopOption[]>(() =>
@@ -295,7 +317,8 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
     const context = this.accessContext();
 
     if (kind === 'standards' && canAccessRouteSegment('standards', context)) {
-      void this.ensureStandardsCatalogue(sessionId, false);
+      this.remoteStandardMatches.set([]);
+      this.standardsLoadState.set(this.stdService.isOperationalStandardsCacheReady() ? 'ready' : 'idle');
     }
     if (kind === 'results' && canAccessRouteSegment('results', context)) {
       this.state.ensureApprovedRequestsListener();
@@ -319,34 +342,81 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
     }
   }
 
-  private async ensureStandardsCatalogue(sessionId: number, forceRefresh: boolean): Promise<void> {
-    if (!forceRefresh && this.stdService.getCompleteCatalogueFromMemory()) {
+  private scheduleBoundedStandardsSearch(rawQuery: string): void {
+    this.clearStandardsDebounce();
+    if (!canAccessRouteSegment('standards', this.accessContext())) return;
+
+    if (this.stdService.isOperationalStandardsCacheReady()) {
       this.standardsLoadState.set('ready');
+      return;
+    }
+
+    const normalized = normalizeVietnameseSearchText(rawQuery);
+    if (normalized.length < 2) {
+      this.remoteStandardMatches.set([]);
+      this.standardsLoadState.set('idle');
+      return;
+    }
+
+    const sessionId = this.launcherSessionId;
+    const expectedUid = this.auth.currentUser()?.uid || null;
+    this.standardsDebounceTimer = setTimeout(() => {
+      this.standardsDebounceTimer = null;
+      void this.runBoundedStandardsSearch(rawQuery, sessionId, expectedUid, false);
+    }, 300);
+  }
+
+  private async runBoundedStandardsSearch(
+    rawQuery: string,
+    sessionId: number,
+    expectedUid: string | null,
+    forceRefresh: boolean
+  ): Promise<void> {
+    const normalized = normalizeVietnameseSearchText(rawQuery);
+    if (normalized.length < 2) {
+      this.standardsLoadState.set(this.stdService.isOperationalStandardsCacheReady() ? 'ready' : 'idle');
       return;
     }
 
     this.standardsLoadState.set('loading');
     try {
-      await this.stdService.getCompleteCatalogue({ allowStale: !forceRefresh, forceRefresh });
-      if (sessionId !== this.launcherSessionId || this._kind() !== 'standards') return;
-      if (!this.stdService.getCompleteCatalogueFromMemory()) {
-        this.standardsLoadState.set(this.availableStandardsCatalogue().length ? 'partial' : 'error');
+      const result = await this.stdService.searchOperationalStandards(rawQuery, {
+        limit: 15,
+        forceRefresh
+      });
+      if (
+        sessionId !== this.launcherSessionId ||
+        this._kind() !== 'standards' ||
+        (this.auth.currentUser()?.uid || null) !== expectedUid ||
+        normalizeVietnameseSearchText(this.query()) !== normalized
+      ) {
         return;
       }
+      this.remoteStandardMatches.set(result.items);
       this.standardsLoadState.set('ready');
-      if (this.pendingQrCode && this.query() === this.pendingQrCode) {
-        this.handleCapturedStandardCode(this.pendingQrCode);
-      }
     } catch {
-      if (sessionId !== this.launcherSessionId || this._kind() !== 'standards') return;
-      const hasPartial = this.availableStandardsCatalogue().length > 0;
-      this.standardsLoadState.set(hasPartial ? 'partial' : 'error');
+      if (
+        sessionId !== this.launcherSessionId ||
+        this._kind() !== 'standards' ||
+        (this.auth.currentUser()?.uid || null) !== expectedUid
+      ) {
+        return;
+      }
+      const hasLocal = this.availableStandardsCatalogue().length > 0;
+      this.standardsLoadState.set(hasLocal ? 'partial' : 'error');
     }
   }
 
   retryLoadStandards() {
     const sessionId = this.launcherSessionId;
-    void this.ensureStandardsCatalogue(sessionId, true);
+    const expectedUid = this.auth.currentUser()?.uid || null;
+    if (this.pendingQrCode) {
+      void this.resolveCapturedStandardCode(this.pendingQrCode, sessionId, expectedUid, true);
+      return;
+    }
+    if (normalizeVietnameseSearchText(this.query()).length >= 2) {
+      void this.runBoundedStandardsSearch(this.query(), sessionId, expectedUid, true);
+    }
   }
 
   private async loadDriveFolder(folderId: string, sessionId: number, forceRefresh: boolean): Promise<void> {
@@ -466,6 +536,7 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
   }
 
   private handleCapturedStandardCode(rawValue: string) {
+    this.clearStandardsDebounce();
     this.pendingQrCode = null;
     this.selectedStandardId.set(null);
     const parsed = parseStandardQrCapture(rawValue);
@@ -476,31 +547,73 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
 
     this.query.set(parsed);
     this.activeIndex.set(0);
+    this.pendingQrCode = parsed;
 
-    const catalogue = this.stdService.getCompleteCatalogueFromMemory();
-    if (!catalogue) {
-      this.pendingQrCode = parsed;
-      this.qrNotice.set({ tone: 'warning', text: 'Chưa thể xác nhận mã QR khi danh mục chuẩn chưa tải đầy đủ. Vui lòng tải lại danh mục.' });
-      if (this.standardsLoadState() === 'ready') this.retryLoadStandards();
-      return;
-    }
-    this.pendingQrCode = null;
-    const match = matchStandardsForLauncher(catalogue, parsed);
-    if (match.exactMatches.length === 1) {
-      this.selectedStandardId.set(match.exactMatches[0].id);
-      this.qrNotice.set({ tone: 'info', text: `Đã nhận diện mã "${parsed}". Chọn thao tác bên dưới.` });
-    } else if (match.ambiguousExact) {
-      this.selectedStandardId.set(null);
+    const sessionId = this.launcherSessionId;
+    const expectedUid = this.auth.currentUser()?.uid || null;
+    void this.resolveCapturedStandardCode(parsed, sessionId, expectedUid, false);
+  }
+
+  private async resolveCapturedStandardCode(
+    parsed: string,
+    sessionId: number,
+    expectedUid: string | null,
+    forceRefresh: boolean
+  ): Promise<void> {
+    this.standardsLoadState.set('loading');
+    this.qrNotice.set({ tone: 'info', text: `Đang đối chiếu mã "${parsed}"...` });
+
+    try {
+      const match = await this.stdService.lookupStandardByCode(parsed, { forceRefresh });
+      if (
+        sessionId !== this.launcherSessionId ||
+        this._kind() !== 'standards' ||
+        (this.auth.currentUser()?.uid || null) !== expectedUid ||
+        this.pendingQrCode !== parsed
+      ) {
+        return;
+      }
+
+      this.pendingQrCode = null;
+      this.remoteStandardMatches.set(match.matches);
+      this.standardsLoadState.set('ready');
+
+      if (match.exactMatches.length === 1 && match.authoritative && !match.truncated && !match.ambiguousExact) {
+        this.selectedStandardId.set(match.exactMatches[0].id);
+        this.qrNotice.set({ tone: 'info', text: `Đã nhận diện mã "${parsed}". Chọn thao tác bên dưới.` });
+      } else if (match.exactMatches.length === 1) {
+        this.selectedStandardId.set(null);
+        this.qrNotice.set({
+          tone: 'warning',
+          text: `Tìm thấy 1 lô khớp "${parsed}", nhưng chưa thể loại trừ hoàn toàn mã trùng (${match.uniquenessWarning || 'vui lòng xác nhận thủ công'}). Chọn đúng lô bên dưới hoặc mở Danh mục Chất chuẩn.`
+        });
+      } else if (match.ambiguousExact) {
+        this.selectedStandardId.set(null);
+        this.qrNotice.set({
+          tone: 'warning',
+          text: `Mã "${parsed}" trùng với ${match.exactMatches.length} lô chuẩn. Hãy chọn đúng lô bên dưới hoặc quét lại.`
+        });
+      } else if (match.matches.length > 0) {
+        this.selectedStandardId.set(null);
+        this.qrNotice.set({ tone: 'info', text: `Tìm thấy ${match.matches.length} lô phù hợp với "${parsed}".` });
+      } else {
+        this.selectedStandardId.set(null);
+        this.qrNotice.set({ tone: 'warning', text: `Không tìm thấy chất chuẩn cho mã "${parsed}". Vui lòng kiểm tra mã hoặc quét lại.` });
+      }
+    } catch {
+      if (
+        sessionId !== this.launcherSessionId ||
+        this._kind() !== 'standards' ||
+        (this.auth.currentUser()?.uid || null) !== expectedUid ||
+        this.pendingQrCode !== parsed
+      ) {
+        return;
+      }
+      this.standardsLoadState.set('error');
       this.qrNotice.set({
         tone: 'warning',
-        text: `Mã "${parsed}" trùng với ${match.exactMatches.length} lô chuẩn. Hãy chọn đúng lô bên dưới hoặc quét lại.`
+        text: `Không thể tra cứu mã "${parsed}" lúc này. Vui lòng thử lại hoặc mở Danh mục Chất chuẩn.`
       });
-    } else if (match.matches.length > 0) {
-      this.selectedStandardId.set(null);
-      this.qrNotice.set({ tone: 'info', text: `Tìm thấy ${match.matches.length} lô phù hợp với "${parsed}".` });
-    } else {
-      this.selectedStandardId.set(null);
-      this.qrNotice.set({ tone: 'warning', text: `Không tìm thấy chất chuẩn cho mã "${parsed}". Vui lòng kiểm tra mã hoặc quét lại.` });
     }
   }
 
@@ -538,6 +651,7 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
     if (this._kind() === 'standards') {
       this.selectedStandardId.set(null);
       this.qrNotice.set(null);
+      this.scheduleBoundedStandardsSearch(value);
     } else if (this._kind() === 'traceability') {
       this.qrNotice.set(null);
     }
@@ -684,10 +798,19 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
   }
 
   private cleanupSession() {
+    this.clearStandardsDebounce();
     this.pendingQrCode = null;
+    this.remoteStandardMatches.set([]);
     this.launcherSessionId++;
     this.disposeQrCapture();
     this.abortDocRequest();
+  }
+
+  private clearStandardsDebounce() {
+    if (this.standardsDebounceTimer !== null) {
+      clearTimeout(this.standardsDebounceTimer);
+      this.standardsDebounceTimer = null;
+    }
   }
 
   private disposeQrCapture() {

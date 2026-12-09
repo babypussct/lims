@@ -48,9 +48,21 @@ export interface WorkspaceActionInput {
 export interface WorkspaceContinueInput {
   uid: string | undefined;
   displayName: string | undefined;
+  userEmail?: string | null;
   accessContext: NavigationAccessContext;
   approvedRequests: readonly Request[];
   localDraftIds: ReadonlySet<string>;
+}
+
+export function isRequestLockedByUser(
+  lockedBy: string | null | undefined,
+  uid: string | undefined,
+  userEmail?: string | null
+): boolean {
+  if (!lockedBy) return false;
+  if (uid && lockedBy === uid) return true;
+  const normalizedEmail = (userEmail || '').trim().toLowerCase();
+  return !!normalizedEmail && lockedBy.trim().toLowerCase() === normalizedEmail;
 }
 
 export function isRequestOwnedByUser(
@@ -242,7 +254,7 @@ export function buildWorkspaceActionItems(input: WorkspaceActionInput): Workspac
 }
 
 export function buildWorkspaceContinueItems(input: WorkspaceContinueInput): WorkspaceContinueItem[] {
-  const { uid, displayName, accessContext, approvedRequests, localDraftIds } = input;
+  const { uid, displayName, userEmail, accessContext, approvedRequests, localDraftIds } = input;
   if (!uid || !canAccessRouteSegment('results', accessContext)) {
     return [];
   }
@@ -253,9 +265,9 @@ export function buildWorkspaceContinueItems(input: WorkspaceContinueInput): Work
   const candidates = approvedRequests
     .filter(req => {
       if (!req.id) return false;
-      if (req.analysisResultSummary?.status === 'completed') return false;
+      if (req.status === 'completed' || req.analysisResultSummary?.status === 'completed') return false;
       const isCreator = isRequestOwnedByUser(req, uid, displayName);
-      const isLocker = req.lockedBy === uid;
+      const isLocker = isRequestLockedByUser(req.lockedBy, uid, userEmail);
       const hasDraft = localDraftIds.has(req.id);
       return isCreator || isLocker || hasDraft;
     })
@@ -269,7 +281,7 @@ export function buildWorkspaceContinueItems(input: WorkspaceContinueInput): Work
 
   return candidates.map(req => {
     const hasLocalDraft = localDraftIds.has(req.id);
-    const isLockedByMe = req.lockedBy === uid;
+    const isLockedByMe = isRequestLockedByUser(req.lockedBy, uid, userEmail);
     const isServerDraft = req.analysisResultSummary?.status === 'draft';
     const sampleCount = req.sampleList?.length || 0;
     const dateObj = timestampToDate(req.lastUpdated || req.approvedAt || req.timestamp);

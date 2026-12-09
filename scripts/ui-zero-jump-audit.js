@@ -1,39 +1,733 @@
-const { spawn } = require('node:child_process');
+const { execFileSync, spawn, spawnSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
 
-function loadCredentials() {
-  let username = (process.env.LIMS_ADMIN_USERNAME || '').trim();
-  let password = process.env.LIMS_ADMIN_PASSWORD || '';
-  if (username && password) return { username, password };
+const PRODUCTION_FIREBASE_PROJECT_ID = 'lims-cloud-by-otada';
+const EMULATOR_PROJECT_ID = 'demo-lims-ui-audit';
+const FIREBASE_CLI_VERSION = '14.27.0';
+const EMULATOR_AUDIT_CREDENTIALS = Object.freeze({
+  username: 'ui-audit-admin@lims.com',
+  password: 'AuditPass123!',
+});
+const PRODUCTION_BLOCKED_URL_PATTERNS = Object.freeze([
+  'https://firestore.googleapis.com/*',
+  'https://*.firestore.googleapis.com/*',
+  'https://identitytoolkit.googleapis.com/*',
+  'https://securetoken.googleapis.com/*',
+  'https://*.firebaseio.com/*',
+  'https://firebaseinstallations.googleapis.com/*',
+  'http://firestore.googleapis.com/*',
+  'http://identitytoolkit.googleapis.com/*',
+  'http://securetoken.googleapis.com/*',
+  `*${PRODUCTION_FIREBASE_PROJECT_ID}*`,
+]);
+const PRODUCTION_FIREBASE_HOST_RE = /(^|\.)(firestore|identitytoolkit|securetoken|firebaseinstallations)\.googleapis\.com$|(^|\.)firebaseio\.com$/i;
 
-  const envPath = (process.env.LIMS_UI_AUDIT_ENV_FILE || '').trim();
-  if (!envPath) return null;
-  if (!fs.existsSync(envPath)) {
-    throw new Error(`UI audit credentials file not found at ${envPath}`);
-  }
-  const content = fs.readFileSync(envPath, 'utf8');
-  username = '';
-  password = '';
-  for (const line of content.split('\n')) {
+const REQUIRED_AUDIT_STATES = [
+  'state1_public',
+  'state2_expanded',
+  'state3_collapsed',
+  'state4_mobile',
+  'state5_dark',
+  'state6_print',
+  'state7_sop_editor_responsive',
+];
+
+const DEFAULT_REPORT_PATH = path.resolve('artifacts', 'ui-zero-jump-audit.json');
+
+const STATIC_MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.ttf': 'font/ttf',
+};
+
+function isEnvFlagEnabled(value) {
+  return String(value || '').trim() === '1';
+}
+
+function parseEnvCredentials(content) {
+  let adminUser = '';
+  let adminPass = '';
+  let testUser = '';
+  let testPass = '';
+  for (const line of String(content || '').split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
     const sep = trimmed.indexOf('=');
     if (sep === -1) continue;
-    const key = trimmed.slice(0, sep).trim();
+    const key = trimmed.slice(0, sep).trim().replace(/^export\s+/, '');
     let val = trimmed.slice(sep + 1).trim();
     if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
       val = val.slice(1, -1);
     }
-    if (key === 'LIMS_ADMIN_USERNAME') username = val;
-    else if (key === 'LIMS_ADMIN_PASSWORD') password = val;
+    if (key === 'LIMS_ADMIN_USERNAME') adminUser = val.trim();
+    else if (key === 'LIMS_ADMIN_PASSWORD') adminPass = val;
+    else if (key === 'LIMS_TEST_ADMIN_USERNAME') testUser = val.trim();
+    else if (key === 'LIMS_TEST_ADMIN_PASSWORD') testPass = val;
   }
-  if (!username || !password) {
-    throw new Error('LIMS_ADMIN_USERNAME or LIMS_ADMIN_PASSWORD missing in credentials file');
+  const username = adminUser || testUser;
+  const password = adminPass || testPass;
+  return username && password ? { username, password } : null;
+}
+
+function resolveChromeBinary(
+  env = process.env,
+  platform = process.platform,
+  deps = { existsSync: fs.existsSync },
+) {
+  const configured = (env.CHROME_BIN || env.PUPPETEER_EXECUTABLE_PATH || '').trim();
+  if (configured) {
+    if (!deps.existsSync(configured)) {
+      throw new Error(`Chrome binary not found at configured path: ${configured}`);
+    }
+    return configured;
   }
-  return { username, password };
+
+  const candidates = [];
+  if (platform === 'win32') {
+    for (const root of [env.ProgramFiles, env['ProgramFiles(x86)'], env.LocalAppData]) {
+      if (!root) continue;
+      candidates.push(
+        path.win32.join(root, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+        path.win32.join(root, 'Chromium', 'Application', 'chrome.exe'),
+        path.win32.join(root, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+      );
+    }
+  } else if (platform === 'darwin') {
+    candidates.push(
+      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      '/Applications/Chromium.app/Contents/MacOS/Chromium',
+      '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    );
+  } else {
+    const names = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'chrome', 'microsoft-edge'];
+    const pathDirs = (env.PATH || '').split(path.posix.delimiter).filter(Boolean);
+    for (const dir of [...pathDirs, '/usr/bin', '/usr/local/bin', '/snap/bin']) {
+      for (const name of names) {
+        candidates.push(path.posix.join(dir, name));
+      }
+    }
+  }
+
+  for (const candidate of candidates) {
+    if (candidate && deps.existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+function resolveDistBrowserDir(rootDir = process.cwd(), existsSyncFn = fs.existsSync) {
+  for (const rel of [path.join('dist', 'lims-cloud-pro', 'browser'), path.join('dist', 'lims-cloud-pro')]) {
+    const candidate = path.join(rootDir, rel);
+    if (existsSyncFn(path.join(candidate, 'index.html'))) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+function computeBuildFingerprint(distDir, fsImpl = fs) {
+  if (!distDir) return null;
+  const indexPath = path.join(distDir, 'index.html');
+  if (!fsImpl.existsSync(indexPath)) return null;
+
+  const hash = createHash('sha256');
+  hash.update(fsImpl.readFileSync(indexPath));
+  const entries = fsImpl.readdirSync(distDir)
+    .filter(name => /\.(?:js|mjs|css)$/i.test(name))
+    .sort();
+  for (const name of entries) {
+    const fullPath = path.join(distDir, name);
+    const stat = fsImpl.statSync(fullPath);
+    if (stat.isFile()) {
+      hash.update(`|${name}:${stat.size}`);
+    }
+  }
+  return {
+    distDir,
+    buildFingerprint: hash.digest('hex'),
+    buildMtimeMs: fsImpl.statSync(indexPath).mtimeMs,
+  };
+}
+
+function readGitHead(rootDir = process.cwd()) {
+  try {
+    return execFileSync('git', ['rev-parse', 'HEAD'], {
+      cwd: rootDir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+function startStaticDistServer(distDir, options = {}) {
+  const disableServiceWorker = options.disableServiceWorker === true;
+  return new Promise((resolve, reject) => {
+    const indexPath = path.join(distDir, 'index.html');
+    const server = http.createServer((req, res) => {
+      try {
+        const rawUrl = (req.url || '/').split('?')[0];
+        let decodedPath;
+        try {
+          decodedPath = decodeURIComponent(rawUrl);
+        } catch {
+          res.writeHead(400);
+          res.end('Bad Request');
+          return;
+        }
+        const relPath = decodedPath.replace(/^\/+/, '') || 'index.html';
+        if (disableServiceWorker && (relPath === 'ngsw-worker.js' || relPath === 'firebase-messaging-sw.js')) {
+          res.writeHead(404);
+          res.end('Service Worker disabled during isolated UI audit');
+          return;
+        }
+        const candidate = path.resolve(distDir, relPath);
+        const relCheck = path.relative(distDir, candidate);
+        if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) {
+          res.writeHead(403);
+          res.end('Forbidden');
+          return;
+        }
+
+        let targetPath = candidate;
+        if (!fs.existsSync(targetPath) || !fs.statSync(targetPath).isFile()) {
+          if (path.extname(relPath)) {
+            res.writeHead(404);
+            res.end('Not Found');
+            return;
+          }
+          targetPath = indexPath;
+        }
+
+        const ext = path.extname(targetPath).toLowerCase();
+        const contentType = STATIC_MIME_TYPES[ext] || 'application/octet-stream';
+        const body = fs.readFileSync(targetPath);
+        res.writeHead(200, {
+          'Content-Type': contentType,
+          'Content-Length': body.length,
+          'Cache-Control': 'no-store',
+        });
+        res.end(body);
+      } catch {
+        res.writeHead(500);
+        res.end('Internal Server Error');
+      }
+    });
+
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      if (!addr || typeof addr === 'string') {
+        server.close();
+        reject(new Error('Failed to bind static audit server port'));
+        return;
+      }
+      resolve({
+        baseUrl: `http://127.0.0.1:${addr.port}`,
+        close: () => new Promise(done => {
+          if (typeof server.closeAllConnections === 'function') {
+            server.closeAllConnections();
+          }
+          server.close(() => done());
+        }),
+      });
+    });
+  });
+}
+
+function writeAuditReport(reportPath, payload) {
+  fs.mkdirSync(path.dirname(reportPath), { recursive: true });
+  fs.writeFileSync(reportPath, JSON.stringify(payload, null, 2), 'utf8');
+}
+
+function loadCredentials(env = process.env, deps = { existsSync: fs.existsSync, readFileSync: fs.readFileSync }) {
+  const username = (env.LIMS_ADMIN_USERNAME || env.LIMS_TEST_ADMIN_USERNAME || '').trim();
+  const password = env.LIMS_ADMIN_PASSWORD || env.LIMS_TEST_ADMIN_PASSWORD || '';
+  if (username && password) return { username, password };
+
+  const envPath = (env.LIMS_UI_AUDIT_ENV_FILE || '').trim();
+  if (envPath) {
+    if (!deps.existsSync(envPath)) {
+      throw new Error(`UI audit credentials file not found at ${envPath}`);
+    }
+    const parsed = parseEnvCredentials(deps.readFileSync(envPath, 'utf8'));
+    if (!parsed) {
+      throw new Error('LIMS_ADMIN_USERNAME or LIMS_ADMIN_PASSWORD missing in credentials file');
+    }
+    return parsed;
+  }
+
+  if (!isEnvFlagEnabled(env.LIMS_UI_AUDIT_DISABLE_DEFAULT_ENV) && deps.existsSync('.env.test.local')) {
+    return parseEnvCredentials(deps.readFileSync('.env.test.local', 'utf8'));
+  }
+
+  return null;
+}
+
+function resolveAuditBackendPolicy(env = process.env) {
+  const rawMode = String(env.LIMS_UI_AUDIT_BACKEND || '').trim().toLowerCase();
+  const mode = rawMode || 'emulator';
+  if (!['emulator', 'staging', 'production'].includes(mode)) {
+    throw new Error(`Invalid LIMS_UI_AUDIT_BACKEND "${rawMode}". Expected "emulator", "staging", or "production".`);
+  }
+  const allowProduction = isEnvFlagEnabled(env.LIMS_UI_AUDIT_ALLOW_PROD);
+  const blocked = mode === 'production' && !allowProduction;
+  return {
+    mode,
+    allowProduction,
+    blocked,
+    reason: blocked ? 'production_backend_blocked' : null,
+    expectedProjectId: mode === 'emulator'
+      ? (String(env.LIMS_UI_AUDIT_EMULATOR_PROJECT_ID || EMULATOR_PROJECT_ID).trim() || EMULATOR_PROJECT_ID)
+      : null,
+  };
+}
+
+function isLoopbackHostPort(value) {
+  return typeof value === 'string' && /^(127\.0\.0\.1|localhost):\d+$/.test(value.trim().toLowerCase());
+}
+
+function isLoopbackHttpUrl(value) {
+  if (typeof value !== 'string') return false;
+  try {
+    const parsed = new URL(value.trim());
+    return parsed.protocol === 'http:' && (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost') && !!parsed.port;
+  } catch {
+    return false;
+  }
+}
+
+function validateAuditRuntimeBackend(runtimeBackend, policy) {
+  if (!runtimeBackend || typeof runtimeBackend !== 'object' || !runtimeBackend.projectId) {
+    throw new Error('[BACKEND VERIFICATION FAILED] Could not determine active Firebase backend from runtime window.__limsFirebaseBackend.');
+  }
+
+  const projectId = String(runtimeBackend.projectId).trim();
+  const isEmulator = runtimeBackend.emulator === true;
+  const isProduction = projectId === PRODUCTION_FIREBASE_PROJECT_ID && !isEmulator;
+
+  if (policy.mode === 'emulator') {
+    if (!isEmulator || projectId === PRODUCTION_FIREBASE_PROJECT_ID) {
+      throw new Error(
+        `[PRODUCTION BACKEND BLOCKED] UI audit requires Firebase Emulator, but runtime connected to projectId=${projectId} (emulator=${isEmulator}).`
+      );
+    }
+    if (!isLoopbackHostPort(runtimeBackend.firestoreHost) || !isLoopbackHttpUrl(runtimeBackend.authUrl)) {
+      throw new Error(
+        `[BACKEND VERIFICATION FAILED] Emulator runtime reported non-loopback endpoints: firestore=${runtimeBackend.firestoreHost}, auth=${runtimeBackend.authUrl}.`
+      );
+    }
+    return {
+      mode: 'emulator',
+      projectId,
+      emulator: true,
+      firestoreHost: runtimeBackend.firestoreHost,
+      authUrl: runtimeBackend.authUrl,
+    };
+  }
+
+  if (isProduction && !policy.allowProduction) {
+    throw new Error(
+      `[PRODUCTION BACKEND BLOCKED] Runtime connected to production Firebase project "${PRODUCTION_FIREBASE_PROJECT_ID}". ` +
+      'Serving a production build on localhost still targets production Firestore; use emulator mode (default) or staging build.'
+    );
+  }
+
+  return {
+    mode: isEmulator ? 'emulator' : (isProduction ? 'production' : 'staging'),
+    projectId,
+    emulator: isEmulator,
+    firestoreHost: runtimeBackend.firestoreHost || null,
+    authUrl: runtimeBackend.authUrl || null,
+  };
+}
+
+function isForbiddenFirebaseRequestUrl(url, policy) {
+  if (!url || typeof url !== 'string') return false;
+  const lower = url.toLowerCase();
+  if (!policy.allowProduction && lower.includes(PRODUCTION_FIREBASE_PROJECT_ID)) {
+    return true;
+  }
+  if (policy.mode === 'emulator') {
+    try {
+      const parsed = new URL(url);
+      const host = parsed.hostname.toLowerCase();
+      if (host === '127.0.0.1' || host === 'localhost') return false;
+      return PRODUCTION_FIREBASE_HOST_RE.test(host);
+    } catch {
+      return PRODUCTION_FIREBASE_HOST_RE.test(lower);
+    }
+  }
+  return false;
+}
+
+function parseHostPort(raw, defaultHost = '127.0.0.1') {
+  const cleaned = String(raw || '').trim().replace(/^https?:\/\//i, '');
+  const match = /^([^:]+):(\d+)$/.exec(cleaned);
+  if (!match) return null;
+  const host = match[1].toLowerCase() === 'localhost' ? '127.0.0.1' : match[1];
+  const port = Number(match[2]);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+  return { host: host || defaultHost, port };
+}
+
+function isJavaAvailable() {
+  const result = spawnSync('java', ['-version'], { stdio: 'ignore', windowsHide: true });
+  return !result.error && result.status === 0;
+}
+
+function toFirestoreValue(value) {
+  if (value === null || value === undefined) return { nullValue: null };
+  if (value && typeof value === 'object' && typeof value.__firestoreTimestamp === 'string') {
+    return { timestampValue: value.__firestoreTimestamp };
+  }
+  if (typeof value === 'boolean') return { booleanValue: value };
+  if (typeof value === 'number') {
+    return Number.isInteger(value) ? { integerValue: String(value) } : { doubleValue: value };
+  }
+  if (typeof value === 'string') return { stringValue: value };
+  if (Array.isArray(value)) {
+    return { arrayValue: { values: value.map(toFirestoreValue) } };
+  }
+  if (typeof value === 'object') {
+    const fields = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (v !== undefined) fields[k] = toFirestoreValue(v);
+    }
+    return { mapValue: { fields } };
+  }
+  return { stringValue: String(value) };
+}
+
+async function waitForHttpPort(url, timeoutMs = 45000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      await fetch(url, { signal: AbortSignal.timeout(1500) });
+      return true;
+    } catch {
+      await sleep(300);
+    }
+  }
+  return false;
+}
+
+async function startFirebaseEmulatorsForAudit(projectId = EMULATOR_PROJECT_ID) {
+  const existingFs = parseHostPort(process.env.FIRESTORE_EMULATOR_HOST);
+  const existingAuth = parseHostPort(process.env.FIREBASE_AUTH_EMULATOR_HOST);
+  if (existingFs && existingAuth) {
+    return {
+      projectId,
+      firestoreHost: existingFs.host,
+      firestorePort: existingFs.port,
+      authHost: existingAuth.host,
+      authPort: existingAuth.port,
+      authUrl: `http://${existingAuth.host}:${existingAuth.port}`,
+      stop: async () => {},
+    };
+  }
+
+  if (!isJavaAvailable()) {
+    throw new Error('Java runtime is required to run Firebase Firestore/Auth Emulators for UI audit.');
+  }
+
+  const [authPort, firestorePort, hubPort] = await Promise.all([
+    getFreePort(),
+    getFreePort(),
+    getFreePort(),
+  ]);
+
+  const tempConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lims-ui-audit-emu-'));
+  const tempConfigPath = path.join(tempConfigDir, 'firebase.json');
+  fs.writeFileSync(tempConfigPath, JSON.stringify({
+    firestore: {
+      rules: path.resolve('firestore.rules'),
+      indexes: path.resolve('firestore.indexes.json'),
+    },
+    emulators: {
+      auth: { host: '127.0.0.1', port: authPort },
+      firestore: { host: '127.0.0.1', port: firestorePort },
+      hub: { host: '127.0.0.1', port: hubPort },
+      ui: { enabled: false },
+    },
+  }, null, 2), 'utf8');
+
+  const npxCmd = process.platform === 'win32'
+    ? {
+        executable: process.execPath,
+        prefixArgs: [path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npx-cli.js')],
+      }
+    : { executable: 'npx', prefixArgs: [] };
+
+  let stderrTail = '';
+  const emuProc = spawn(
+    npxCmd.executable,
+    [
+      ...npxCmd.prefixArgs,
+      '--yes',
+      '--package',
+      `firebase-tools@${FIREBASE_CLI_VERSION}`,
+      'firebase',
+      '--project',
+      projectId,
+      '--config',
+      tempConfigPath,
+      'emulators:start',
+      '--only',
+      'auth,firestore',
+    ],
+    {
+      cwd: process.cwd(),
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+      env: { ...process.env, METADATA_SERVER_DETECTION: 'none' },
+    }
+  );
+  const appendLog = (chunk) => {
+    stderrTail = (stderrTail + String(chunk)).slice(-2000);
+  };
+  emuProc.stdout?.on('data', appendLog);
+  emuProc.stderr?.on('data', appendLog);
+
+  const stop = async () => {
+    try {
+      if (emuProc.pid && process.platform === 'win32') {
+        spawnSync('taskkill.exe', ['/PID', String(emuProc.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+      } else if (emuProc.pid) {
+        emuProc.kill('SIGTERM');
+      }
+    } catch {}
+    try { fs.rmSync(tempConfigDir, { recursive: true, force: true }); } catch {}
+  };
+
+  const [authReady, fsReady] = await Promise.all([
+    waitForHttpPort(`http://127.0.0.1:${authPort}/`, 60000),
+    waitForHttpPort(`http://127.0.0.1:${firestorePort}/`, 60000),
+  ]);
+  if (!authReady || !fsReady) {
+    await stop();
+    throw new Error(`Firebase Emulators did not start in time (auth=${authReady}, firestore=${fsReady}). Output: ${stderrTail}`);
+  }
+
+  return {
+    projectId,
+    firestoreHost: '127.0.0.1',
+    firestorePort,
+    authHost: '127.0.0.1',
+    authPort,
+    authUrl: `http://127.0.0.1:${authPort}`,
+    stop,
+  };
+}
+
+async function seedEmulatorAuditFixtures(emu, creds = EMULATOR_AUDIT_CREDENTIALS) {
+  const email = creds.username.includes('@') ? creds.username : `${creds.username}@lims.com`;
+  const signUpRes = await fetch(
+    `${emu.authUrl}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake-api-key`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: creds.password, returnSecureToken: true }),
+    }
+  );
+  let uid;
+  if (signUpRes.ok) {
+    const data = await signUpRes.json();
+    uid = data.localId;
+  } else {
+    const signInRes = await fetch(
+      `${emu.authUrl}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=fake-api-key`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password: creds.password, returnSecureToken: true }),
+      }
+    );
+    if (!signInRes.ok) {
+      throw new Error(`Failed to provision emulator audit user: HTTP ${signUpRes.status}/${signInRes.status}`);
+    }
+    const data = await signInRes.json();
+    uid = data.localId;
+  }
+
+  const nowIso = new Date().toISOString();
+  const nowTs = { __firestoreTimestamp: nowIso };
+  const nowMs = Date.now();
+  const todayIso = formatLocalDate(new Date());
+  const appPrefix = 'artifacts/lims-cloud-fixed';
+
+  const putDoc = async (docPath, obj) => {
+    const fields = {};
+    for (const [k, v] of Object.entries(obj)) {
+      if (v !== undefined) fields[k] = toFirestoreValue(v);
+    }
+    const url = `http://${emu.firestoreHost}:${emu.firestorePort}/v1/projects/${emu.projectId}/databases/(default)/documents/${docPath}`;
+    const res = await fetch(url, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer owner',
+      },
+      body: JSON.stringify({ fields }),
+    });
+    if (!res.ok) {
+      throw new Error(`Failed seeding emulator doc ${docPath}: HTTP ${res.status} ${await res.text()}`);
+    }
+  };
+
+  await Promise.all([
+    putDoc(`${appPrefix}/users/${uid}`, {
+      uid,
+      email,
+      displayName: 'UI Audit Admin',
+      role: 'manager',
+      permissions: ['*'],
+      localPasswordConfigured: true,
+      createdAt: nowTs,
+    }),
+    putDoc(`${appPrefix}/roles_config/role_staff_default`, {
+      name: 'Nhân viên mặc định',
+      permissions: ['inventory_view', 'standard_view', 'sop_view', 'recipe_view', 'standard_request'],
+      isSystemRole: true,
+    }),
+    putDoc(`${appPrefix}/roles_config/role_lab_technician`, {
+      name: 'Kiểm nghiệm viên',
+      permissions: ['inventory_view', 'inventory_edit', 'standard_view', 'recipe_view', 'sop_view', 'batch_run', 'standard_request'],
+      isSystemRole: true,
+    }),
+    putDoc(`${appPrefix}/system/metadata`, {
+      inventory: nowMs,
+      standards: nowMs,
+      config: nowMs,
+    }),
+    putDoc(`${appPrefix}/config/print`, {
+      footerText: 'Cam kết sử dụng đúng mục đích.',
+      showSignature: false,
+    }),
+    putDoc(`${appPrefix}/config/safety`, {
+      defaultMargin: 10,
+      rules: {},
+    }),
+    putDoc(`${appPrefix}/config/categories`, {
+      items: [
+        { id: 'reagent', name: 'Hóa chất thông dụng' },
+        { id: 'solvent', name: 'Dung môi (Solvent)' },
+      ],
+    }),
+    putDoc(`${appPrefix}/config/general`, {
+      maintenanceMode: false,
+      activityFeedV2: true,
+    }),
+    putDoc(`${appPrefix}/inventory/inv-audit-1`, {
+      name: 'Acetonitrile HPLC',
+      stock: 5000,
+      unit: 'mL',
+      category: 'solvent',
+      threshold: 500,
+      _isDeleted: false,
+      lastUpdated: nowTs,
+    }),
+    putDoc(`${appPrefix}/sops/sop-audit-1`, {
+      name: 'SOP Kiểm Nghiệm Audit',
+      ref: 'QT-AUD-01',
+      category: 'GC-MS/MS',
+      version: '1.0',
+      isArchived: false,
+      consumables: [{ name: 'inv-audit-1', displayName: 'Acetonitrile HPLC', baseQty: 10, unit: 'mL', type: 'per_sample' }],
+      targets: [{ id: 'T1', name: 'Atrazine', lod: 0.01, loq: 0.03, unit: 'mg/kg' }],
+      lastUpdated: nowTs,
+    }),
+    putDoc(`${appPrefix}/reference_standards/std-audit-1`, {
+      name: 'Atrazine',
+      internal_id: 'A001',
+      lot_number: 'LOT-AUD-01',
+      cas_number: '1912-24-9',
+      product_code: 'P-AUD-01',
+      manufacturer: 'Dr. Ehrenstorfer',
+      status: 'AVAILABLE',
+      lifecycle_status: 'ACTIVE',
+      current_amount: 100,
+      initial_amount: 100,
+      unit: 'mg',
+      expiry_date: '2027-06-30',
+      received_date: '2026-01-15',
+      storage_condition: '2-8°C',
+      search_key: 'atrazine a001 lot-aud-01 1912-24-9 p-aud-01',
+      _isDeleted: false,
+      lastUpdated: nowTs,
+    }),
+    putDoc(`${appPrefix}/requests/req-audit-1`, {
+      sopId: 'sop-audit-1',
+      sopName: 'SOP Kiểm Nghiệm Audit',
+      sopRef: 'QT-AUD-01',
+      status: 'approved',
+      user: 'UI Audit Admin',
+      createdByUid: uid,
+      analysisDate: todayIso,
+      sampleList: ['M-AUD-01', 'M-AUD-02'],
+      targetIds: ['T1'],
+      targetNames: { T1: 'Atrazine' },
+      items: [],
+      timestamp: nowTs,
+      approvedAt: nowTs,
+      lastUpdated: nowTs,
+      _isDeleted: false,
+    }),
+    putDoc(`${appPrefix}/daily_checklists/${todayIso}`, {
+      schemaVersion: 1,
+      analysisDate: todayIso,
+      entries: {
+        'req-audit-1': {
+          requestId: 'req-audit-1',
+          sopId: 'sop-audit-1',
+          sopName: 'SOP Kiểm Nghiệm Audit',
+          sopRef: 'QT-AUD-01',
+          status: 'approved',
+          approvedAt: nowMs,
+          ownerName: 'UI Audit Admin',
+          samples: [
+            { sampleId: 'M-AUD-01', targetIds: ['T1'], targetNames: ['Atrazine'] },
+            { sampleId: 'M-AUD-02', targetIds: ['T1'], targetNames: ['Atrazine'] },
+          ],
+          fallbackTargetIds: ['T1'],
+          targetNamesSnapshot: { T1: 'Atrazine' },
+        },
+      },
+      updatedAt: nowTs,
+    }),
+    putDoc(`${appPrefix}/standard_requests/sreq-audit-1`, {
+      standardId: 'std-audit-1',
+      internalId: 'A001',
+      standardName: 'Atrazine',
+      lotNumber: 'LOT-AUD-01',
+      requestedBy: uid,
+      requestedByName: 'UI Audit Admin',
+      requestDate: nowMs,
+      createdAt: nowMs,
+      updatedAt: nowMs,
+      purpose: 'Audit fixture',
+      status: 'COMPLETED',
+      totalAmountUsed: 1,
+      _isDeleted: false,
+      lastUpdated: nowTs,
+    }),
+  ]);
 }
 
 function getFreePort() {
@@ -63,6 +757,7 @@ class CdpClient {
     this.ws = new WebSocket(wsUrl);
     this.id = 0;
     this.pending = new Map();
+    this.listeners = new Map();
 
     this.ws.onmessage = (event) => {
       const msg = JSON.parse(event.data);
@@ -71,6 +766,12 @@ class CdpClient {
         this.pending.delete(msg.id);
         if (msg.error) reject(new Error(msg.error.message || JSON.stringify(msg.error)));
         else resolve(msg.result);
+        return;
+      }
+      if (msg.method && this.listeners.has(msg.method)) {
+        for (const handler of this.listeners.get(msg.method)) {
+          try { handler(msg.params || {}); } catch {}
+        }
       }
     };
 
@@ -109,6 +810,11 @@ class CdpClient {
     try {
       this.ws.close();
     } catch (e) {}
+  }
+
+  on(method, handler) {
+    if (!this.listeners.has(method)) this.listeners.set(method, new Set());
+    this.listeners.get(method).add(handler);
   }
 
   send(method, params = {}, timeoutMs = 25000) {
@@ -219,6 +925,17 @@ const MOBILE_DASHBOARD_FIXTURE = {
   expectedAppShell: true
 };
 
+async function isServerReachable(baseUrl) {
+  try {
+    const res = await fetch(baseUrl, { signal: AbortSignal.timeout(4000) });
+    if (!res.ok) return false;
+    const html = await res.text();
+    return html.includes('<app-root');
+  } catch {
+    return false;
+  }
+}
+
 async function preflightCheck(baseUrl) {
   try {
     const res = await fetch(baseUrl, { signal: AbortSignal.timeout(6000) });
@@ -231,30 +948,164 @@ async function preflightCheck(baseUrl) {
     }
   } catch (err) {
     console.error(`\n[PREFLIGHT ERROR] App server is not reachable at ${baseUrl}.`);
-    console.error(`Please ensure 'npm start' is running in another terminal.\nReason: ${err.message}\n`);
+    console.error(`Please ensure 'npm start' is running in another terminal or build dist/lims-cloud-pro first.\nReason: ${err.message}\n`);
     process.exit(1);
   }
 }
 
 async function run() {
-  const creds = loadCredentials();
-  if (!creds) {
-    console.log('[UI Zero Jump] SKIP: set LIMS_ADMIN_USERNAME/LIMS_ADMIN_PASSWORD or LIMS_UI_AUDIT_ENV_FILE to run authenticated browser checks.');
+  const strictRequired = isEnvFlagEnabled(process.env.LIMS_UI_AUDIT_REQUIRED);
+  const distDir = resolveDistBrowserDir();
+  const buildInfo = computeBuildFingerprint(distDir);
+  const gitHead = readGitHead();
+
+  let backendPolicy;
+  try {
+    backendPolicy = resolveAuditBackendPolicy(process.env);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    writeAuditReport(DEFAULT_REPORT_PATH, {
+      status: 'failed',
+      reason: 'invalid_backend_policy',
+      strictRequired,
+      timestamp: new Date().toISOString(),
+      buildFingerprint: buildInfo?.buildFingerprint ?? null,
+      gitHead,
+    });
+    console.error(`[UI Zero Jump] FAILED: ${message}`);
+    process.exitCode = 1;
     return;
   }
-  const baseUrl = process.env.UI_AUDIT_BASE_URL || 'http://127.0.0.1:4200';
-  await preflightCheck(baseUrl);
+
+  if (backendPolicy.blocked) {
+    writeAuditReport(DEFAULT_REPORT_PATH, {
+      status: 'failed',
+      reason: 'production_backend_blocked',
+      strictRequired,
+      timestamp: new Date().toISOString(),
+      buildFingerprint: buildInfo?.buildFingerprint ?? null,
+      gitHead,
+      backend: { mode: 'production', projectId: PRODUCTION_FIREBASE_PROJECT_ID, emulator: false, productionBlocked: true },
+    });
+    console.error(
+      `[UI Zero Jump] BLOCKED: Refusing to run UI audit against production Firebase (${PRODUCTION_FIREBASE_PROJECT_ID}). ` +
+      'Use default emulator mode (LIMS_UI_AUDIT_BACKEND=emulator) or staging build.'
+    );
+    process.exitCode = 1;
+    return;
+  }
+
+  let creds = null;
+  let credsError = null;
+  if (backendPolicy.mode === 'emulator') {
+    creds = EMULATOR_AUDIT_CREDENTIALS;
+  } else {
+    try {
+      creds = loadCredentials();
+    } catch (error) {
+      credsError = error instanceof Error ? error.message : String(error);
+    }
+  }
+
+  if (!creds) {
+    const status = strictRequired ? 'failed' : 'skipped';
+    const reason = credsError || 'missing_credentials';
+    writeAuditReport(DEFAULT_REPORT_PATH, {
+      status,
+      reason,
+      strictRequired,
+      timestamp: new Date().toISOString(),
+      buildFingerprint: buildInfo?.buildFingerprint ?? null,
+      gitHead,
+    });
+    if (strictRequired) {
+      console.error(`[UI Zero Jump] FAILED: LIMS_UI_AUDIT_REQUIRED=1 but credentials are unavailable (${reason}).`);
+      process.exitCode = 1;
+      return;
+    }
+    console.log(`[UI Zero Jump] SKIPPED: ${credsError || 'set LIMS_ADMIN_USERNAME/LIMS_ADMIN_PASSWORD or LIMS_UI_AUDIT_ENV_FILE to run authenticated browser checks.'}`);
+    return;
+  }
+
+  let chromeBin = null;
+  let browserError = null;
+  try {
+    chromeBin = resolveChromeBinary();
+  } catch (error) {
+    browserError = error instanceof Error ? error.message : String(error);
+  }
+
+  if (!chromeBin) {
+    const status = strictRequired ? 'failed' : 'skipped';
+    const reason = browserError || 'missing_browser';
+    writeAuditReport(DEFAULT_REPORT_PATH, {
+      status,
+      reason,
+      strictRequired,
+      timestamp: new Date().toISOString(),
+      buildFingerprint: buildInfo?.buildFingerprint ?? null,
+      gitHead,
+    });
+    if (strictRequired) {
+      console.error(`[UI Zero Jump] FAILED: Chrome/Chromium executable not found (${reason}).`);
+      process.exitCode = 1;
+      return;
+    }
+    console.log(`[UI Zero Jump] SKIPPED: Chrome/Chromium executable not found (${reason}).`);
+    return;
+  }
+
+  let emulatorHandle = null;
+  if (backendPolicy.mode === 'emulator') {
+    try {
+      console.log(`[ZeroJump Audit] Starting isolated Firebase Auth + Firestore Emulators (${backendPolicy.expectedProjectId})...`);
+      emulatorHandle = await startFirebaseEmulatorsForAudit(backendPolicy.expectedProjectId);
+      await seedEmulatorAuditFixtures(emulatorHandle, creds);
+      console.log(`[ZeroJump Audit] Emulators ready (Firestore ${emulatorHandle.firestoreHost}:${emulatorHandle.firestorePort}, Auth ${emulatorHandle.authUrl}).`);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      const status = strictRequired ? 'failed' : 'skipped';
+      writeAuditReport(DEFAULT_REPORT_PATH, {
+        status,
+        reason: 'emulator_unavailable',
+        detail: reason,
+        strictRequired,
+        timestamp: new Date().toISOString(),
+        buildFingerprint: buildInfo?.buildFingerprint ?? null,
+        gitHead,
+        backend: { mode: 'emulator', projectId: backendPolicy.expectedProjectId, emulator: true, productionBlocked: true },
+      });
+      if (strictRequired) {
+        console.error(`[UI Zero Jump] FAILED: Emulator startup failed and fallback to production is blocked (${reason}).`);
+        process.exitCode = 1;
+        return;
+      }
+      console.log(`[UI Zero Jump] SKIPPED: Emulator unavailable (${reason}). Production Firestore was NOT contacted.`);
+      return;
+    }
+  }
+
+  let staticServer = null;
+  let serverMode = 'external';
+  let baseUrl = (process.env.UI_AUDIT_BASE_URL || '').trim();
+  if (baseUrl) {
+    await preflightCheck(baseUrl);
+  } else if (await isServerReachable('http://127.0.0.1:4200')) {
+    baseUrl = 'http://127.0.0.1:4200';
+    serverMode = 'external-4200';
+  } else if (distDir) {
+    staticServer = await startStaticDistServer(distDir, { disableServiceWorker: true });
+    baseUrl = staticServer.baseUrl;
+    serverMode = 'static-dist';
+    console.log(`[ZeroJump Audit] Serving production build (${distDir}) at ${baseUrl}`);
+  } else {
+    baseUrl = 'http://127.0.0.1:4200';
+    await preflightCheck(baseUrl);
+  }
 
   const tempProfileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lims-zero-jump-'));
   const cdpPort = await getFreePort();
-  const chromeBin = process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-
-  if (!fs.existsSync(chromeBin)) {
-    throw new Error(`Chrome binary not found at ${chromeBin}. Set CHROME_BIN environment variable.`);
-  }
-
-  console.log(`[ZeroJump Audit] Launching Chrome on port ${cdpPort} with isolated profile: ${tempProfileDir}`);
-  const chromeProc = spawn(chromeBin, [
+  const chromeArgs = [
     '--headless=new',
     `--remote-debugging-port=${cdpPort}`,
     `--user-data-dir=${tempProfileDir}`,
@@ -262,20 +1113,51 @@ async function run() {
     '--disable-gpu',
     '--no-first-run',
     '--no-default-browser-check',
-    'about:blank'
-  ], { stdio: 'ignore' });
+    ...(process.platform === 'linux' ? ['--no-sandbox', '--disable-dev-shm-usage'] : []),
+    'about:blank',
+  ];
 
-  const cleanup = () => {
+  console.log(`[ZeroJump Audit] Launching browser (${chromeBin}) on port ${cdpPort} with isolated profile: ${tempProfileDir}`);
+  const chromeProc = spawn(chromeBin, chromeArgs, { stdio: 'ignore' });
+
+  let cleanedUp = false;
+  const cleanup = async () => {
+    if (cleanedUp) return;
+    cleanedUp = true;
     try { chromeProc.kill('SIGKILL'); } catch (e) {}
+    if (staticServer) {
+      try { await staticServer.close(); } catch (e) {}
+    }
+    if (emulatorHandle) {
+      try { await emulatorHandle.stop(); } catch (e) {}
+    }
     try { fs.rmSync(tempProfileDir, { recursive: true, force: true }); } catch (e) {}
   };
 
-  process.on('SIGINT', () => { cleanup(); process.exit(1); });
-  process.on('SIGTERM', () => { cleanup(); process.exit(1); });
+  process.on('SIGINT', () => { void cleanup().finally(() => process.exit(1)); });
+  process.on('SIGTERM', () => { void cleanup().finally(() => process.exit(1)); });
 
   let client = null;
+  const blockedProductionRequests = [];
+  const recentConsoleErrors = [];
   const auditReportData = {
+    status: 'failed',
+    strictRequired,
     timestamp: new Date().toISOString(),
+    buildFingerprint: buildInfo?.buildFingerprint ?? null,
+    gitHead,
+    baseUrl,
+    serverMode,
+    chromeBin,
+    backend: {
+      mode: backendPolicy.mode,
+      projectId: emulatorHandle?.projectId || null,
+      emulator: !!emulatorHandle,
+      firestoreHost: emulatorHandle ? `${emulatorHandle.firestoreHost}:${emulatorHandle.firestorePort}` : null,
+      authUrl: emulatorHandle?.authUrl || null,
+      productionBlocked: !backendPolicy.allowProduction,
+      productionRequestsAttempted: 0,
+    },
     states: {}
   };
 
@@ -300,6 +1182,47 @@ async function run() {
     await client.waitOpen();
     await client.send('Page.enable');
     await client.send('Runtime.enable');
+    await client.send('Network.enable');
+    await client.send('Network.setBypassServiceWorker', { bypass: true });
+
+    client.on('Runtime.consoleAPICalled', (params) => {
+      if (params?.type === 'error' || params?.type === 'warning') {
+        const text = (params.args || []).map((a) => a.value ?? a.description ?? '').join(' ').slice(0, 300);
+        if (text) {
+          recentConsoleErrors.push(`[${params.type}] ${text}`);
+          if (recentConsoleErrors.length > 16) recentConsoleErrors.shift();
+        }
+      }
+    });
+    client.on('Page.frameNavigated', (params) => {
+      const frameUrl = params?.frame?.url;
+      if (frameUrl && !params?.frame?.parentId) {
+        recentConsoleErrors.push(`[frameNavigated] ${frameUrl}`);
+        if (recentConsoleErrors.length > 16) recentConsoleErrors.shift();
+      }
+    });
+
+    if (emulatorHandle) {
+      await client.send('Network.setBlockedURLs', { urls: [...PRODUCTION_BLOCKED_URL_PATTERNS, '*/ngsw-worker.js'] });
+      const injectedConfig = {
+        projectId: emulatorHandle.projectId,
+        firestoreHost: emulatorHandle.firestoreHost,
+        firestorePort: emulatorHandle.firestorePort,
+        authUrl: emulatorHandle.authUrl,
+      };
+      await client.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `window.__LIMS_FIREBASE_EMULATOR__ = ${JSON.stringify(injectedConfig)};`,
+      });
+    } else if (!backendPolicy.allowProduction) {
+      await client.send('Network.setBlockedURLs', { urls: [`*${PRODUCTION_FIREBASE_PROJECT_ID}*`, '*/ngsw-worker.js'] });
+    }
+
+    client.on('Network.requestWillBeSent', (params) => {
+      const url = params?.request?.url;
+      if (isForbiddenFirebaseRequestUrl(url, backendPolicy)) {
+        blockedProductionRequests.push(url);
+      }
+    });
 
     // 14-Step Stabilization & Measurement Helper
     async function measureRoute(fixture) {
@@ -540,6 +1463,29 @@ async function run() {
 
     await client.send('Page.navigate', { url: `${baseUrl}/#/privacy-policy` });
     await sleep(2500);
+
+    // Verify the ACTUAL Firebase backend at runtime (not just baseUrl).
+    let runtimeBackend = null;
+    for (let i = 0; i < 30; i++) {
+      runtimeBackend = await client.eval(`window.__limsFirebaseBackend || null`);
+      if (runtimeBackend && runtimeBackend.projectId) break;
+      await sleep(200);
+    }
+    const verifiedBackend = validateAuditRuntimeBackend(runtimeBackend, backendPolicy);
+    auditReportData.backend = {
+      ...auditReportData.backend,
+      ...verifiedBackend,
+      productionBlocked: !backendPolicy.allowProduction,
+      productionRequestsAttempted: blockedProductionRequests.length,
+    };
+    console.log(
+      `  [Backend] Verified runtime Firebase backend: mode=${verifiedBackend.mode}, projectId=${verifiedBackend.projectId}, emulator=${verifiedBackend.emulator}`
+    );
+    if (blockedProductionRequests.length > 0 && !backendPolicy.allowProduction) {
+      throw new Error(
+        `[PRODUCTION BACKEND BLOCKED] Attempted ${blockedProductionRequests.length} forbidden Firebase request(s): ${blockedProductionRequests.slice(0, 3).join(', ')}`
+      );
+    }
 
     const publicFixtures = ROUTE_FIXTURES.filter((f) => f.isPublic);
     const publicResults = [];
@@ -1561,25 +2507,59 @@ async function run() {
     auditReportData.states.state7_sop_editor_responsive = { checks: editorChecks };
     console.log('  └─> SOP Editor master-detail responsive layout: PASS');
 
-    // Save structured audit report to artifacts directory
-    const artifactsDir = path.resolve('artifacts');
-    if (!fs.existsSync(artifactsDir)) fs.mkdirSync(artifactsDir, { recursive: true });
-    const reportPath = path.join(artifactsDir, 'ui-zero-jump-audit.json');
-    fs.writeFileSync(reportPath, JSON.stringify(auditReportData, null, 2), 'utf8');
-    console.log(`\n[Artifacts] Structured audit report saved to ${reportPath}`);
+    const firestoreReads = await client.eval(`window.__limsFirestoreReads?.snapshot?.() ?? null`);
+    auditReportData.firestoreReads = firestoreReads;
+    auditReportData.backend.productionRequestsAttempted = blockedProductionRequests.length;
+    if (blockedProductionRequests.length > 0 && !backendPolicy.allowProduction) {
+      throw new Error(
+        `[PRODUCTION BACKEND BLOCKED] Blocked ${blockedProductionRequests.length} forbidden production Firebase request(s): ${blockedProductionRequests.slice(0, 3).join(', ')}`
+      );
+    }
+
+    // Save structured audit report to artifacts directory with passing status & freshness timestamp
+    auditReportData.status = 'passed';
+    auditReportData.timestamp = new Date().toISOString();
+    writeAuditReport(DEFAULT_REPORT_PATH, auditReportData);
+    console.log(`\n[Artifacts] Structured audit report saved to ${DEFAULT_REPORT_PATH}`);
 
     console.log('\n========================================================================');
     console.log('🎉 ALL 7 ZERO JUMP & ACCEPTANCE MATRIX STATES PASSED WITH ZERO REGRESSION!');
     console.log('========================================================================\n');
 
   } catch (err) {
+    auditReportData.status = 'failed';
+    auditReportData.reason = err?.message || String(err);
+    auditReportData.backend.productionRequestsAttempted = blockedProductionRequests.length;
+    auditReportData.timestamp = new Date().toISOString();
+    writeAuditReport(DEFAULT_REPORT_PATH, auditReportData);
     console.error('\n❌ ZERO JUMP AUDIT FAILED:');
     console.error(err.message || err);
+    if (recentConsoleErrors.length > 0) {
+      console.error('[Browser Console Tail]\n  ' + recentConsoleErrors.join('\n  '));
+    }
     process.exitCode = 1;
   } finally {
     if (client) client.close();
-    cleanup();
+    await cleanup();
   }
 }
 
-run();
+if (require.main === module) run();
+
+module.exports = {
+  PRODUCTION_FIREBASE_PROJECT_ID,
+  EMULATOR_PROJECT_ID,
+  REQUIRED_AUDIT_STATES,
+  DEFAULT_REPORT_PATH,
+  isEnvFlagEnabled,
+  parseEnvCredentials,
+  loadCredentials,
+  resolveAuditBackendPolicy,
+  validateAuditRuntimeBackend,
+  isForbiddenFirebaseRequestUrl,
+  resolveChromeBinary,
+  resolveDistBrowserDir,
+  computeBuildFingerprint,
+  startStaticDistServer,
+  writeAuditReport,
+};

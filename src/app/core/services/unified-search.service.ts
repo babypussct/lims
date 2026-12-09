@@ -1,4 +1,4 @@
-import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Injectable, OnDestroy, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Router } from '@angular/router';
 import { AuthService } from './auth.service';
 import { QrGlobalService } from './qr-global.service';
@@ -13,8 +13,10 @@ import {
   normalizeVietnameseSearchText
 } from '../layout/navigation.config';
 import { getTraceabilitySearchCandidate } from '../../shared/utils/traceability-lookup';
+import { isLikelyStandardCodeToken, matchesOperationalStandardQuery } from '../../shared/utils/standard-query';
 
 export type StandardsSearchState = 'idle' | 'loading' | 'ready' | 'error';
+export type UnifiedSearchScope = 'all' | 'standards';
 
 export interface UnifiedSearchItem {
   id: string;
@@ -26,8 +28,12 @@ export interface UnifiedSearchItem {
   keywords?: string;
 }
 
+const UNIFIED_STANDARDS_SCOPE_DEBOUNCE_MS = 300;
+const UNIFIED_FALLBACK_STANDARDS_DEBOUNCE_MS = 350;
+const UNIFIED_STANDARDS_QUERY_LIMIT = 8;
+
 @Injectable({ providedIn: 'root' })
-export class UnifiedSearchService {
+export class UnifiedSearchService implements OnDestroy {
   private readonly state = inject(StateService);
   private readonly auth = inject(AuthService);
   private readonly qrService = inject(QrGlobalService);
@@ -36,12 +42,16 @@ export class UnifiedSearchService {
 
   readonly paletteOpen = signal(false);
   readonly searchQuery = signal('');
+  readonly searchScope = signal<UnifiedSearchScope>('all');
   readonly activeIndex = signal(0);
   readonly standardsSearchState = signal<StandardsSearchState>('idle');
+  private readonly remoteStandards = signal<ReferenceStandard[]>([]);
+  private readonly lastRemoteStandardsQuery = signal('');
 
   private activeUid: string | null = null;
   private activeScopeKey: string | null = null;
   private standardsLoadGeneration = 0;
+  private standardsDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
   readonly accessContext = computed<NavigationAccessContext>(() => ({
     isAdmin: this.state.isAdmin(),
@@ -50,15 +60,31 @@ export class UnifiedSearchService {
   }));
 
   /**
-   * Live standards source synced directly with StandardCacheService (via cacheVersion)
-   * so in-session creates/edits/deletes appear immediately without keeping a stale local copy.
+   * Warm local standards source synced directly with StandardCacheService (via cacheVersion)
+   * merged with any bounded on-demand search results for the active query.
    */
   private readonly liveStandards = computed<ReferenceStandard[]>(() => {
     this.stdService.cacheVersion();
     if (!this.canAccessRoute('standards')) return [];
+
     const mem = this.stdService.getCompleteCatalogueFromMemory();
     if (mem) return mem;
-    return this.state.standards();
+
+    const cached = this.stdService.getAllStandardsFromCache();
+    const stateStandards = this.state.standards();
+    const remote = this.remoteStandards();
+
+    if (cached.length === 0 && stateStandards.length === 0 && remote.length === 0) {
+      return [];
+    }
+
+    const byId = new Map<string, ReferenceStandard>();
+    for (const std of [...remote, ...cached, ...stateStandards]) {
+      if (std?.id && std._isDeleted !== true && std.status !== 'DELETED' && !byId.has(std.id)) {
+        byId.set(std.id, std);
+      }
+    }
+    return [...byId.values()];
   });
 
   constructor() {
@@ -70,28 +96,56 @@ export class UnifiedSearchService {
 
       if (uid !== this.activeUid) {
         this.activeUid = uid;
+        this.clearPendingStandardsSearch();
         this.paletteOpen.set(false);
         this.searchQuery.set('');
+        this.searchScope.set('all');
         this.activeIndex.set(0);
+        this.remoteStandards.set([]);
+        this.lastRemoteStandardsQuery.set('');
       }
 
       if (scopeKey !== this.activeScopeKey) {
         this.activeScopeKey = scopeKey;
+        this.clearPendingStandardsSearch();
         this.standardsLoadGeneration++;
-        const hasMem = canStd && !!this.stdService.getCompleteCatalogueFromMemory();
-        this.standardsSearchState.set(hasMem ? 'ready' : 'idle');
+        this.remoteStandards.set([]);
+        this.lastRemoteStandardsQuery.set('');
+        if (!canStd && this.searchScope() === 'standards') {
+          this.searchScope.set('all');
+        }
+        const isWarm = canStd && this.stdService.isOperationalStandardsCacheReady();
+        this.standardsSearchState.set(isWarm ? 'ready' : 'idle');
         untracked(() => {
-          if (canStd && !hasMem && this.paletteOpen() && normalizeVietnameseSearchText(this.searchQuery()).length >= 2) {
-            this.ensureStandardsLoadedForSearch();
+          if (canStd && !isWarm && this.paletteOpen()) {
+            this.scheduleStandardsSearch(this.searchQuery());
           }
         });
       }
     });
   }
 
+  ngOnDestroy(): void {
+    this.clearPendingStandardsSearch();
+    this.standardsLoadGeneration++;
+  }
+
   canAccessRoute(segment: string): boolean {
     return canAccessRouteSegment(segment, this.accessContext());
   }
+
+  /** True when the user can click once to run a bounded standards lookup without auto-querying on local hits. */
+  readonly canExpandStandardsSearch = computed<boolean>(() => {
+    this.stdService.cacheVersion();
+    if (!this.canAccessRoute('standards')) return false;
+    if (this.searchScope() !== 'all') return false;
+    if (this.stdService.isOperationalStandardsCacheReady()) return false;
+    const normalized = normalizeVietnameseSearchText(this.searchQuery());
+    if (normalized.length < 2) return false;
+    if (this.standardsSearchState() === 'loading') return false;
+    if (this.lastRemoteStandardsQuery() === normalized) return false;
+    return this.hasLocalNonFallbackMatches(this.searchQuery());
+  });
 
   /** Base items shown in the Command Palette when query is empty or matched by text. */
   readonly baseItems = computed<UnifiedSearchItem[]>(() => {
@@ -163,6 +217,10 @@ export class UnifiedSearchService {
 
   search(rawQuery: string): UnifiedSearchItem[] {
     const q = normalizeVietnameseSearchText(rawQuery);
+    if (this.searchScope() === 'standards') {
+      return this.searchStandardsItems(q, 10);
+    }
+
     if (!q) return this.baseItems();
 
     const matches = this.baseItems().filter(item =>
@@ -217,84 +275,186 @@ export class UnifiedSearchService {
     }
 
     if (this.canAccessRoute('standards')) {
-      const stdMatches = this.liveStandards()
-        .filter(std => {
-          const text = normalizeVietnameseSearchText(
-            `${std.name || ''} ${std.internal_id || ''} ${std.lot_number || ''} ${std.cas_number || ''}`
-          );
-          return text.includes(normalizedQuery);
-        })
-        .slice(0, 5);
-
-      for (const std of stdMatches) {
-        const label = std.internal_id ? `${std.name} (${std.internal_id})` : std.name;
-        const searchTerm = std.internal_id || std.name;
-        results.push({
-          id: `std-${std.id}`,
-          name: label,
-          icon: ROUTE_ICONS['standards'],
-          action: () => {
-            if (std.id) {
-              void this.router.navigate(['/standards', std.id]);
-            } else {
-              void this.router.navigate(['/standards'], { queryParams: { search: searchTerm } });
-            }
-          },
-          category: `Chất Chuẩn Đối Chiếu${std.lot_number ? ' · Lô ' + std.lot_number : ''}`
-        });
-      }
+      results.push(...this.searchStandardsItems(normalizedQuery, 5));
     }
 
     return results;
   }
 
-  retryStandardsSearch(): void {
-    this.ensureStandardsLoadedForSearch(true);
+  private searchStandardsItems(normalizedQuery: string, limitCount: number): UnifiedSearchItem[] {
+    if (!this.canAccessRoute('standards')) return [];
+    const source = this.liveStandards();
+    const matched = (normalizedQuery
+      ? source.filter(std => matchesOperationalStandardQuery(std, normalizedQuery))
+      : source
+    ).slice(0, limitCount);
+
+    return matched.map(std => {
+      const label = std.internal_id ? `${std.name} (${std.internal_id})` : std.name;
+      const searchTerm = std.internal_id || std.name;
+      return {
+        id: `std-${std.id}`,
+        name: label,
+        icon: ROUTE_ICONS['standards'],
+        action: () => {
+          if (std.id) {
+            void this.router.navigate(['/standards', std.id]);
+          } else {
+            void this.router.navigate(['/standards'], { queryParams: { search: searchTerm } });
+          }
+        },
+        category: `Chất Chuẩn Đối Chiếu${std.lot_number ? ' · Lô ' + std.lot_number : ''}`
+      };
+    });
   }
 
-  private ensureStandardsLoadedForSearch(force = false): void {
-    if (!this.canAccessRoute('standards')) return;
-    if (!force && this.stdService.getCompleteCatalogueFromMemory()) {
+  setSearchScope(scope: UnifiedSearchScope): void {
+    if (scope === 'standards' && !this.canAccessRoute('standards')) return;
+    if (this.searchScope() === scope) return;
+    this.searchScope.set(scope);
+    this.activeIndex.set(0);
+    this.scheduleStandardsSearch(this.searchQuery());
+  }
+
+  searchStandardsNow(force = false): void {
+    this.clearPendingStandardsSearch();
+    this.runBoundedStandardsSearch(this.searchQuery(), force);
+  }
+
+  retryStandardsSearch(): void {
+    this.searchStandardsNow(true);
+  }
+
+  /**
+   * Determines whether typing should automatically trigger a bounded Firestore standards query.
+   * Guarantees 0 reads when searching pages, SOPs, inventory, traceability codes, or when
+   * warm standards cache is already available in memory/DeltaSync.
+   */
+  shouldAutoQueryStandards(rawQuery: string): boolean {
+    if (!this.paletteOpen() || !this.canAccessRoute('standards')) return false;
+    if (this.stdService.isOperationalStandardsCacheReady()) return false;
+
+    const normalized = normalizeVietnameseSearchText(rawQuery);
+    if (normalized.length < 2) return false;
+
+    if (this.searchScope() === 'standards') {
+      return true;
+    }
+
+    const traceCandidate = getTraceabilitySearchCandidate(rawQuery);
+    if (traceCandidate?.preferred) return false;
+
+    // Local pages, SOPs, inventory, or already-warm standards matched -> 0 Firestore reads!
+    if (this.hasLocalNonFallbackMatches(rawQuery)) return false;
+
+    return normalized.length >= 3 || isLikelyStandardCodeToken(rawQuery.trim());
+  }
+
+  private hasLocalNonFallbackMatches(rawQuery: string): boolean {
+    return this.search(rawQuery).some(item => item.id !== 'traceability-lookup');
+  }
+
+  private scheduleStandardsSearch(rawQuery: string): void {
+    this.clearPendingStandardsSearch();
+
+    if (!this.canAccessRoute('standards')) {
+      this.standardsSearchState.set('idle');
+      return;
+    }
+    if (this.stdService.isOperationalStandardsCacheReady()) {
       this.standardsSearchState.set('ready');
       return;
     }
-    if (!force && this.standardsSearchState() === 'loading') return;
+    if (!this.shouldAutoQueryStandards(rawQuery)) {
+      this.standardsSearchState.set('idle');
+      return;
+    }
+
+    const normalized = normalizeVietnameseSearchText(rawQuery);
+    if (this.lastRemoteStandardsQuery() === normalized && this.standardsSearchState() === 'ready') {
+      return;
+    }
+
+    const delayMs = this.searchScope() === 'standards'
+      ? UNIFIED_STANDARDS_SCOPE_DEBOUNCE_MS
+      : UNIFIED_FALLBACK_STANDARDS_DEBOUNCE_MS;
+
+    this.standardsDebounceTimer = setTimeout(() => {
+      this.standardsDebounceTimer = null;
+      this.runBoundedStandardsSearch(rawQuery, false);
+    }, delayMs);
+  }
+
+  private runBoundedStandardsSearch(rawQuery: string, force = false): void {
+    if (!this.paletteOpen() || !this.canAccessRoute('standards')) return;
+    if (!force && this.stdService.isOperationalStandardsCacheReady()) {
+      this.standardsSearchState.set('ready');
+      return;
+    }
+
+    const normalized = normalizeVietnameseSearchText(rawQuery);
+    if (normalized.length < 2) {
+      this.standardsSearchState.set('idle');
+      return;
+    }
 
     const generation = ++this.standardsLoadGeneration;
     this.standardsSearchState.set('loading');
 
-    void this.stdService.getCompleteCatalogue({ allowStale: !force, forceRefresh: force })
-      .then(() => {
-        if (generation !== this.standardsLoadGeneration) return;
+    void this.stdService.searchOperationalStandards(rawQuery, {
+      limit: UNIFIED_STANDARDS_QUERY_LIMIT,
+      forceRefresh: force
+    })
+      .then((result) => {
+        if (generation !== this.standardsLoadGeneration || !this.paletteOpen()) return;
+        this.remoteStandards.set(result.items);
+        this.lastRemoteStandardsQuery.set(normalized);
         this.standardsSearchState.set('ready');
       })
       .catch(() => {
-        if (generation !== this.standardsLoadGeneration) return;
+        if (generation !== this.standardsLoadGeneration || !this.paletteOpen()) return;
         this.standardsSearchState.set('error');
       });
   }
 
-  openPalette(initialQuery = '') {
-    this.searchQuery.set(initialQuery);
-    this.activeIndex.set(0);
-    this.paletteOpen.set(true);
-    if (normalizeVietnameseSearchText(initialQuery).length >= 2) {
-      this.ensureStandardsLoadedForSearch();
+  private clearPendingStandardsSearch(): void {
+    if (this.standardsDebounceTimer !== null) {
+      clearTimeout(this.standardsDebounceTimer);
+      this.standardsDebounceTimer = null;
     }
   }
 
+  openPalette(initialQuery = '', initialScope: UnifiedSearchScope = 'all') {
+    this.clearPendingStandardsSearch();
+    this.searchScope.set(initialScope === 'standards' && this.canAccessRoute('standards') ? 'standards' : 'all');
+    this.searchQuery.set(initialQuery);
+    this.activeIndex.set(0);
+    this.paletteOpen.set(true);
+    this.scheduleStandardsSearch(initialQuery);
+  }
+
   closePalette() {
+    this.clearPendingStandardsSearch();
+    this.standardsLoadGeneration++;
     this.paletteOpen.set(false);
     this.searchQuery.set('');
+    this.searchScope.set('all');
     this.activeIndex.set(0);
+    this.remoteStandards.set([]);
+    this.lastRemoteStandardsQuery.set('');
+    this.standardsSearchState.set(
+      this.canAccessRoute('standards') && this.stdService.isOperationalStandardsCacheReady() ? 'ready' : 'idle'
+    );
   }
 
   onSearchInput(value: string) {
     this.searchQuery.set(value);
     this.activeIndex.set(0);
-    if (normalizeVietnameseSearchText(value).length >= 2) {
-      this.ensureStandardsLoadedForSearch();
+    if (normalizeVietnameseSearchText(value).length < 2) {
+      this.remoteStandards.set([]);
+      this.lastRemoteStandardsQuery.set('');
     }
+    this.scheduleStandardsSearch(value);
   }
 
   selectItem(item: UnifiedSearchItem) {

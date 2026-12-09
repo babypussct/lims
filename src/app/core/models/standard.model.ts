@@ -482,7 +482,11 @@ export interface ReferenceStandard {
   certificate_ref?: string; // URL
   
   // Search Optimization
-  search_key?: string; 
+  search_key?: string;
+  search_tokens?: string[];
+  lot_number_norm?: string;
+  product_code_norm?: string;
+  cas_number_norm?: string;
 
   // Technical lifecycle state. `internal_id` remains the sole business code.
   lifecycle_status?: StandardLifecycleStatus;

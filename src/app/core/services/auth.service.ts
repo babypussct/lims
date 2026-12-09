@@ -3,6 +3,7 @@ import { Injectable, inject, signal, computed, NgZone } from '@angular/core';
 import { GoogleDriveService } from './google-drive.service';
 import {
   getAuth,
+  connectAuthEmulator,
   signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
@@ -210,6 +211,9 @@ export class AuthService {
 
   constructor() {
     this.auth = getAuth(this.fb.app);
+    if (this.fb.emulatorConfig) {
+      connectAuthEmulator(this.auth, this.fb.emulatorConfig.authUrl, { disableWarnings: true });
+    }
 
     const storage = typeof localStorage !== 'undefined' ? localStorage : null;
     const resolvedMode = resolveDeviceMode(storage);

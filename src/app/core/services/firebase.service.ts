@@ -5,7 +5,7 @@ import { initializeApp, FirebaseApp } from 'firebase/app';
 import {
   getFirestore, Firestore, collection, getDocs, query, limit,
   doc, writeBatch, deleteDoc, setDoc, initializeFirestore,
-  memoryLocalCache, updateDoc,
+  memoryLocalCache, updateDoc, connectFirestoreEmulator,
   getCountFromServer, where, orderBy, writeBatch as batchWrite,
   Timestamp, serverTimestamp, clearIndexedDbPersistence, terminate
 } from 'firebase/firestore';
@@ -17,6 +17,11 @@ import type { UserProfile } from './auth.service';
 import { environment } from '../../../environments/environment';
 import { getAuth } from 'firebase/auth';
 import { FirestoreReadMonitor } from './firestore-read-monitor.service';
+import {
+  FirebaseBackendRuntimeInfo,
+  LoopbackFirebaseEmulatorConfig,
+  resolveLoopbackEmulatorConfig
+} from './firebase-emulator.utils';
 
 export interface MetadataSyncEventInput {
   action?: string;
@@ -54,12 +59,19 @@ export class FirebaseService {
   public db: Firestore;
   public messaging: Messaging | null = null;
   public APP_ID: string;
+  public readonly emulatorConfig: LoopbackFirebaseEmulatorConfig | null;
+  public readonly backendInfo: FirebaseBackendRuntimeInfo;
   private readMonitor = inject(FirestoreReadMonitor);
 
   private readonly APP_ID_KEY = 'lims_app_id';
 
   constructor() {
-    this.app = initializeApp(environment.firebase);
+    this.emulatorConfig = resolveLoopbackEmulatorConfig();
+    const firebaseConfig = this.emulatorConfig
+      ? { ...environment.firebase, projectId: this.emulatorConfig.projectId }
+      : environment.firebase;
+
+    this.app = initializeApp(firebaseConfig);
 
     this.db = initializeFirestore(this.app, {
       // Laboratory documents are never persisted in browser IndexedDB. Auth
@@ -71,6 +83,23 @@ export class FirebaseService {
       // though normal Firestore reads still work.
       experimentalAutoDetectLongPolling: true
     });
+
+    if (this.emulatorConfig) {
+      connectFirestoreEmulator(this.db, this.emulatorConfig.firestoreHost, this.emulatorConfig.firestorePort);
+    }
+
+    this.backendInfo = {
+      projectId: firebaseConfig.projectId,
+      emulator: !!this.emulatorConfig,
+      firestoreHost: this.emulatorConfig
+        ? `${this.emulatorConfig.firestoreHost}:${this.emulatorConfig.firestorePort}`
+        : null,
+      authUrl: this.emulatorConfig?.authUrl ?? null
+    };
+    if (typeof window !== 'undefined') {
+      (window as Window & { __limsFirebaseBackend?: FirebaseBackendRuntimeInfo }).__limsFirebaseBackend =
+        Object.freeze({ ...this.backendInfo });
+    }
 
     this.APP_ID = localStorage.getItem(this.APP_ID_KEY) || 'lims-cloud-fixed';
   }

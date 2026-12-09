@@ -4,6 +4,7 @@ import { Request } from '../../core/models/request.model';
 import { Sop } from '../../core/models/sop.model';
 import { ReferenceStandard, StandardRequest } from '../../core/models/standard.model';
 import { getFefoUnavailableReason, isFefoCandidate } from '../../shared/utils/standard-fefo';
+import { matchesOperationalStandardQuery } from '../../shared/utils/standard-query';
 import { timestampToDate, timestampToMillis } from '../../shared/utils/timestamp';
 import { canUserEditResults, isRunActivelyLockedByOthers, ResultEditCapability } from '../results/services/result-write-guard';
 import { isRequestOwnedByUser } from './workspace-home.utils';
@@ -150,10 +151,7 @@ export function matchStandardsForLauncher(
       continue;
     }
 
-    const haystack = normalizeVietnameseSearchText(
-      `${std.name || ''} ${std.internal_id || ''} ${std.lot_number || ''} ${std.cas_number || ''} ${std.product_code || ''} ${std.id || ''}`
-    );
-    if (haystack.includes(q)) {
+    if (matchesOperationalStandardQuery(std, q)) {
       partialMatches.push(std);
     }
   }

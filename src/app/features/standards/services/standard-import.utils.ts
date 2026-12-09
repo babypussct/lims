@@ -15,6 +15,7 @@ import {
   isSpecialInternalId,
   normalizeInternalId,
 } from '../../../shared/utils/standard-internal-id';
+import { buildStandardSearchIndexFields } from '../../../shared/utils/standard-query';
 
 export const STANDARD_IMPORT_MAX_FILE_SIZE = SPREADSHEET_MAX_FILE_SIZE;
 export const STANDARD_IMPORT_ALLOWED_EXTENSIONS = ['xlsx', 'xlsm', 'csv'] as const;
@@ -489,6 +490,7 @@ export function parseStandardImportRows(
       lastUpdated: null
     };
     standard.search_key = options.generateSearchKey(standard);
+    Object.assign(standard, buildStandardSearchIndexFields(standard));
 
     let mode: ImportPreviewItem['mode'] = 'CREATE';
     if (existing) {

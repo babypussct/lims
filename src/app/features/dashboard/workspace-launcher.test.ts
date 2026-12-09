@@ -70,6 +70,18 @@ describe('Phase 3 Guided Launcher behavioral logic', () => {
     assert.equal(unique.exactMatches.length, 1);
     assert.equal(unique.ambiguousExact, false);
     assert.equal(unique.exactMatches[0].id, 'std-1');
+
+    const midWord = matchStandardsForLauncher([
+      {
+        id: 'std-24d',
+        name: '2,4-Dichlorophenoxyacetic acid',
+        chemical_name: '2,4-Dichlorophenoxyacetic acid',
+        manufacturer: 'Dr. Ehrenstorfer',
+        status: 'AVAILABLE'
+      } as ReferenceStandard
+    ], 'Dichlorophenoxyacetic');
+    assert.equal(midWord.matches.length, 1);
+    assert.equal(midWord.matches[0].id, 'std-24d');
   });
 
   it('enforces specific STANDARD_REQUEST permission, Audit Mode, availability, and FEFO eligibility', () => {
@@ -279,12 +291,18 @@ describe('Phase 3 target module contracts & lifecycle safety', () => {
     assert.match(requests, /!s\.has_pending_request/);
   });
 
-  it('defers QR identification until the catalogue is complete and cancels stale scans', () => {
+  it('uses bounded on-demand search and targeted QR code lookup without scanning the complete catalogue', () => {
     const modal = read('./workspace-launcher-modal.component.ts');
-    const capture = modal.slice(modal.indexOf('private handleCapturedStandardCode'), modal.indexOf('onQueryChange'));
-    assert.match(capture, /const catalogue = this\.stdService\.getCompleteCatalogueFromMemory\(\)/);
-    assert.match(capture, /if \(!catalogue\) \{[\s\S]*?this\.pendingQrCode = parsed;[\s\S]*?return;[\s\S]*?matchStandardsForLauncher\(catalogue, parsed\)/);
-    assert.match(modal, /this\.pendingQrCode && this\.query\(\) === this\.pendingQrCode/);
+    assert.doesNotMatch(modal, /getCompleteCatalogue\(/);
+    assert.doesNotMatch(modal, /fetchAllAndCache\(/);
+    assert.match(modal, /this\.stdService\.searchOperationalStandards\(/);
+    const capture = modal.slice(modal.indexOf('private handleCapturedStandardCode'), modal.indexOf('  onQueryChange('));
+    assert.match(capture, /this\.pendingQrCode = parsed;/);
+    assert.match(capture, /this\.stdService\.lookupStandardByCode\(parsed,\s*\{\s*forceRefresh\s*\}\)/);
+    assert.match(capture, /this\.pendingQrCode !== parsed/);
+    assert.match(capture, /match\.exactMatches\.length === 1 && match\.authoritative && !match\.truncated && !match\.ambiguousExact/);
+    assert.match(capture, /match\.uniquenessWarning/);
+    assert.match(capture, /match\.ambiguousExact/);
     const rescan = modal.slice(modal.indexOf('startQrScan()'), modal.indexOf('private handleCapturedStandardCode'));
     assert.match(rescan, /this\.pendingQrCode = null/);
     assert.match(rescan, /this\.selectedStandardId\.set\(null\)/);

@@ -20,7 +20,66 @@ import {
   parseStandardDate,
   summarizeStandardExpiryAlerts
 } from '../../../shared/utils/standard-fefo';
-import { ACTIVE_STANDARD_STATUSES, isActiveStandardStatus } from '../../../shared/utils/standard-query';
+import {
+  ACTIVE_STANDARD_STATUSES,
+  StandardCodeMatchClassification,
+  buildLegacyCaseVariants,
+  classifyStandardCodeMatches,
+  isActiveStandardStatus,
+  isLikelyCasToken,
+  isLikelyInternalIdToken,
+  isLikelyStandardCodeToken,
+  normalizeStandardMatchText,
+  normalizeStandardSearchKeyTerm,
+  selectPrimaryStandardQueryToken
+} from '../../../shared/utils/standard-query';
+
+export interface BoundedStandardsQueryBatch {
+  items: ReferenceStandard[];
+  fromCache: boolean;
+  hitLimit: boolean;
+}
+
+export interface OperationalStandardSearchResult {
+  items: ReferenceStandard[];
+  source: 'memory' | 'cache' | 'query';
+  truncated: boolean;
+  /** True only when backed by a certified complete in-memory catalogue snapshot. */
+  complete: boolean;
+  fromCache: boolean;
+}
+
+export interface StandardCodeLookupResult extends StandardCodeMatchClassification {
+  source: 'memory' | 'cache' | 'query';
+  /**
+   * True only when the lookup can reliably rule out duplicate matches (certified
+   * complete memory catalogue, or online un-truncated server lookup on unique/normalized ID).
+   */
+  authoritative: boolean;
+  truncated: boolean;
+  fromCache: boolean;
+  uniquenessWarning?: string;
+}
+
+function normalizeBoundedBatchResult(
+  raw: ReferenceStandard[] | BoundedStandardsQueryBatch
+): BoundedStandardsQueryBatch {
+  if (Array.isArray(raw)) {
+    return { items: raw, fromCache: false, hitLimit: false };
+  }
+  return {
+    items: Array.isArray(raw?.items) ? raw.items : [],
+    fromCache: raw?.fromCache === true,
+    hitLimit: raw?.hitLimit === true
+  };
+}
+
+function isMissingCompositeIndexError(error: unknown): boolean {
+  const err = error as { code?: unknown; message?: unknown } | null | undefined;
+  const code = String(err?.code || '').toLowerCase();
+  const msg = String(err?.message || '').toLowerCase();
+  return code === 'failed-precondition' || code === 'firestore/failed-precondition' || msg.includes('requires an index');
+}
 
 /**
  * StandardCacheService — Quản lý cache cho ReferenceStandards.
@@ -44,6 +103,10 @@ export class StandardCacheService {
   private readonly FEFO_MAX_PAGES = 10;
   private readonly EXPIRY_ALERT_LIMIT = 25;
   private readonly EXPIRY_ALERT_MAX_PAGES = 3;
+  private readonly EXPIRY_ALERT_CACHE_TTL_MS = 5 * 60_000;
+  private readonly SEARCH_QUERY_CACHE_TTL_MS = 60_000;
+  private readonly SEARCH_QUERY_CACHE_MAX_ENTRIES = 40;
+  private readonly CODE_LOOKUP_LIMIT = 25;
 
   /** Incremented whenever the complete/operational standards cache changes. */
   readonly cacheVersion = signal(0);
@@ -87,6 +150,24 @@ export class StandardCacheService {
   // two components opening at the same time can issue identical getDoc reads
   // before either result has a chance to populate the shared cache.
   private readonly standardByIdInFlight = new Map<string, Promise<ReferenceStandard | null>>();
+
+  // Bounded search & QR code lookup caches (scoped by authScope, short TTL).
+  // Kept strictly separate from _memStandards so partial search hits are never
+  // mistaken for a complete catalogue snapshot.
+  private searchQueryCache = new Map<string, { result: OperationalStandardSearchResult; expiresAt: number }>();
+  private standardSearchInFlight = new Map<string, Promise<OperationalStandardSearchResult>>();
+  private codeLookupCache = new Map<string, { result: StandardCodeLookupResult; expiresAt: number }>();
+  private codeLookupInFlight = new Map<string, Promise<StandardCodeLookupResult>>();
+
+  // Scoped TTL cache & in-flight dedupe for Home expiry alert summaries.
+  private expiryAlertSummaryCache = new Map<string, { summary: StandardExpiryAlertSummary; expiresAt: number }>();
+  private expiryAlertInFlight = new Map<string, Promise<StandardExpiryAlertSummary | null>>();
+
+  // Monotonic invalidation generations prevent stale in-flight queries from
+  // repopulating caches after a mutation, DeltaSync update, or logout.
+  private searchCacheGeneration = 0;
+  private expiryAlertCacheGeneration = 0;
+  private lastObservedScope: string | null = null;
 
   readonly syncDiagnosticError = signal<DeltaSyncDiagnostic | null>(null);
   readonly resourceLimitState = signal<DeltaSyncResourceLimitState | null>(null);
@@ -174,15 +255,37 @@ export class StandardCacheService {
     this.completeCatalogueScope = null;
     this.completeActiveStandards = null;
     this.completeActiveScope = null;
+    this._clearOperationalSearchCaches();
     this.cacheVersion.update(v => v + 1);
     callback(data);
+  }
+
+  private _clearOperationalSearchCaches(): void {
+    this.searchCacheGeneration = (this.searchCacheGeneration ?? 0) + 1;
+    this.expiryAlertCacheGeneration = (this.expiryAlertCacheGeneration ?? 0) + 1;
+    this.searchQueryCache?.clear();
+    this.standardSearchInFlight?.clear();
+    this.codeLookupCache?.clear();
+    this.codeLookupInFlight?.clear();
+    this.expiryAlertSummaryCache?.clear();
+    this.expiryAlertInFlight?.clear();
   }
 
 
   constructor() {
     effect(() => {
       const user = this.auth.currentUser();
-      if (!user) this._cleanupOnLogout();
+      const scope = this.auth.getDeltaCacheScope();
+      if (!user) {
+        this.lastObservedScope = null;
+        this._cleanupOnLogout();
+        return;
+      }
+      if (this.lastObservedScope !== null && this.lastObservedScope !== scope) {
+        this._clearOperationalSearchCaches();
+        this.cacheVersion.update(v => v + 1);
+      }
+      this.lastObservedScope = scope;
     });
   }
 
@@ -198,6 +301,7 @@ export class StandardCacheService {
     this.fullCatalogueLoad = undefined;
     this.fullCatalogueLoadScope = null;
     this.standardByIdInFlight.clear();
+    this._clearOperationalSearchCaches();
     this.syncDiagnosticError?.set(null);
     this.resourceLimitState?.set(null);
     this.isRetryingSync?.set(false);
@@ -295,6 +399,7 @@ export class StandardCacheService {
     this.completeActiveLoadedAt = 0;
     this.fullCatalogueLoad = undefined;
     this.fullCatalogueLoadScope = null;
+    this._clearOperationalSearchCaches();
     this.syncDiagnosticError.set(null);
     this.resourceLimitState.set(null);
     this.isRetryingSync.set(false);
@@ -369,6 +474,666 @@ export class StandardCacheService {
 
   getAllStandardsFromCache(): ReferenceStandard[] {
     return this.deltaSync.getCache<ReferenceStandard>(this._deltaCacheKey) ?? [];
+  }
+
+  /**
+   * True ONLY when a certified complete non-deleted catalogue is already loaded
+   * in memory for the current auth scope. A bounded/listening DeltaSync cache
+   * is NOT treated as complete (it filters statuses, caps at 10,000, and orders
+   * by lastUpdated, so legacy rows lacking lastUpdated may be absent).
+   */
+  isOperationalStandardsCacheReady(): boolean {
+    return this.getCompleteCatalogueFromMemory() !== null;
+  }
+
+  /**
+   * Bounded on-demand search for Unified Search and Workspace Standards Launcher.
+   * Uses a certified in-memory complete catalogue when available (0 reads),
+   * otherwise uses local DeltaSync hits as fast suggestions and runs small
+   * indexed server queries (`search_key` prefix + `search_tokens` array-contains
+   * + normalized & case-variant code queries) without scanning the collection.
+   * `forceRefresh: true` always bypasses local caches and queries Firestore fresh.
+   */
+  async searchOperationalStandards(
+    rawQuery: string,
+    options?: { limit?: number; forceRefresh?: boolean }
+  ): Promise<OperationalStandardSearchResult> {
+    if (!this.auth.canViewStandards() && !this.auth.canViewStandardAudit()) {
+      return { items: [], source: 'cache', truncated: false, complete: false, fromCache: false };
+    }
+
+    const maxResults = Math.max(1, Math.min(options?.limit ?? 15, 25));
+    const trimmed = String(rawQuery || '').trim();
+    const normalized = normalizeStandardMatchText(trimmed);
+
+    // 1. Complete memory catalogue already loaded (skipped on explicit forceRefresh) -> 0 reads
+    if (!options?.forceRefresh) {
+      const mem = this.getCompleteCatalogueFromMemory();
+      if (mem) {
+        const classified = classifyStandardCodeMatches(mem, trimmed, maxResults + 1);
+        return {
+          items: classified.matches.slice(0, maxResults),
+          source: 'memory',
+          truncated: classified.matches.length > maxResults,
+          complete: true,
+          fromCache: false
+        };
+      }
+    }
+
+    // 2. Empty or 1-char query -> never hit Firestore; return whatever is already warm locally
+    if (normalized.length < 2) {
+      const warmLocal = this.getAllStandardsFromCache();
+      const classified = classifyStandardCodeMatches(warmLocal, trimmed, maxResults + 1);
+      return {
+        items: classified.matches.slice(0, maxResults),
+        source: 'cache',
+        truncated: classified.matches.length > maxResults,
+        complete: false,
+        fromCache: false
+      };
+    }
+
+    // 3. When DeltaSync is listening and NOT forceRefresh: return warm hits immediately ONLY
+    //    if they already fill `maxResults`; if fewer matches exist (e.g. legacy doc missing
+    //    `lastUpdated`), fall through to bounded server queries (TTL-cached for 60s).
+    if (!options?.forceRefresh && this.deltaSync.getSingletonStatus?.(this._deltaCacheKey) === 'listening') {
+      const warmLocal = this.getAllStandardsFromCache();
+      const localClassified = classifyStandardCodeMatches(warmLocal, trimmed, maxResults + 1);
+      if (localClassified.matches.length >= maxResults) {
+        return {
+          items: localClassified.matches.slice(0, maxResults),
+          source: 'cache',
+          truncated: localClassified.matches.length > maxResults,
+          complete: false,
+          fromCache: false
+        };
+      }
+    }
+
+    const scope = this.auth.getDeltaCacheScope();
+    const cacheKey = `${scope}|${maxResults}|${normalized}`;
+    this.searchQueryCache ??= new Map();
+    this.standardSearchInFlight ??= new Map();
+
+    if (!options?.forceRefresh) {
+      const cachedEntry = this.searchQueryCache.get(cacheKey);
+      if (cachedEntry && cachedEntry.expiresAt > Date.now()) {
+        return {
+          ...cachedEntry.result,
+          items: [...cachedEntry.result.items]
+        };
+      }
+      const inFlight = this.standardSearchInFlight.get(cacheKey);
+      if (inFlight) return inFlight;
+    }
+
+    const capturedGen = this.searchCacheGeneration ?? 0;
+    const load = (async (): Promise<OperationalStandardSearchResult> => {
+      const remoteBatch = normalizeBoundedBatchResult(
+        await this.runBoundedOperationalSearchQueries(trimmed, maxResults)
+      );
+      if (scope !== this.auth.getDeltaCacheScope()) {
+        return { items: [], source: 'query', truncated: false, complete: false, fromCache: remoteBatch.fromCache };
+      }
+      const localWarm = this.getAllStandardsFromCache();
+      const byId = new Map<string, ReferenceStandard>();
+      for (const item of [...remoteBatch.items, ...localWarm]) {
+        if (item?.id && item._isDeleted !== true && item.status !== 'DELETED' && !byId.has(item.id)) {
+          byId.set(item.id, item);
+        }
+      }
+      const classified = classifyStandardCodeMatches([...byId.values()], trimmed, maxResults + 1);
+      const result: OperationalStandardSearchResult = {
+        items: classified.matches.slice(0, maxResults),
+        source: 'query',
+        truncated: remoteBatch.hitLimit || remoteBatch.fromCache || classified.matches.length > maxResults,
+        complete: false,
+        fromCache: remoteBatch.fromCache
+      };
+
+      if (
+        !remoteBatch.fromCache &&
+        capturedGen === (this.searchCacheGeneration ?? 0) &&
+        scope === this.auth.getDeltaCacheScope()
+      ) {
+        this.putBoundedMapEntry(
+          this.searchQueryCache,
+          cacheKey,
+          { result, expiresAt: Date.now() + (this.SEARCH_QUERY_CACHE_TTL_MS ?? 60_000) }
+        );
+      }
+
+      return {
+        ...result,
+        items: [...result.items]
+      };
+    })();
+
+    this.standardSearchInFlight.set(cacheKey, load);
+    try {
+      return await load;
+    } finally {
+      if (this.standardSearchInFlight.get(cacheKey) === load) {
+        this.standardSearchInFlight.delete(cacheKey);
+      }
+    }
+  }
+
+  /**
+   * Bounded exact/targeted lookup for QR code scans in Standards Launcher.
+   * Never treats the bounded DeltaSync cache as sufficient proof of uniqueness:
+   * always checks the certified complete catalogue or runs bounded server queries
+   * (normalized fields + case variants + status-filtered indexes) and only sets
+   * `authoritative: true` when duplicates can be reliably ruled out.
+   */
+  async lookupStandardByCode(
+    rawCode: string,
+    options?: { forceRefresh?: boolean }
+  ): Promise<StandardCodeLookupResult> {
+    if (!this.auth.canViewStandards() && !this.auth.canViewStandardAudit()) {
+      return {
+        matches: [],
+        exactMatches: [],
+        ambiguousExact: false,
+        source: 'cache',
+        authoritative: false,
+        truncated: false,
+        fromCache: false
+      };
+    }
+
+    const code = String(rawCode || '').trim();
+    const normalized = normalizeStandardMatchText(code);
+    if (!normalized) {
+      return {
+        matches: [],
+        exactMatches: [],
+        ambiguousExact: false,
+        source: 'cache',
+        authoritative: false,
+        truncated: false,
+        fromCache: false
+      };
+    }
+
+    if (!options?.forceRefresh) {
+      const mem = this.getCompleteCatalogueFromMemory();
+      if (mem) {
+        return {
+          ...classifyStandardCodeMatches(mem, code),
+          source: 'memory',
+          authoritative: true,
+          truncated: false,
+          fromCache: false
+        };
+      }
+    }
+
+    const scope = this.auth.getDeltaCacheScope();
+    const cacheKey = `${scope}|${normalized}`;
+    this.codeLookupCache ??= new Map();
+    this.codeLookupInFlight ??= new Map();
+
+    if (!options?.forceRefresh) {
+      const cachedEntry = this.codeLookupCache.get(cacheKey);
+      if (cachedEntry && cachedEntry.expiresAt > Date.now()) {
+        return {
+          ...cachedEntry.result,
+          matches: [...cachedEntry.result.matches],
+          exactMatches: [...cachedEntry.result.exactMatches]
+        };
+      }
+      const inFlight = this.codeLookupInFlight.get(cacheKey);
+      if (inFlight) return inFlight;
+    }
+
+    const capturedGen = this.searchCacheGeneration ?? 0;
+    const load = (async (): Promise<StandardCodeLookupResult> => {
+      const remoteBatch = normalizeBoundedBatchResult(await this.runBoundedCodeLookupQueries(code));
+      if (scope !== this.auth.getDeltaCacheScope()) {
+        return {
+          matches: [],
+          exactMatches: [],
+          ambiguousExact: false,
+          source: 'query',
+          authoritative: false,
+          truncated: true,
+          fromCache: remoteBatch.fromCache
+        };
+      }
+      const localWarm = this.getAllStandardsFromCache();
+      const byId = new Map<string, ReferenceStandard>();
+      for (const item of [...remoteBatch.items, ...localWarm]) {
+        if (item?.id && item._isDeleted !== true && item.status !== 'DELETED' && !byId.has(item.id)) {
+          byId.set(item.id, item);
+        }
+      }
+      const classified = classifyStandardCodeMatches([...byId.values()], code);
+      const truncated = remoteBatch.hitLimit || remoteBatch.fromCache;
+      const { authoritative, uniquenessWarning } = this.evaluateQrUniquenessAuthority(
+        code,
+        normalized,
+        classified,
+        remoteBatch.fromCache,
+        remoteBatch.hitLimit
+      );
+
+      const result: StandardCodeLookupResult = {
+        ...classified,
+        source: 'query',
+        authoritative,
+        truncated,
+        fromCache: remoteBatch.fromCache,
+        ...(uniquenessWarning ? { uniquenessWarning } : {})
+      };
+
+      if (
+        !remoteBatch.fromCache &&
+        capturedGen === (this.searchCacheGeneration ?? 0) &&
+        scope === this.auth.getDeltaCacheScope()
+      ) {
+        this.putBoundedMapEntry(
+          this.codeLookupCache,
+          cacheKey,
+          { result, expiresAt: Date.now() + (this.SEARCH_QUERY_CACHE_TTL_MS ?? 60_000) }
+        );
+      }
+
+      return {
+        ...result,
+        matches: [...result.matches],
+        exactMatches: [...result.exactMatches]
+      };
+    })();
+
+    this.codeLookupInFlight.set(cacheKey, load);
+    try {
+      return await load;
+    } finally {
+      if (this.codeLookupInFlight.get(cacheKey) === load) {
+        this.codeLookupInFlight.delete(cacheKey);
+      }
+    }
+  }
+
+  private evaluateQrUniquenessAuthority(
+    rawCode: string,
+    normalizedCode: string,
+    classified: StandardCodeMatchClassification,
+    fromCache: boolean,
+    hitLimit: boolean
+  ): { authoritative: boolean; uniquenessWarning?: string } {
+    if (fromCache) {
+      return {
+        authoritative: false,
+        uniquenessWarning: 'Đang dùng dữ liệu bộ đệm offline, chưa thể kiểm tra mã trùng trên máy chủ.'
+      };
+    }
+    if (hitLimit) {
+      return {
+        authoritative: false,
+        uniquenessWarning: 'Kết quả truy vấn chạm giới hạn an toàn nên chưa thể loại trừ hoàn toàn lô trùng mã.'
+      };
+    }
+    if (classified.exactMatches.length !== 1) {
+      return { authoritative: true };
+    }
+
+    const match = classified.exactMatches[0];
+    // Document ID or uppercase-enforced internal_id match is unambiguous on server.
+    if (match.id === rawCode || normalizeStandardMatchText(match.internal_id || '') === normalizedCode) {
+      return { authoritative: true };
+    }
+
+    // Lot number / product code match: if alphabetic letters exist and the record
+    // predates normalized `*_norm` indexing, arbitrary mixed-case legacy siblings
+    // (beyond exact/UPPER/lower) cannot be excluded without full scan.
+    const hasAlpha = /[a-z]/i.test(rawCode);
+    const matchedLot = normalizeStandardMatchText(match.lot_number || '') === normalizedCode;
+    const matchedProduct = normalizeStandardMatchText(match.product_code || '') === normalizedCode;
+    const missingNormIndex =
+      (matchedLot && !match.lot_number_norm) ||
+      (matchedProduct && !match.product_code_norm);
+
+    if (hasAlpha && missingNormIndex) {
+      return {
+        authoritative: false,
+        uniquenessWarning: 'Hồ sơ dữ liệu cũ chưa có chỉ mục chuẩn hóa hoa/thường nên cần xác nhận thủ công để tránh chọn nhầm lô.'
+      };
+    }
+
+    return { authoritative: true };
+  }
+
+  protected async runBoundedOperationalSearchQueries(
+    trimmedQuery: string,
+    maxResults: number
+  ): Promise<ReferenceStandard[] | BoundedStandardsQueryBatch> {
+    const colRef = collection(this.fb.db, 'artifacts', this.fb.APP_ID, 'reference_standards');
+    const colPath = `artifacts/${this.fb.APP_ID}/reference_standards`;
+    const searchKeyTerm = normalizeStandardSearchKeyTerm(trimmedQuery);
+    const normalized = normalizeStandardMatchText(trimmedQuery);
+    const primaryToken = selectPrimaryStandardQueryToken(trimmedQuery);
+    const fetchLimit = Math.max(maxResults, 20);
+    const codeLimit = this.CODE_LOOKUP_LIMIT ?? 25;
+    const queries: Promise<BoundedStandardsQueryBatch>[] = [];
+
+    if (searchKeyTerm.length >= 2) {
+      queries.push(
+        this.execBoundedStandardsQuery(
+          query(
+            colRef,
+            where('status', 'in', [...ACTIVE_STANDARD_STATUSES]),
+            where('search_key', '>=', searchKeyTerm),
+            where('search_key', '<=', searchKeyTerm + '\uf8ff'),
+            orderBy('search_key', 'asc'),
+            limit(fetchLimit)
+          ),
+          colPath,
+          fetchLimit
+        )
+      );
+    }
+
+    // Mid-name / chemical-name / manufacturer / CAS / partial lot lookup via single-field array-contains
+    if (primaryToken && primaryToken.length >= 2) {
+      queries.push(
+        this.execBoundedStandardsQuery(
+          query(colRef, where('search_tokens', 'array-contains', primaryToken), limit(fetchLimit)),
+          colPath,
+          fetchLimit
+        )
+      );
+    }
+
+    if (isLikelyStandardCodeToken(trimmedQuery)) {
+      const caseVariants = buildLegacyCaseVariants(trimmedQuery);
+      if (isLikelyInternalIdToken(trimmedQuery)) {
+        const upper = trimmedQuery.toUpperCase();
+        queries.push(
+          this.execBoundedStandardsQueryWithIndexFallback(
+            query(
+              colRef,
+              where('status', 'in', [...ACTIVE_STANDARD_STATUSES]),
+              where('internal_id', '==', upper),
+              limit(codeLimit)
+            ),
+            query(colRef, where('internal_id', '==', upper), limit(codeLimit)),
+            colPath,
+            codeLimit
+          )
+        );
+      }
+      if (isLikelyCasToken(trimmedQuery)) {
+        queries.push(
+          this.execBoundedStandardsQueryWithIndexFallback(
+            query(
+              colRef,
+              where('status', 'in', [...ACTIVE_STANDARD_STATUSES]),
+              where('cas_number_norm', '==', normalized),
+              limit(codeLimit)
+            ),
+            query(colRef, where('cas_number_norm', '==', normalized), limit(codeLimit)),
+            colPath,
+            codeLimit
+          )
+        );
+        queries.push(
+          this.execBoundedStandardsQuery(
+            query(colRef, where('cas_number', '==', trimmedQuery), limit(codeLimit)),
+            colPath,
+            codeLimit
+          )
+        );
+      } else {
+        queries.push(
+          this.execBoundedStandardsQueryWithIndexFallback(
+            query(
+              colRef,
+              where('status', 'in', [...ACTIVE_STANDARD_STATUSES]),
+              where('lot_number_norm', '==', normalized),
+              limit(codeLimit)
+            ),
+            query(colRef, where('lot_number_norm', '==', normalized), limit(codeLimit)),
+            colPath,
+            codeLimit
+          )
+        );
+        queries.push(
+          this.execBoundedStandardsQueryWithIndexFallback(
+            query(
+              colRef,
+              where('status', 'in', [...ACTIVE_STANDARD_STATUSES]),
+              where('product_code_norm', '==', normalized),
+              limit(codeLimit)
+            ),
+            query(colRef, where('product_code_norm', '==', normalized), limit(codeLimit)),
+            colPath,
+            codeLimit
+          )
+        );
+        if (caseVariants.length > 0) {
+          queries.push(
+            this.execBoundedStandardsQuery(
+              query(colRef, where('lot_number', 'in', caseVariants), limit(codeLimit)),
+              colPath,
+              codeLimit
+            )
+          );
+          queries.push(
+            this.execBoundedStandardsQuery(
+              query(colRef, where('product_code', 'in', caseVariants), limit(codeLimit)),
+              colPath,
+              codeLimit
+            )
+          );
+        }
+      }
+    }
+
+    return this.mergeBoundedQueryBatches(await Promise.all(queries));
+  }
+
+  protected async runBoundedCodeLookupQueries(
+    trimmedCode: string
+  ): Promise<ReferenceStandard[] | BoundedStandardsQueryBatch> {
+    const colRef = collection(this.fb.db, 'artifacts', this.fb.APP_ID, 'reference_standards');
+    const colPath = `artifacts/${this.fb.APP_ID}/reference_standards`;
+    const normalized = normalizeStandardMatchText(trimmedCode);
+    const caseVariants = buildLegacyCaseVariants(trimmedCode);
+    const codeLimit = this.CODE_LOOKUP_LIMIT ?? 25;
+    const tasks: Promise<BoundedStandardsQueryBatch>[] = [];
+
+    // Direct doc ID lookup (handles QR URLs containing document IDs in 1 read)
+    if (trimmedCode.length > 0 && trimmedCode.length <= 128 && !trimmedCode.includes('/')) {
+      tasks.push(
+        (async (): Promise<BoundedStandardsQueryBatch> => {
+          const ref = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'reference_standards', trimmedCode);
+          const snap = await getDoc(ref);
+          this.readMonitor?.record?.('getDoc', `${colPath}/${trimmedCode}`, 1, {
+            phase: 'page',
+            fromCache: snap.metadata.fromCache
+          });
+          if (!snap.exists()) {
+            return { items: [], fromCache: snap.metadata.fromCache, hitLimit: false };
+          }
+          const data = snap.data();
+          if (data['_isDeleted'] === true || data['status'] === 'DELETED') {
+            return { items: [], fromCache: snap.metadata.fromCache, hitLimit: false };
+          }
+          return {
+            items: [{ id: snap.id, ...data } as ReferenceStandard],
+            fromCache: snap.metadata.fromCache,
+            hitLimit: false
+          };
+        })()
+      );
+    }
+
+    const upper = trimmedCode.toUpperCase();
+    // 1. internal_id (excludes DELETED before limit via composite index when deployed)
+    tasks.push(
+      this.execBoundedStandardsQueryWithIndexFallback(
+        query(
+          colRef,
+          where('status', 'in', [...ACTIVE_STANDARD_STATUSES]),
+          where('internal_id', '==', upper),
+          limit(codeLimit)
+        ),
+        query(colRef, where('internal_id', '==', upper), limit(codeLimit)),
+        colPath,
+        codeLimit
+      )
+    );
+    // 2. Normalized lot_number_norm & product_code_norm (case-insensitive, excludes DELETED before limit)
+    tasks.push(
+      this.execBoundedStandardsQueryWithIndexFallback(
+        query(
+          colRef,
+          where('status', 'in', [...ACTIVE_STANDARD_STATUSES]),
+          where('lot_number_norm', '==', normalized),
+          limit(codeLimit)
+        ),
+        query(colRef, where('lot_number_norm', '==', normalized), limit(codeLimit)),
+        colPath,
+        codeLimit
+      )
+    );
+    tasks.push(
+      this.execBoundedStandardsQueryWithIndexFallback(
+        query(
+          colRef,
+          where('status', 'in', [...ACTIVE_STANDARD_STATUSES]),
+          where('product_code_norm', '==', normalized),
+          limit(codeLimit)
+        ),
+        query(colRef, where('product_code_norm', '==', normalized), limit(codeLimit)),
+        colPath,
+        codeLimit
+      )
+    );
+    // 3. Legacy unindexed lot_number & product_code across exact/UPPER/lower case variants
+    if (caseVariants.length > 0) {
+      tasks.push(
+        this.execBoundedStandardsQuery(
+          query(colRef, where('lot_number', 'in', caseVariants), limit(codeLimit)),
+          colPath,
+          codeLimit
+        )
+      );
+      tasks.push(
+        this.execBoundedStandardsQuery(
+          query(colRef, where('product_code', 'in', caseVariants), limit(codeLimit)),
+          colPath,
+          codeLimit
+        )
+      );
+    }
+
+    const mergedExact = this.mergeBoundedQueryBatches(await Promise.all(tasks));
+
+    if (mergedExact.items.length === 0) {
+      const fallbackTasks: Promise<BoundedStandardsQueryBatch>[] = [];
+      const searchKeyTerm = normalizeStandardSearchKeyTerm(trimmedCode);
+      const primaryToken = selectPrimaryStandardQueryToken(trimmedCode);
+      if (searchKeyTerm.length >= 2) {
+        fallbackTasks.push(
+          this.execBoundedStandardsQuery(
+            query(
+              colRef,
+              where('status', 'in', [...ACTIVE_STANDARD_STATUSES]),
+              where('search_key', '>=', searchKeyTerm),
+              where('search_key', '<=', searchKeyTerm + '\uf8ff'),
+              orderBy('search_key', 'asc'),
+              limit(codeLimit)
+            ),
+            colPath,
+            codeLimit
+          )
+        );
+      }
+      if (primaryToken && primaryToken.length >= 2) {
+        fallbackTasks.push(
+          this.execBoundedStandardsQuery(
+            query(colRef, where('search_tokens', 'array-contains', primaryToken), limit(codeLimit)),
+            colPath,
+            codeLimit
+          )
+        );
+      }
+      if (fallbackTasks.length > 0) {
+        const fallbackMerged = this.mergeBoundedQueryBatches(await Promise.all(fallbackTasks));
+        return this.mergeBoundedQueryBatches([mergedExact, fallbackMerged]);
+      }
+    }
+
+    return mergedExact;
+  }
+
+  private async execBoundedStandardsQueryWithIndexFallback(
+    indexedQuery: Query,
+    fallbackQuery: Query,
+    colPath: string,
+    pageLimit: number
+  ): Promise<BoundedStandardsQueryBatch> {
+    try {
+      return await this.execBoundedStandardsQuery(indexedQuery, colPath, pageLimit);
+    } catch (error) {
+      if (!isMissingCompositeIndexError(error)) throw error;
+      return this.execBoundedStandardsQuery(fallbackQuery, colPath, pageLimit);
+    }
+  }
+
+  private async execBoundedStandardsQuery(
+    q: Query,
+    colPath: string,
+    pageLimit: number
+  ): Promise<BoundedStandardsQueryBatch> {
+    const snap: QuerySnapshot = await getDocs(q);
+    this.readMonitor?.record?.('getDocs', colPath, snap.size, {
+      phase: 'page',
+      fromCache: snap.metadata.fromCache
+    });
+    const items = snap.docs
+      .map(d => ({ id: d.id, ...d.data() } as ReferenceStandard))
+      .filter(std => std._isDeleted !== true && std.status !== 'DELETED');
+    return {
+      items,
+      fromCache: snap.metadata.fromCache === true,
+      hitLimit: snap.size >= pageLimit
+    };
+  }
+
+  private mergeBoundedQueryBatches(batches: readonly BoundedStandardsQueryBatch[]): BoundedStandardsQueryBatch {
+    const byId = new Map<string, ReferenceStandard>();
+    let fromCache = false;
+    let hitLimit = false;
+    for (const batch of batches) {
+      if (batch.fromCache) fromCache = true;
+      if (batch.hitLimit) hitLimit = true;
+      for (const item of batch.items) {
+        if (item?.id && item._isDeleted !== true && item.status !== 'DELETED' && !byId.has(item.id)) {
+          byId.set(item.id, item);
+        }
+      }
+    }
+    return {
+      items: [...byId.values()],
+      fromCache,
+      hitLimit
+    };
+  }
+
+  private putBoundedMapEntry<T>(map: Map<string, T>, key: string, value: T): void {
+    const maxEntries = this.SEARCH_QUERY_CACHE_MAX_ENTRIES ?? 40;
+    if (map.has(key)) map.delete(key);
+    while (map.size >= maxEntries) {
+      const oldestKey = map.keys().next().value;
+      if (oldestKey === undefined) break;
+      map.delete(oldestKey);
+    }
+    map.set(key, value);
   }
 
   /**
@@ -475,56 +1240,120 @@ export class StandardCacheService {
   /**
    * Dedicated expiry-alert query for Workspace Home monitoring.
    * Covers both already-expired and soon-to-expire active lots (including in-use/reserved),
-   * supports both STANDARD_VIEW and STANDARD_AUDIT_VIEW, and scans at most three small pages.
+   * supports both STANDARD_VIEW and STANDARD_AUDIT_VIEW, excludes empty expiry_date docs,
+   * caches per (authScope, localDate, windowDays) with TTL + in-flight deduplication,
+   * and scans at most three small pages.
    */
-  async getExpiryAlertSummary(windowDays = 30): Promise<StandardExpiryAlertSummary | null> {
+  async getExpiryAlertSummary(windowDays = 30, now: Date = new Date()): Promise<StandardExpiryAlertSummary | null> {
     if (!this.auth.canViewStandards() && !this.auth.canViewStandardAudit()) return null;
 
     const mem = this.getCompleteCatalogueFromMemory();
     if (mem) {
-      return summarizeStandardExpiryAlerts(mem, windowDays);
+      return summarizeStandardExpiryAlerts(mem, windowDays, now);
     }
 
-    const now = new Date();
+    const scope = this.auth.getDeltaCacheScope();
+    const todayKey = this.toLocalDateKey(now);
+    const summaryCacheKey = `${scope}|${todayKey}|${windowDays}`;
+
+    this.expiryAlertSummaryCache ??= new Map();
+    this.expiryAlertInFlight ??= new Map();
+
+    const cachedEntry = this.expiryAlertSummaryCache.get(summaryCacheKey);
+    if (cachedEntry && cachedEntry.expiresAt > now.getTime()) {
+      return { ...cachedEntry.summary };
+    }
+
+    const inFlight = this.expiryAlertInFlight.get(summaryCacheKey);
+    if (inFlight) {
+      return inFlight;
+    }
+
     const cutoffDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + windowDays);
     const cutoffKey = this.toLocalDateKey(cutoffDate);
-    const colRef = collection(this.fb.db, 'artifacts', this.fb.APP_ID, 'reference_standards');
     const cacheKey = this._deltaCacheKey;
-    const docs: ReferenceStandard[] = [];
-    let cursor: QueryDocumentSnapshot | null = null;
+    const capturedGen = this.expiryAlertCacheGeneration ?? 0;
 
-    try {
-      for (let page = 0; page < this.EXPIRY_ALERT_MAX_PAGES; page++) {
-        const alertQuery: Query = query(
-          colRef,
-          where('status', 'in', ['AVAILABLE', 'IN_USE', 'ACTIVE']),
-          where('expiry_date', '<=', cutoffKey),
-          orderBy('expiry_date', 'asc'),
-          ...(cursor ? [startAfter(cursor)] : []),
-          limit(this.EXPIRY_ALERT_LIMIT)
-        );
-        const snap: QuerySnapshot = await getDocs(alertQuery);
-        this.readMonitor.record(
-          'getDocs',
-          `artifacts/${this.fb.APP_ID}/reference_standards`,
-          snap.size,
-          { phase: 'earliest', fromCache: snap.metadata.fromCache }
-        );
-        docs.push(...snap.docs.map(d => ({ id: d.id, ...d.data() } as ReferenceStandard)));
+    const load = (async (): Promise<StandardExpiryAlertSummary | null> => {
+      const docs: ReferenceStandard[] = [];
+      let cursor: QueryDocumentSnapshot | null = null;
+      let sawOfflineCache = false;
 
-        const truncated = snap.metadata.fromCache || snap.size >= this.EXPIRY_ALERT_LIMIT;
-        const summary = summarizeStandardExpiryAlerts(docs, windowDays, now, truncated);
-        if (snap.metadata.fromCache || !truncated || summary.totalCount >= this.EXPIRY_ALERT_LIMIT) {
-          return summary;
+      try {
+        for (let page = 0; page < this.EXPIRY_ALERT_MAX_PAGES; page++) {
+          const snap: QuerySnapshot = await this.runExpiryAlertPageQuery(cutoffKey, cursor);
+          if (scope !== this.auth.getDeltaCacheScope()) return null;
+          this.readMonitor?.record?.(
+            'getDocs',
+            `artifacts/${this.fb.APP_ID}/reference_standards`,
+            snap.size,
+            { phase: 'earliest', fromCache: snap.metadata.fromCache }
+          );
+          if (snap.metadata.fromCache) sawOfflineCache = true;
+          docs.push(...snap.docs.map(d => ({ id: d.id, ...d.data() } as ReferenceStandard)));
+
+          const truncated = snap.metadata.fromCache || snap.size >= this.EXPIRY_ALERT_LIMIT;
+          const summary = summarizeStandardExpiryAlerts(docs, windowDays, now, truncated);
+          if (snap.metadata.fromCache || !truncated || summary.totalCount >= this.EXPIRY_ALERT_LIMIT) {
+            if (
+              !sawOfflineCache &&
+              capturedGen === (this.expiryAlertCacheGeneration ?? 0) &&
+              scope === this.auth.getDeltaCacheScope()
+            ) {
+              this.expiryAlertSummaryCache.set(summaryCacheKey, {
+                summary,
+                expiresAt: now.getTime() + (this.EXPIRY_ALERT_CACHE_TTL_MS ?? 5 * 60_000)
+              });
+            }
+            return { ...summary };
+          }
+          cursor = snap.docs[snap.docs.length - 1];
         }
-        cursor = snap.docs[snap.docs.length - 1];
+        const finalSummary = summarizeStandardExpiryAlerts(docs, windowDays, now, true);
+        if (
+          !sawOfflineCache &&
+          capturedGen === (this.expiryAlertCacheGeneration ?? 0) &&
+          scope === this.auth.getDeltaCacheScope()
+        ) {
+          this.expiryAlertSummaryCache.set(summaryCacheKey, {
+            summary: finalSummary,
+            expiresAt: now.getTime() + (this.EXPIRY_ALERT_CACHE_TTL_MS ?? 5 * 60_000)
+          });
+        }
+        return { ...finalSummary };
+      } catch (error) {
+        if (scope !== this.auth.getDeltaCacheScope()) return null;
+        console.warn('[StandardCacheService] bounded expiry-alert lookup failed:', error);
+        const cached = docs.length ? docs : this.deltaSync.getCache<ReferenceStandard>(cacheKey) ?? [];
+        return summarizeStandardExpiryAlerts(cached, windowDays, now, true);
       }
-      return summarizeStandardExpiryAlerts(docs, windowDays, now, true);
-    } catch (error) {
-      console.warn('[StandardCacheService] bounded expiry-alert lookup failed:', error);
-      const cached = docs.length ? docs : this.deltaSync.getCache<ReferenceStandard>(cacheKey) ?? [];
-      return summarizeStandardExpiryAlerts(cached, windowDays, now, true);
+    })();
+
+    this.expiryAlertInFlight.set(summaryCacheKey, load);
+    try {
+      return await load;
+    } finally {
+      if (this.expiryAlertInFlight.get(summaryCacheKey) === load) {
+        this.expiryAlertInFlight.delete(summaryCacheKey);
+      }
     }
+  }
+
+  protected runExpiryAlertPageQuery(
+    cutoffKey: string,
+    cursor: QueryDocumentSnapshot | null
+  ): Promise<QuerySnapshot> {
+    const colRef = collection(this.fb.db, 'artifacts', this.fb.APP_ID, 'reference_standards');
+    const alertQuery: Query = query(
+      colRef,
+      where('status', 'in', ['AVAILABLE', 'IN_USE', 'ACTIVE']),
+      where('expiry_date', '>', ''),
+      where('expiry_date', '<=', cutoffKey),
+      orderBy('expiry_date', 'asc'),
+      ...(cursor ? [startAfter(cursor)] : []),
+      limit(this.EXPIRY_ALERT_LIMIT)
+    );
+    return getDocs(alertQuery);
   }
 
   private toLocalDateKey(date: Date): string {
@@ -562,6 +1391,7 @@ export class StandardCacheService {
         true
       );
     }
+    this._clearOperationalSearchCaches();
     this.cacheVersion.update(v => v + 1);
   }
 

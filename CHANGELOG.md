@@ -2,7 +2,31 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.09-b02
+## Phiên bản hiện tại: v26.12.09-b03
+
+### v26.12.09-b03
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Tìm chất chuẩn theo tên, mã lô, mã sản phẩm và CAS, đồng thời hạn chế việc tải dữ liệu không cần thiết.
+- Hiển thị đúng các mẻ đang thực hiện của người dùng trên Trang chủ.
+- Cải thiện độ tin cậy của dữ liệu khi mất mạng và kết nối trở lại.
+
+#### ✨ Tính Năng Mới
+
+- Chọn phạm vi Chất chuẩn trong tìm kiếm chung hoặc bấm Tìm thêm trong Chất chuẩn khi cần.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Tự làm mới các cảnh báo chất chuẩn sắp hết hạn và mẻ đang thực hiện khi quay lại Trang chủ hoặc sang ngày mới.
+- Giảm các lần tải lại dữ liệu không cần thiết khi tìm kiếm và chuyển màn hình.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Khắc phục tình trạng bỏ sót chất chuẩn khi dữ liệu chưa tải đầy đủ hoặc kết nối mạng bị gián đoạn.
+- Yêu cầu chọn đúng lô khi mã QR có nhiều kết quả phù hợp, tránh tự chọn nhầm.
+- Khắc phục trường hợp mẻ đang thực hiện không xuất hiện trên Trang chủ và đồng nhất quyền truy cập.
+- Ngăn kết quả truy vấn cũ hiển thị sai sau khi chuyển tài khoản.
 
 ### v26.12.09-b02
 

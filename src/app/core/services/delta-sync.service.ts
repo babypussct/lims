@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import {
-  collection, query, onSnapshot, where, orderBy, getDocs, limit, QueryConstraint
+  collection, query, onSnapshot, where, orderBy, getDocs, getDocsFromServer, limit, QueryConstraint
 } from 'firebase/firestore';
 import { FirebaseService } from './firebase.service';
 import { timestampToMillis } from '../../shared/utils/timestamp';
@@ -171,6 +171,73 @@ export function shouldResetStaleDeltaCache(
   // rollout to avoid forcing every existing browser into a full refetch.
   if (lastSyncAtMillis <= 0) return false;
   return nowMillis - lastSyncAtMillis > maxAgeMs;
+}
+
+export interface ValidPersistedDeltaEntry<T> {
+  items: T[];
+  cursorMillis: number;
+}
+
+/**
+ * Validates a persisted IndexedDB delta-sync snapshot.
+ * Explicitly accepts a valid empty snapshot (`items: []`) when paired with a
+ * valid non-stale cursor so empty collections do not lose their cursor and
+ * re-seed on every reload.
+ */
+export function extractValidPersistedDeltaEntry<T>(
+  persisted: { items?: unknown; cursorMillis?: unknown; updatedAt?: unknown } | null | undefined,
+  maxCatchUpAgeMs?: number,
+  nowMillis = Date.now()
+): ValidPersistedDeltaEntry<T> | null {
+  if (!persisted || !Array.isArray(persisted.items)) return null;
+  const cursorMillis = sanitizeDeltaCursorMillis(persisted.cursorMillis, nowMillis);
+  if (cursorMillis <= 0) return null;
+  const updatedAt = typeof persisted.updatedAt === 'number' && Number.isFinite(persisted.updatedAt)
+    ? persisted.updatedAt
+    : 0;
+  if (shouldResetStaleDeltaCache(cursorMillis, updatedAt, maxCatchUpAgeMs, nowMillis)) return null;
+  return {
+    items: persisted.items as T[],
+    cursorMillis
+  };
+}
+
+export interface DeltaInitialBatchResult<T> {
+  items: T[];
+  fromCache: boolean;
+}
+
+export function normalizeDeltaInitialBatchResult<T>(
+  result: T[] | DeltaInitialBatchResult<T>
+): DeltaInitialBatchResult<T> {
+  if (Array.isArray(result)) {
+    return { items: result, fromCache: false };
+  }
+  return {
+    items: Array.isArray(result?.items) ? result.items : [],
+    fromCache: result?.fromCache === true
+  };
+}
+
+/**
+ * Computes the cursor to persist after an initial seed batch.
+ * Never synthesizes or advances a cursor from an unconfirmed offline (`fromCache`)
+ * snapshot. When server-confirmed (`fromCache === false`), uses the newest server
+ * timestamp from fetched documents (including soft-deleted rows), or anchors
+ * safely behind `seedStartedAtMs` by `MAX_CURSOR_FUTURE_SKEW_MS` when the server
+ * confirmed an empty initial batch.
+ */
+export function resolveSeedObservedCursorMillis(
+  rawItems: readonly { lastUpdated?: any }[],
+  seedStartedAtMs: number,
+  storedCursorMillis = 0,
+  nowMillis = Date.now(),
+  fromCache = false
+): number {
+  if (fromCache) return 0;
+  const fromItems = getMaxDeltaCursorMillis(rawItems, 0, storedCursorMillis, nowMillis);
+  if (fromItems > 0) return fromItems;
+  return Math.max(1, Math.min(seedStartedAtMs, nowMillis) - MAX_CURSOR_FUTURE_SKEW_MS);
 }
 
 export function getMaxDeltaCursorMillis<T extends { lastUpdated?: unknown }>(
@@ -381,6 +448,8 @@ interface SingletonEntry<T = any> {
   unsub: () => void;
   callbacks: Set<(data: T[]) => void>;
   memCache: T[];
+  hasHydratedCache: boolean;
+  needsServerSeed: boolean;
   config: DeltaSyncConfig;
   generation: number;
   destroyed: boolean;
@@ -440,7 +509,8 @@ export class DeltaSyncService {
             config.onReady?.();
           } catch {}
         }
-        const existingHasUsableCache = existing.memCache.length > 0
+        const existingHasUsableCache = existing.hasHydratedCache
+          || existing.memCache.length > 0
           || existing.status === 'listening'
           || this._hasConfirmedUsableCache(
             existing.memCache.length,
@@ -480,12 +550,17 @@ export class DeltaSyncService {
       this._clearPersistentData(config);
     }
     const pauseState = this._resourceLimitPauses?.get(key);
-    const hasUsableCache = this._hasConfirmedUsableCache(memCache.length, cachedCursor, resetStaleCache);
+    const idbEnabled = this.idb.isAvailable();
+    const hasUsableCache = idbEnabled
+      ? false
+      : this._hasConfirmedUsableCache(memCache.length, cachedCursor, resetStaleCache);
     const entry: SingletonEntry<T> = {
       key,
       unsub: () => {},
       callbacks: new Set([onData]),
       memCache,
+      hasHydratedCache: hasUsableCache || memCache.length > 0,
+      needsServerSeed: false,
       config,
       generation: 0,
       destroyed: false,
@@ -543,7 +618,12 @@ export class DeltaSyncService {
     if (loadedItems.length > 0 && cachedItems.length === 0) {
       this._clearPersistentData(config);
     }
-    const initialHasUsableCache = this._hasConfirmedUsableCache(cachedItems.length, cachedCursor, resetStaleCache);
+    const idbEnabled = this.idb.isAvailable();
+    const initialHasUsableCache = idbEnabled
+      ? false
+      : this._hasConfirmedUsableCache(cachedItems.length, cachedCursor, resetStaleCache);
+    let hasHydratedCache = initialHasUsableCache || cachedItems.length > 0;
+    let needsServerSeed = false;
     let listenerUnsub: (() => void) | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let retryAttempt = 0;
@@ -584,6 +664,8 @@ export class DeltaSyncService {
       if (!willRetry) {
         if (isDeltaAuthorizationError(error)) {
           cachedItems.splice(0);
+          hasHydratedCache = false;
+          needsServerSeed = false;
           this._clearPersistentData(config);
           onData([]);
         }
@@ -602,7 +684,7 @@ export class DeltaSyncService {
 
     const attachListener = (capturedGeneration: number) => {
       if (destroyed || capturedGeneration !== generation || this.isResourceLimitPaused(config.cacheKey)) return;
-      const cursor = this._loadCursor(config.cursorKey, config);
+      const cursor = needsServerSeed ? 0 : this._loadCursor(config.cursorKey, config);
       listenerUnsub = this._setupSnapshotListener(
         config,
         cursor,
@@ -626,7 +708,14 @@ export class DeltaSyncService {
               config.onReady?.();
             } catch {}
           }
-        }
+        },
+        () => {
+          if (!needsServerSeed) return false;
+          if (destroyed || capturedGeneration !== generation || this.isResourceLimitPaused(config.cacheKey)) return true;
+          void start();
+          return true;
+        },
+        needsServerSeed
       );
     };
 
@@ -646,22 +735,50 @@ export class DeltaSyncService {
       }
       const capturedGeneration = ++generation;
       try {
-        if (cachedItems.length === 0 && this.idb.isAvailable()) {
+        if (!hasHydratedCache && !needsServerSeed && this.idb.isAvailable()) {
           const persisted = await this.idb.getEntry<T>(config.cacheKey);
-          const idbItems = persisted && sanitizeDeltaCursorMillis(persisted.cursorMillis) > 0
-            && !shouldResetStaleDeltaCache(persisted.cursorMillis!, persisted.updatedAt, config.maxCatchUpAgeMs)
-            ? persisted.items : null;
-          if (idbItems && persisted) this._volatileCursors.set(config.cursorKey, persisted.cursorMillis!);
-          if (idbItems && idbItems.length > 0 && !destroyed && capturedGeneration === generation && !this.isResourceLimitPaused(config.cacheKey)) {
-            replaceDeltaArrayContents(cachedItems, idbItems.filter(document => !isDeleted(document)));
+          if (destroyed || capturedGeneration !== generation || this.isResourceLimitPaused(config.cacheKey)) return;
+          const validPersisted = extractValidPersistedDeltaEntry<T>(persisted, config.maxCatchUpAgeMs);
+          if (validPersisted) {
+            this._volatileCursors.set(config.cursorKey, validPersisted.cursorMillis);
+            replaceDeltaArrayContents(
+              cachedItems,
+              validPersisted.items.filter(document => !isDeleted(document))
+            );
+            hasHydratedCache = true;
+          } else if (persisted) {
+            this._clearPersistentData(config);
           }
         }
-        if (cachedItems.length === 0) {
-          const items = await this._fetchInitialBatch<T>(config);
+        if (!hasHydratedCache) {
+          const seedStartedAt = Date.now();
+          const initialBatch = normalizeDeltaInitialBatchResult(
+            await this._fetchInitialBatch<T>(config, needsServerSeed)
+          );
           if (destroyed || capturedGeneration !== generation || this.isResourceLimitPaused(config.cacheKey)) return;
-          replaceDeltaArrayContents(cachedItems, items.filter(document => !isDeleted(document)));
-          this._updateCacheAndCursor(cachedItems, config);
-          onData([...cachedItems]);
+          const filtered = initialBatch.items.filter(document => !isDeleted(document));
+          if (initialBatch.fromCache) {
+            // Unconfirmed offline cache: do NOT anchor or persist a cursor.
+            // Keep seed incomplete until the server confirms connectivity.
+            needsServerSeed = true;
+            if (filtered.length > 0) {
+              replaceDeltaArrayContents(cachedItems, filtered);
+              onData([...cachedItems]);
+            }
+          } else {
+            const seedCursor = resolveSeedObservedCursorMillis(
+              initialBatch.items,
+              seedStartedAt,
+              this._loadCursor(config.cursorKey, config),
+              Date.now(),
+              false
+            );
+            replaceDeltaArrayContents(cachedItems, filtered);
+            this._updateCacheAndCursor(cachedItems, config, seedCursor);
+            hasHydratedCache = true;
+            needsServerSeed = false;
+            onData([...cachedItems]);
+          }
         } else {
           onData([...cachedItems]);
         }
@@ -929,29 +1046,51 @@ export class DeltaSyncService {
 
     const finish = async () => {
       try {
-        if (entry.memCache.length === 0 && this.idb.isAvailable()) {
+        if (!entry.hasHydratedCache && !entry.needsServerSeed && this.idb.isAvailable()) {
           const persisted = await this.idb.getEntry<T>(entry.config.cacheKey);
-          const idbItems = persisted && sanitizeDeltaCursorMillis(persisted.cursorMillis) > 0
-            && !shouldResetStaleDeltaCache(persisted.cursorMillis!, persisted.updatedAt, entry.config.maxCatchUpAgeMs)
-            ? persisted.items : null;
-          if (idbItems && idbItems.length > 0 && this._entryIsActive(entry, capturedGeneration) && !this.isResourceLimitPaused(entry.key)) {
-            this._volatileCursors.set(entry.config.cursorKey, persisted!.cursorMillis!);
+          if (!this._entryIsActive(entry, capturedGeneration) || this.isResourceLimitPaused(entry.key)) return;
+          const validPersisted = extractValidPersistedDeltaEntry<T>(persisted, entry.config.maxCatchUpAgeMs);
+          if (validPersisted) {
+            this._volatileCursors.set(entry.config.cursorKey, validPersisted.cursorMillis);
             replaceDeltaArrayContents(
               entry.memCache,
-              idbItems.filter(document => !isDeleted(document))
+              validPersisted.items.filter(document => !isDeleted(document))
             );
+            entry.hasHydratedCache = true;
             this._emitEntry(entry);
+          } else if (persisted) {
+            this._clearPersistentData(entry.config);
           }
         }
-        if (entry.memCache.length === 0) {
-          const items = await this._fetchInitialBatch<T>(entry.config);
-          if (!this._entryIsActive(entry, capturedGeneration) || this.isResourceLimitPaused(entry.key)) return;
-          replaceDeltaArrayContents(
-            entry.memCache,
-            items.filter(document => !isDeleted(document))
+        if (!entry.hasHydratedCache) {
+          const seedStartedAt = Date.now();
+          const initialBatch = normalizeDeltaInitialBatchResult(
+            await this._fetchInitialBatch<T>(entry.config, entry.needsServerSeed)
           );
-          this._updateCacheAndCursor(entry.memCache, entry.config);
-          this._emitEntry(entry);
+          if (!this._entryIsActive(entry, capturedGeneration) || this.isResourceLimitPaused(entry.key)) return;
+          const filtered = initialBatch.items.filter(document => !isDeleted(document));
+          if (initialBatch.fromCache) {
+            // Unconfirmed offline cache: do NOT anchor or persist a cursor.
+            // Keep seed incomplete until the server confirms connectivity.
+            entry.needsServerSeed = true;
+            if (filtered.length > 0) {
+              replaceDeltaArrayContents(entry.memCache, filtered);
+              this._emitEntry(entry);
+            }
+          } else {
+            const seedCursor = resolveSeedObservedCursorMillis(
+              initialBatch.items,
+              seedStartedAt,
+              this._loadCursor(entry.config.cursorKey, entry.config),
+              Date.now(),
+              false
+            );
+            replaceDeltaArrayContents(entry.memCache, filtered);
+            this._updateCacheAndCursor(entry.memCache, entry.config, seedCursor);
+            entry.hasHydratedCache = true;
+            entry.needsServerSeed = false;
+            this._emitEntry(entry);
+          }
         }
         if (!this._entryIsActive(entry, capturedGeneration) || this.isResourceLimitPaused(entry.key)) return;
         this._attachSingletonSnapshot(entry, capturedGeneration, isDeleted);
@@ -974,7 +1113,7 @@ export class DeltaSyncService {
     isDeleted: (document: any) => boolean
   ): void {
     if (!this._entryIsActive(entry, capturedGeneration) || this.isResourceLimitPaused(entry.key)) return;
-    const cursor = this._loadCursor(entry.config.cursorKey, entry.config);
+    const cursor = entry.needsServerSeed ? 0 : this._loadCursor(entry.config.cursorKey, entry.config);
     entry.unsub = this._setupSnapshotListener(
       entry.config,
       cursor,
@@ -1005,7 +1144,14 @@ export class DeltaSyncService {
             entry.config.onReady?.();
           } catch {}
         }
-      }
+      },
+      () => {
+        if (!entry.needsServerSeed) return false;
+        if (!this._entryIsActive(entry, capturedGeneration) || this.isResourceLimitPaused(entry.key)) return true;
+        this._startSingleton(entry);
+        return true;
+      },
+      entry.needsServerSeed
     );
   }
 
@@ -1044,6 +1190,8 @@ export class DeltaSyncService {
     if (!willRetry) {
       if (isDeltaAuthorizationError(error)) {
         entry.memCache.splice(0);
+        entry.hasHydratedCache = false;
+        entry.needsServerSeed = false;
         this._clearPersistentData(entry.config);
         this._emitEntry(entry);
       }
@@ -1075,7 +1223,9 @@ export class DeltaSyncService {
     onData: (data: T[]) => void,
     isDeleted: (document: any) => boolean,
     onError: (error: unknown) => void,
-    onReady?: () => void
+    onReady?: () => void,
+    onServerConfirmed?: () => boolean,
+    probeOnly = false
   ): () => void {
     const colRef = collection(this.fb, config.collectionPath);
     const constraints = resolveDeltaListenerConstraints(config);
@@ -1086,10 +1236,11 @@ export class DeltaSyncService {
           where('lastUpdated', '>', new Date(Math.max(0, cursorMillis - CURSOR_OVERLAP_MS))),
           orderBy('lastUpdated', 'asc')
         )
-      : query(colRef, ...constraints, orderBy('lastUpdated', 'desc'), limit(100));
+      : query(colRef, ...constraints, orderBy('lastUpdated', 'desc'), limit(probeOnly ? 1 : 100));
 
     let isFirstSnapshot = true;
     return onSnapshot(snapshotQuery, snapshot => {
+      const fromCache = snapshot.metadata?.fromCache === true;
       const changedDocuments = snapshot.docChanges()
         .filter(change => change.type !== 'removed')
         .length;
@@ -1099,10 +1250,14 @@ export class DeltaSyncService {
         isFirstSnapshot ? snapshot.size : changedDocuments,
         {
           phase: isFirstSnapshot ? 'initial' : 'delta',
-          fromCache: snapshot.metadata.fromCache
+          fromCache
         }
       );
       isFirstSnapshot = false;
+
+      if (!fromCache && onServerConfirmed?.()) {
+        return;
+      }
 
       onReady?.();
       let hasChanges = false;
@@ -1131,14 +1286,18 @@ export class DeltaSyncService {
         }
       });
 
-      if (!snapshot.empty) {
+      // Never advance persistent cache/cursor from an unconfirmed offline snapshot.
+      if (!fromCache && !snapshot.empty) {
         this._updateCacheAndCursor(cachedItems, config, observedCursorMillis);
       }
       if (hasChanges) onData([...cachedItems]);
     }, onError);
   }
 
-  private async _fetchInitialBatch<T>(config: DeltaSyncConfig): Promise<T[]> {
+  private async _fetchInitialBatch<T>(
+    config: DeltaSyncConfig,
+    forceServer = false
+  ): Promise<DeltaInitialBatchResult<T>> {
     const colRef = collection(this.fb, config.collectionPath);
     const maxCacheSize = config.maxCacheSize ?? 1000;
     const constraints = config.queryConstraints || [];
@@ -1150,8 +1309,14 @@ export class DeltaSyncService {
     const initialQuery = config.initialCollectionScan
       ? query(colRef, ...constraints, ...limitConstraints)
       : query(colRef, ...constraints, orderBy(initialOrderField, initialOrderDirection), ...limitConstraints);
-    const snapshot = await getDocs(initialQuery);
-    this.readMonitor.record('getDocs', config.collectionPath, snapshot.size, { phase: 'initial' });
+    const snapshot = forceServer
+      ? await getDocsFromServer(initialQuery)
+      : await getDocs(initialQuery);
+    const fromCache = snapshot.metadata?.fromCache === true;
+    this.readMonitor.record('getDocs', config.collectionPath, snapshot.size, {
+      phase: 'initial',
+      fromCache
+    });
 
     const items: T[] = [];
     snapshot.forEach(document => {
@@ -1160,7 +1325,7 @@ export class DeltaSyncService {
       this._normalizeTimestamps(data, config.orderByField || 'timestamp');
       items.push(data);
     });
-    return items;
+    return { items, fromCache };
   }
 
   private _normalizeTimestamps(data: any, sortField: string): void {

@@ -10,6 +10,7 @@ import {
   buildScopedDeltaKey,
   computeDeltaRetryDelay,
   deltaValueToMillis,
+  extractValidPersistedDeltaEntry,
   getDeltaErrorCode,
   getDeltaStorageScopeId,
   getMaxDeltaCursorMillis,
@@ -21,6 +22,7 @@ import {
   mergeDeltaItems,
   replaceDeltaArrayContents,
   resolveDeltaListenerConstraints,
+  resolveSeedObservedCursorMillis,
   shouldResetStaleDeltaCache,
   sanitizeDeltaCursorMillis,
   shouldUseDeltaCache,
@@ -824,4 +826,315 @@ test('real _startSingleton hydrates entry.memCache from DeltaIndexedDbStorage be
 
   release();
   idb.resetForTest();
+});
+
+test('extractValidPersistedDeltaEntry and resolveSeedObservedCursorMillis distinguish valid empty caches from missing/stale/corrupt entries', () => {
+  const now = 1_765_000_000_000;
+  const validEmpty = extractValidPersistedDeltaEntry({ items: [], cursorMillis: now - 5_000, updatedAt: now - 1_000 }, 60_000, now);
+  assert.deepEqual(validEmpty, { items: [], cursorMillis: now - 5_000 });
+
+  assert.equal(extractValidPersistedDeltaEntry(null, 60_000, now), null);
+  assert.equal(extractValidPersistedDeltaEntry({ items: [], cursorMillis: 0, updatedAt: now }, 60_000, now), null);
+  assert.equal(extractValidPersistedDeltaEntry({ items: 'corrupt', cursorMillis: now - 1_000, updatedAt: now }, 60_000, now), null);
+  assert.equal(extractValidPersistedDeltaEntry({ items: [], cursorMillis: now + 10 * 60_000, updatedAt: now }, 60_000, now), null);
+  assert.equal(extractValidPersistedDeltaEntry({ items: [], cursorMillis: now - 10_000, updatedAt: now - 120_000 }, 60_000, now), null);
+
+  // Empty initial batch still produces a positive clock-skew-safe cursor instead of 0
+  const emptySeedCursor = resolveSeedObservedCursorMillis([], now, 0, now);
+  assert.equal(emptySeedCursor > 0 && emptySeedCursor < now, true);
+
+  // Non-empty initial batch uses real server timestamp from fetched docs
+  const itemSeedCursor = resolveSeedObservedCursorMillis([{ lastUpdated: now - 2_000 }], now, 0, now);
+  assert.equal(itemSeedCursor, now - 2_000);
+});
+
+test('valid empty IndexedDB cache restores cursor and skips _fetchInitialBatch in BOTH startSingletonListener and startListener', async () => {
+  const { DeltaIndexedDbStorage } = await import('./delta-indexeddb');
+  const idb = DeltaIndexedDbStorage.getInstance();
+  const savedCursor = Date.now() - 60_000;
+  const entries = new Map<string, any>([
+    ['empty_valid_singleton', { key: 'empty_valid_singleton', items: [], cursorMillis: savedCursor, updatedAt: Date.now() }],
+    ['empty_valid_classic', { key: 'empty_valid_classic', items: [], cursorMillis: savedCursor, updatedAt: Date.now() }],
+    ['stale_empty_cache', { key: 'stale_empty_cache', items: [], cursorMillis: savedCursor, updatedAt: Date.now() - 120_000 }],
+    ['zero_cursor_cache', { key: 'zero_cursor_cache', items: [], cursorMillis: 0, updatedAt: Date.now() }]
+  ]);
+  const writtenIdb: { key: string; items: any[]; cursorMillis: number }[] = [];
+
+  const mockDb = {
+    transaction: () => ({
+      objectStore: () => ({
+        get: (key: string) => {
+          const req: any = { result: entries.get(key) };
+          setTimeout(() => req.onsuccess?.(), 0);
+          return req;
+        },
+        put: (value: any) => {
+          writtenIdb.push(value);
+          entries.set(value.key, value);
+          const req: any = {};
+          setTimeout(() => req.onsuccess?.(), 0);
+          return req;
+        },
+        delete: (key: string) => {
+          entries.delete(key);
+          const req: any = {};
+          setTimeout(() => req.onsuccess?.(), 0);
+          return req;
+        }
+      }),
+      oncomplete: null,
+      onerror: null,
+      onabort: null
+    })
+  };
+  idb.setMockForTest(mockDb as any);
+
+  try {
+    const createService = () => {
+      const service = Object.create(DeltaSyncService.prototype) as any;
+      service._singletons = new Map();
+      service._resourceLimitPauses = new Map();
+      service._diagnostics = [];
+      service._persistenceDisabledKeys = new Set();
+      service._volatileCursors = new Map();
+      service._registerStorageKeys = () => {};
+      service._loadSyncAt = () => 0;
+      service._loadFromCache = () => [];
+      service._pauses = () => service._resourceLimitPauses;
+      service._idbStorage = idb;
+      service._clearPersistentData = (cfg: any) => {
+        service._volatileCursors.delete(cfg.cursorKey);
+        entries.delete(cfg.cacheKey);
+      };
+      return service;
+    };
+
+    // 1. Singleton path: valid empty IDB cache -> 0 _fetchInitialBatch calls, cursor restored!
+    const s1 = createService();
+    let s1Fetches = 0;
+    const s1SnapshotCursors: number[] = [];
+    s1._fetchInitialBatch = async () => { s1Fetches++; return []; };
+    s1._setupSnapshotListener = (_cfg: any, cursor: number) => {
+      s1SnapshotCursors.push(cursor);
+      return () => {};
+    };
+    const s1Emitted: any[][] = [];
+    const rel1 = s1.startSingletonListener({
+      cacheKey: 'empty_valid_singleton',
+      cursorKey: 'empty_valid_singleton_cursor',
+      collectionPath: 'artifacts/app/requests',
+      maxCatchUpAgeMs: 60_000
+    }, (items: any[]) => s1Emitted.push(items));
+
+    await new Promise(resolve => setTimeout(resolve, 25));
+    assert.equal(s1Fetches, 0, 'singleton must NOT re-seed valid empty IDB cache');
+    assert.deepEqual(s1SnapshotCursors, [savedCursor], 'singleton must restore empty-cache cursor for delta snapshot');
+    assert.equal(s1._volatileCursors.get('empty_valid_singleton_cursor'), savedCursor);
+    assert.deepEqual(s1Emitted, [[]], 'singleton must emit empty array for valid empty cache');
+    rel1();
+
+    // 2. Classic startListener path: valid empty IDB cache -> 0 _fetchInitialBatch calls, cursor restored!
+    const s2 = createService();
+    let s2Fetches = 0;
+    const s2SnapshotCursors: number[] = [];
+    s2._fetchInitialBatch = async () => { s2Fetches++; return []; };
+    s2._setupSnapshotListener = (_cfg: any, cursor: number) => {
+      s2SnapshotCursors.push(cursor);
+      return () => {};
+    };
+    const s2Emitted: any[][] = [];
+    const rel2 = s2.startListener({
+      cacheKey: 'empty_valid_classic',
+      cursorKey: 'empty_valid_classic_cursor',
+      collectionPath: 'artifacts/app/requests',
+      maxCatchUpAgeMs: 60_000
+    }, (items: any[]) => s2Emitted.push(items));
+
+    await new Promise(resolve => setTimeout(resolve, 25));
+    assert.equal(s2Fetches, 0, 'startListener must NOT re-seed valid empty IDB cache');
+    assert.deepEqual(s2SnapshotCursors, [savedCursor], 'startListener must restore empty-cache cursor for delta snapshot');
+    assert.deepEqual(s2Emitted, [[]]);
+    rel2();
+
+    // 3. Stale or zero-cursor IDB cache MUST still seed via _fetchInitialBatch and persist a positive cursor even when seed returns []
+    const s3 = createService();
+    let s3Fetches = 0;
+    const s3SnapshotCursors: number[] = [];
+    s3._fetchInitialBatch = async () => { s3Fetches++; return []; };
+    s3._setupSnapshotListener = (_cfg: any, cursor: number) => {
+      s3SnapshotCursors.push(cursor);
+      return () => {};
+    };
+    const rel3 = s3.startSingletonListener({
+      cacheKey: 'stale_empty_cache',
+      cursorKey: 'stale_empty_cache_cursor',
+      collectionPath: 'artifacts/app/requests',
+      maxCatchUpAgeMs: 60_000
+    }, () => {});
+    const rel4 = s3.startListener({
+      cacheKey: 'zero_cursor_cache',
+      cursorKey: 'zero_cursor_cache_cursor',
+      collectionPath: 'artifacts/app/requests'
+    }, () => {});
+
+    await new Promise(resolve => setTimeout(resolve, 25));
+    assert.equal(s3Fetches, 2, 'stale and cursor=0 caches must still seed');
+    assert.equal(s3SnapshotCursors.length, 2);
+    assert.equal(s3SnapshotCursors[0] > 0, true, 'empty seed in singleton must persist positive cursor');
+    assert.equal(s3SnapshotCursors[1] > 0, true, 'empty seed in startListener must persist positive cursor');
+    assert.equal(writtenIdb.some(entry => entry.key === 'stale_empty_cache' && entry.cursorMillis > 0), true);
+    assert.equal(writtenIdb.some(entry => entry.key === 'zero_cursor_cache' && entry.cursorMillis > 0), true);
+    rel3();
+    rel4();
+
+    // 4. Generation guard: unsubscribing before async IDB hydration finishes must NOT mutate _volatileCursors
+    const s4 = createService();
+    s4._fetchInitialBatch = async () => [];
+    s4._setupSnapshotListener = () => () => {};
+    const relCancelled = s4.startListener({
+      cacheKey: 'empty_valid_classic',
+      cursorKey: 'cancelled_cursor_key',
+      collectionPath: 'artifacts/app/requests'
+    }, () => {});
+    relCancelled(); // cancel immediately while IDB read is pending
+    await new Promise(resolve => setTimeout(resolve, 25));
+    assert.equal(s4._volatileCursors.has('cancelled_cursor_key'), false, 'cancelled listener must not leak cursor');
+  } finally {
+    idb.resetForTest();
+  }
+});
+
+test('offline empty fromCache seed never anchors a synthetic cursor and recovers 30-minute-old server docs upon reconnect in BOTH singleton and classic paths', async () => {
+  const { DeltaIndexedDbStorage } = await import('./delta-indexeddb');
+  const idb = DeltaIndexedDbStorage.getInstance();
+  const entries = new Map<string, any>();
+  const writtenIdb: { key: string; items: any[]; cursorMillis: number }[] = [];
+
+  const mockDb = {
+    transaction: () => ({
+      objectStore: () => ({
+        get: (key: string) => {
+          const req: any = { result: entries.get(key) };
+          setTimeout(() => req.onsuccess?.(), 0);
+          return req;
+        },
+        put: (value: any) => {
+          writtenIdb.push(value);
+          entries.set(value.key, value);
+          const req: any = {};
+          setTimeout(() => req.onsuccess?.(), 0);
+          return req;
+        },
+        delete: (key: string) => {
+          entries.delete(key);
+          const req: any = {};
+          setTimeout(() => req.onsuccess?.(), 0);
+          return req;
+        }
+      }),
+      oncomplete: null,
+      onerror: null,
+      onabort: null
+    })
+  };
+  idb.setMockForTest(mockDb as any);
+
+  try {
+    const thirtyMinutesAgo = Date.now() - 30 * 60_000;
+    const serverOldDoc = { id: 'req-30m-old', status: 'pending', lastUpdated: thirtyMinutesAgo };
+
+    // Pure helper contract: fromCache=true must return 0 (never synthesize a positive cursor)
+    assert.equal(resolveSeedObservedCursorMillis([], Date.now(), 0, Date.now(), true), 0);
+    assert.equal(resolveSeedObservedCursorMillis([serverOldDoc], Date.now(), 0, Date.now(), true), 0);
+
+    const runOfflineToOnlineScenario = async (mode: 'singleton' | 'classic') => {
+      const service = Object.create(DeltaSyncService.prototype) as any;
+      service._singletons = new Map();
+      service._resourceLimitPauses = new Map();
+      service._diagnostics = [];
+      service._persistenceDisabledKeys = new Set();
+      service._volatileCursors = new Map();
+      service._registerStorageKeys = () => {};
+      service._loadSyncAt = () => 0;
+      service._loadFromCache = () => [];
+      service._pauses = () => service._resourceLimitPauses;
+      service._idbStorage = idb;
+
+      let online = false;
+      const fetchCalls: { forceServer: boolean }[] = [];
+      service._fetchInitialBatch = async (_cfg: any, forceServer = false) => {
+        fetchCalls.push({ forceServer });
+        if (!online) {
+          return { items: [], fromCache: true };
+        }
+        return { items: [serverOldDoc], fromCache: false };
+      };
+
+      const listenerAttachments: { cursor: number; probeOnly: boolean; triggerServerConfirmed: () => boolean }[] = [];
+      service._setupSnapshotListener = (
+        _cfg: any,
+        cursor: number,
+        _cached: any[],
+        _onData: any,
+        _isDeleted: any,
+        _onError: any,
+        _onReady?: () => void,
+        onServerConfirmed?: () => boolean,
+        probeOnly = false
+      ) => {
+        listenerAttachments.push({
+          cursor,
+          probeOnly,
+          triggerServerConfirmed: () => Boolean(onServerConfirmed?.())
+        });
+        return () => {};
+      };
+
+      const cacheKey = `offline_seed_${mode}`;
+      const cursorKey = `offline_seed_cursor_${mode}`;
+      const emitted: any[][] = [];
+      const config = {
+        cacheKey,
+        cursorKey,
+        collectionPath: 'artifacts/app/requests'
+      };
+      const release = mode === 'singleton'
+        ? service.startSingletonListener(config, (items: any[]) => emitted.push(items))
+        : service.startListener(config, (items: any[]) => emitted.push(items));
+
+      await new Promise(resolve => setTimeout(resolve, 25));
+
+      // Phase 1 (Offline): seed returned empty fromCache=true -> NO cursor persisted, NO IDB write, probeOnly listener attached at cursor 0
+      assert.equal(fetchCalls.length, 1);
+      assert.equal(fetchCalls[0].forceServer, false);
+      assert.equal(service._volatileCursors.has(cursorKey), false, `${mode}: offline fromCache seed must NOT anchor volatile cursor`);
+      assert.equal(writtenIdb.some(w => w.key === cacheKey), false, `${mode}: offline fromCache seed must NOT persist empty cache to IDB`);
+      assert.equal(listenerAttachments.length, 1);
+      assert.equal(listenerAttachments[0].cursor, 0);
+      assert.equal(listenerAttachments[0].probeOnly, true);
+
+      // Phase 2 (Reconnect): network returns online and snapshot listener receives first server-confirmed snapshot
+      online = true;
+      const reseedTriggered = listenerAttachments[0].triggerServerConfirmed();
+      assert.equal(reseedTriggered, true, `${mode}: first server snapshot must trigger full server re-seed`);
+
+      await new Promise(resolve => setTimeout(resolve, 25));
+
+      // Server re-seed ran with forceServer=true, recovered the 30-minute-old doc, persisted its real cursor, and attached delta listener!
+      assert.equal(fetchCalls.length, 2);
+      assert.equal(fetchCalls[1].forceServer, true, `${mode}: reconnect re-seed must force server fetch`);
+      assert.equal(emitted.at(-1)?.[0]?.id, 'req-30m-old', `${mode}: must recover server doc updated 30 minutes ago`);
+      assert.equal(service._volatileCursors.get(cursorKey), thirtyMinutesAgo);
+      assert.equal(listenerAttachments.length, 2);
+      assert.equal(listenerAttachments[1].cursor, thirtyMinutesAgo);
+      assert.equal(listenerAttachments[1].probeOnly, false);
+
+      release();
+    };
+
+    await runOfflineToOnlineScenario('singleton');
+    await runOfflineToOnlineScenario('classic');
+  } finally {
+    idb.resetForTest();
+  }
 });

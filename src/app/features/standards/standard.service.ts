@@ -29,7 +29,11 @@ import {
   StandardCodeRecallReport, StandardCodeRegistry, StandardCodeEvent
 } from '../../core/models/standard.model';
 
-import { StandardCacheService }   from './services/standard-cache.service';
+import {
+  OperationalStandardSearchResult,
+  StandardCacheService,
+  StandardCodeLookupResult
+} from './services/standard-cache.service';
 import { StandardCrudService }    from './services/standard-crud.service';
 import { StandardUsageService }   from './services/standard-usage.service';
 import { StandardRequestService } from './services/standard-request.service';
@@ -111,14 +115,29 @@ export class StandardService {
   getAllStandardsFromCache(): ReferenceStandard[] {
     return this.cache.getAllStandardsFromCache();
   }
+  isOperationalStandardsCacheReady(): boolean {
+    return this.cache.isOperationalStandardsCacheReady();
+  }
+  async searchOperationalStandards(
+    rawQuery: string,
+    options?: { limit?: number; forceRefresh?: boolean }
+  ): Promise<OperationalStandardSearchResult> {
+    return this.cache.searchOperationalStandards(rawQuery, options);
+  }
+  async lookupStandardByCode(
+    rawCode: string,
+    options?: { forceRefresh?: boolean }
+  ): Promise<StandardCodeLookupResult> {
+    return this.cache.lookupStandardByCode(rawCode, options);
+  }
   get cacheVersion() {
     return this.cache.cacheVersion;
   }
   async getNearestExpiry(): Promise<ReferenceStandard | null> {
     return this.cache.getNearestExpiry();
   }
-  async getExpiryAlertSummary(windowDays = 30) {
-    return this.cache.getExpiryAlertSummary(windowDays);
+  async getExpiryAlertSummary(windowDays = 30, now?: Date) {
+    return this.cache.getExpiryAlertSummary(windowDays, now);
   }
   getCompleteCatalogueFromMemory(maxAgeMs?: number): ReferenceStandard[] | null {
     return this.cache.getCompleteCatalogueFromMemory(maxAgeMs);

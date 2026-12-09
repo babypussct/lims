@@ -20,6 +20,7 @@ import {
 import { StandardUsageService } from './standard-usage.service';
 import { ActivityEventService } from '../../../core/services/activity-event.service';
 import { hasUnreleasedCodeLifecycle, isSpecialInternalId, isValidInternalId, normalizeInternalId } from '../../../shared/utils/standard-internal-id';
+import { buildStandardSearchIndexFields } from '../../../shared/utils/standard-query';
 import { SAFE_XLSX_IMPORT_READ_OPTIONS } from '../../../shared/utils/spreadsheet-file-security';
 import {
   STANDARD_IMPORT_MAX_ATOMIC_WRITES,
@@ -355,6 +356,14 @@ export class StandardImportService {
           const safeMetadata = buildSafeImportMetadata(item.parsed, item.presentFields || []);
           const merged = { ...current, ...safeMetadata } as ReferenceStandard;
           safeMetadata.search_key = this.crud.generateSearchKey(merged);
+          Object.assign(safeMetadata, buildStandardSearchIndexFields(merged));
+          Object.assign(merged, {
+            search_key: safeMetadata.search_key,
+            search_tokens: safeMetadata.search_tokens,
+            lot_number_norm: safeMetadata.lot_number_norm,
+            product_code_norm: safeMetadata.product_code_norm,
+            cas_number_norm: safeMetadata.cas_number_norm
+          });
           batch.set(
             stdRef,
             { ...safeMetadata, lastUpdated: serverTimestamp() },
@@ -410,7 +419,8 @@ export class StandardImportService {
             }),
           );
         }
-        batch.set(stdRef, { ...item.parsed, ...lifecycleFields, _isDeleted: false, lastUpdated: serverTimestamp() });
+        const createIndexFields = buildStandardSearchIndexFields(item.parsed);
+        batch.set(stdRef, { ...item.parsed, ...createIndexFields, ...lifecycleFields, _isDeleted: false, lastUpdated: serverTimestamp() });
         if (!isSpecialInternalId(code)) {
           batch.set(this.codeRegistry.getRegistryRef(code), {
             id: code,

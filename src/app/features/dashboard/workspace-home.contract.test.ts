@@ -49,13 +49,24 @@ describe('My Workspace Home & Overview split contract', () => {
     assert.doesNotMatch(component, /DailyChecklistComponent/);
     assert.doesNotMatch(component, /DutyDashboardComponent/);
 
-    // Dedicated bounded expiry alert query (supports both STANDARD_VIEW & STANDARD_AUDIT_VIEW)
-    assert.match(component, /this\.state\.ensureApprovedRequestsListener\(\)/);
-    assert.match(component, /this\.stdService\.getExpiryAlertSummary\(30\)/);
+    // Home must NOT eagerly open the broad approvedRequests realtime listener; uses bounded TTL projection + controlled refresh instead
+    assert.doesNotMatch(component, /ensureApprovedRequestsListener\(/);
+    assert.match(component, /this\.state\.loadWorkspaceContinueBatches\(/);
+    assert.match(component, /this\.stdService\.getExpiryAlertSummary\(30/);
+    assert.match(component, /implements OnDestroy/);
+    assert.match(component, /document\.addEventListener\('visibilitychange', this\.handleControlledRefresh\)/);
+    assert.match(component, /window\.addEventListener\('focus', this\.handleControlledRefresh\)/);
+    assert.match(component, /document\.removeEventListener\('visibilitychange', this\.handleControlledRefresh\)/);
+    assert.match(component, /clearInterval\(this\.refreshCheckTimer\)/);
+    assert.match(component, /userEmail: user\?\.email/);
     assert.match(cache, /canViewStandards\(\) && !this\.auth\.canViewStandardAudit\(\)/);
+    assert.match(cache, /where\('expiry_date', '>', ''\)/);
     assert.match(cache, /where\('expiry_date', '<=', cutoffKey\)/);
     const alertQuery = cache.slice(cache.indexOf('async getExpiryAlertSummary('), cache.indexOf('private toLocalDateKey('));
     assert.match(alertQuery, /where\('status', 'in', \['AVAILABLE', 'IN_USE', 'ACTIVE'\]\)/);
+    assert.match(alertQuery, /where\('expiry_date', '>', ''\)/);
+    assert.match(alertQuery, /expiryAlertSummaryCache/);
+    assert.match(alertQuery, /expiryAlertInFlight/);
     assert.match(cache, /EXPIRY_ALERT_MAX_PAGES = 3/);
     assert.match(alertQuery, /page < this\.EXPIRY_ALERT_MAX_PAGES/);
     assert.match(alertQuery, /startAfter\(cursor\)/);
@@ -63,11 +74,15 @@ describe('My Workspace Home & Overview split contract', () => {
     assert.match(alertQuery, /snap\.metadata\.fromCache \|\| snap\.size >= this\.EXPIRY_ALERT_LIMIT/);
     assert.match(alertQuery, /summarizeStandardExpiryAlerts\(cached, windowDays, now, true\)/);
 
-    // UnifiedSearch stays live via StandardCacheService.cacheVersion & scope reset
+    // UnifiedSearch stays live via StandardCacheService.cacheVersion & bounded on-demand search (never full catalogue scan)
+    assert.doesNotMatch(search, /getCompleteCatalogue\(/);
+    assert.doesNotMatch(search, /fetchAllAndCache\(/);
     assert.match(search, /this\.stdService\.cacheVersion\(\)/);
     assert.match(search, /this\.stdService\.getCompleteCatalogueFromMemory\(\)/);
+    assert.match(search, /this\.stdService\.searchOperationalStandards\(/);
+    assert.match(search, /shouldAutoQueryStandards\(/);
     assert.match(search, /standardsSearchState/);
-    assert.match(search, /if \(scopeKey !== this\.activeScopeKey\)[\s\S]*?untracked\(\(\) => \{[\s\S]*?this\.paletteOpen\(\)[\s\S]*?this\.ensureStandardsLoadedForSearch\(\)/);
+    assert.match(search, /if \(scopeKey !== this\.activeScopeKey\)[\s\S]*?untracked\(\(\) => \{[\s\S]*?this\.paletteOpen\(\)[\s\S]*?this\.scheduleStandardsSearch\(/);
 
     // Loading state separation in WorkspaceHome template
     assert.match(template, /actionsLoading\(\)/);
@@ -315,24 +330,28 @@ describe('WorkspaceHome behavioral rules', () => {
     const approvedRequests = [
       { id: 'b-old', sopId: 's1', sopName: 'Older Batch', items: [], status: 'approved', timestamp: nowMs - 5000, createdByUid: 'u1' },
       { id: 'b-done', sopId: 's2', sopName: 'Done Batch', items: [], status: 'approved', timestamp: nowMs - 1000, createdByUid: 'u1', analysisResultSummary: { status: 'completed' } },
+      { id: 'b-done-status', sopId: 's2', sopName: 'Done Status Batch', items: [], status: 'completed', timestamp: nowMs - 800, createdByUid: 'u1' },
       { id: 'b-draft', sopId: 's3', sopName: 'Local Draft Batch', items: [], status: 'approved', timestamp: nowMs - 2000, createdByUid: 'u2' },
       { id: 'b-locked', sopId: 's4', sopName: 'Locked By Me', items: [], status: 'approved', timestamp: nowMs - 500, createdByUid: 'u2', lockedBy: 'u1' },
+      { id: 'b-locked-email', sopId: 's4', sopName: 'Locked By Email', items: [], status: 'approved', timestamp: nowMs - 400, createdByUid: 'u2', lockedBy: 'AN@LAB.TEST' },
       { id: 'b-other', sopId: 's5', sopName: 'Someone Else', items: [], status: 'approved', timestamp: nowMs, createdByUid: 'u2' }
     ] as Request[];
 
     const items = buildWorkspaceContinueItems({
       uid: 'u1',
       displayName: 'An',
+      userEmail: 'an@lab.test',
       accessContext: techContext,
       approvedRequests,
       localDraftIds: new Set(['b-draft'])
     });
 
-    assert.deepEqual(items.map(i => i.id), ['b-locked', 'b-draft', 'b-old']);
+    assert.deepEqual(items.map(i => i.id), ['b-locked-email', 'b-locked', 'b-draft', 'b-old']);
     assert.equal(items[0].statusLabel, 'Bạn đang giữ khóa');
-    assert.equal(items[1].statusLabel, 'Có bản nháp trên máy');
-    assert.equal(items[2].statusLabel, 'Chờ nhập kết quả');
-    assert.deepEqual(items[0].primaryPath, ['/results', 'b-locked']);
-    assert.equal(items[0].secondaryLinks.some(l => l.label === 'Xem mẻ'), true);
+    assert.equal(items[1].statusLabel, 'Bạn đang giữ khóa');
+    assert.equal(items[2].statusLabel, 'Có bản nháp trên máy');
+    assert.equal(items[3].statusLabel, 'Chờ nhập kết quả');
+    assert.deepEqual(items[1].primaryPath, ['/results', 'b-locked']);
+    assert.equal(items[1].secondaryLinks.some(l => l.label === 'Xem mẻ'), true);
   });
 });

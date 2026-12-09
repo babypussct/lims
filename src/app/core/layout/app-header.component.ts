@@ -244,19 +244,54 @@ import { ROUTE_TITLES } from './navigation.config';
             <kbd class="text-[10px] font-bold text-slate-400 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded-md border border-slate-200 dark:border-slate-700">ESC</kbd>
           </div>
 
-          <p class="shrink-0 px-4 pt-3 text-xs text-slate-400 dark:text-slate-500">
-            Hỗ trợ tiếng Việt không dấu, mã truy xuất, SOP, hóa chất và chất chuẩn. Nhấn Enter để mở.
-          </p>
+          <div class="shrink-0 px-4 pt-3 flex flex-wrap items-center justify-between gap-2">
+            <p class="text-xs text-slate-400 dark:text-slate-500">
+              Hỗ trợ tiếng Việt không dấu, mã truy xuất, SOP, hóa chất và chất chuẩn. Nhấn Enter để mở.
+            </p>
+            @if (unifiedSearch.canAccessRoute('standards')) {
+              <div class="inline-flex items-center rounded-lg bg-slate-100 p-0.5 text-[11px] font-semibold dark:bg-slate-800" role="tablist" aria-label="Phạm vi tìm kiếm">
+                <button
+                  type="button"
+                  role="tab"
+                  [attr.aria-selected]="unifiedSearch.searchScope() === 'all'"
+                  (click)="unifiedSearch.setSearchScope('all')"
+                  class="rounded-md px-2 py-0.5 transition"
+                  [ngClass]="unifiedSearch.searchScope() === 'all'
+                    ? 'bg-white text-indigo-600 shadow-xs dark:bg-slate-700 dark:text-indigo-300'
+                    : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'">
+                  Tất cả
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  [attr.aria-selected]="unifiedSearch.searchScope() === 'standards'"
+                  (click)="unifiedSearch.setSearchScope('standards')"
+                  class="rounded-md px-2 py-0.5 transition"
+                  [ngClass]="unifiedSearch.searchScope() === 'standards'
+                    ? 'bg-white text-indigo-600 shadow-xs dark:bg-slate-700 dark:text-indigo-300'
+                    : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'">
+                  Chất chuẩn
+                </button>
+              </div>
+            }
+          </div>
 
           @if (searchQuery().trim().length >= 2 && unifiedSearch.standardsSearchState() === 'loading') {
             <div class="shrink-0 mx-4 mt-2 flex items-center gap-2 rounded-lg bg-indigo-50 px-3 py-1.5 text-[11px] font-medium text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300">
               <i class="fa-solid fa-spinner fa-spin text-[10px]" aria-hidden="true"></i>
-              <span>Đang tải danh mục chất chuẩn để bổ sung kết quả tìm kiếm...</span>
+              <span>Đang tìm chất chuẩn phù hợp...</span>
             </div>
           } @else if (searchQuery().trim().length >= 2 && unifiedSearch.standardsSearchState() === 'error') {
             <div class="shrink-0 mx-4 mt-2 flex items-center justify-between gap-2 rounded-lg bg-amber-50 px-3 py-1.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
-              <span>Chưa tải được danh mục chất chuẩn. Các kết quả khác vẫn khả dụng.</span>
+              <span>Chưa tìm được chất chuẩn lúc này. Các kết quả khác vẫn khả dụng.</span>
               <button type="button" (click)="unifiedSearch.retryStandardsSearch()" class="shrink-0 font-bold underline hover:no-underline">Thử lại</button>
+            </div>
+          } @else if (unifiedSearch.canExpandStandardsSearch()) {
+            <div class="shrink-0 mx-4 mt-2 flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-1.5 text-[11px] text-slate-500 dark:bg-slate-800/70 dark:text-slate-400">
+              <span>Kết quả hiển thị từ chức năng, SOP và dữ liệu sẵn có.</span>
+              <button type="button" (click)="unifiedSearch.searchStandardsNow()" class="shrink-0 font-bold text-indigo-600 hover:underline dark:text-indigo-400">
+                Tìm thêm trong Chất chuẩn
+              </button>
             </div>
           }
 

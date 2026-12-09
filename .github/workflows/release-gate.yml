@@ -54,7 +54,35 @@ jobs:
           RELEASE_BASE_REF: ${{ github.event.before }}
         run: npm run release:discipline
 
+      - name: Configure UI Zero-Jump audit mode
+        id: ui-audit-config
+        run: |
+          if [ "${{ vars.LIMS_UI_AUDIT_SKIP }}" = "1" ]; then
+            echo "required=0" >> "$GITHUB_OUTPUT"
+            echo "::warning::UI Zero-Jump audit SKIPPED by repository variable LIMS_UI_AUDIT_SKIP=1."
+            {
+              echo "### UI Zero-Jump Audit"
+              echo "- Status: **SKIPPED** (\`LIMS_UI_AUDIT_SKIP=1\`)"
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "required=1" >> "$GITHUB_OUTPUT"
+            echo "UI Zero-Jump audit: STRICT Emulator mode (LIMS_UI_AUDIT_BACKEND=emulator, 0 production reads)."
+            {
+              echo "### UI Zero-Jump Audit"
+              echo "- Status: **REQUIRED** (\`LIMS_UI_AUDIT_REQUIRED=1\`, \`LIMS_UI_AUDIT_BACKEND=emulator\`)"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Setup Chrome for UI Zero-Jump audit
+        id: setup-chrome
+        if: steps.ui-audit-config.outputs.required == '1'
+        uses: browser-actions/setup-chrome@v1
+
       - name: Verify release and production build
+        env:
+          LIMS_UI_AUDIT_BACKEND: emulator
+          LIMS_UI_AUDIT_REQUIRED: ${{ steps.ui-audit-config.outputs.required }}
+          CHROME_BIN: ${{ steps.setup-chrome.outputs.chrome-path }}
         run: npm run release:verify
 
       - name: Notify Vercel deployment check

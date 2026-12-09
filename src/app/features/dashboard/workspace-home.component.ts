@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnDestroy, computed, effect, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
@@ -8,6 +8,7 @@ import { ToastService } from '../../core/services/toast.service';
 import { UnifiedSearchService } from '../../core/services/unified-search.service';
 import { WorkspacePreferencesService } from '../../core/services/workspace-preferences.service';
 import { StandardService } from '../standards/standard.service';
+import type { Request } from '../../core/models/request.model';
 import { StandardExpiryAlertSummary, summarizeStandardExpiryAlerts } from '../../shared/utils/standard-fefo';
 import {
   NAVIGATION_GROUPS,
@@ -55,7 +56,7 @@ interface ResolvedDirectoryGroup {
   imports: [CommonModule, AppButtonComponent, AppPageHeaderComponent, SkeletonComponent, WorkspaceLauncherModalComponent],
   templateUrl: './workspace-home.component.html'
 })
-export class WorkspaceHomeComponent {
+export class WorkspaceHomeComponent implements OnDestroy {
   readonly auth = inject(AuthService);
   readonly state = inject(StateService);
   readonly qrService = inject(QrGlobalService);
@@ -65,14 +66,57 @@ export class WorkspaceHomeComponent {
   private readonly router = inject(Router);
   private readonly toast = inject(ToastService);
 
+  private readonly EXPIRY_REFRESH_TTL_MS = 5 * 60_000;
+  private readonly CONTINUE_REFRESH_TTL_MS = 3 * 60_000;
+  private readonly REFRESH_CHECK_INTERVAL_MS = 60_000;
+
   readonly showAllModules = signal(false);
   readonly editingPins = signal(false);
   readonly activeLauncher = signal<WorkspaceLauncherKind | null>(null);
   readonly expiryAlertSummary = signal<StandardExpiryAlertSummary | null>(null);
   readonly standardsAlertLoading = signal(false);
+  private readonly workspaceContinueBatches = signal<Request[]>([]);
+  private readonly continueBatchesLoading = signal(false);
+  private readonly expiryRefreshTick = signal(0);
+  private readonly continueRefreshTick = signal(0);
 
   private activeUid: string | null = null;
+  private lastExpiryLoadKey: string | null = null;
+  private lastContinueLoadKey: string | null = null;
+  private lastExpiryLoadedAt = 0;
+  private lastContinueLoadedAt = 0;
+  private lastExpiryDateKey = this.toLocalDateKey(new Date());
+  private refreshCheckTimer: ReturnType<typeof setInterval> | null = null;
   private standardsLoadGeneration = 0;
+  private continueLoadGeneration = 0;
+
+  private readonly handleControlledRefresh = (): void => {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (!this.auth.currentUser()?.uid) return;
+
+    const now = Date.now();
+    const todayKey = this.toLocalDateKey(new Date(now));
+    const context = this.accessContext();
+
+    if (canAccessRouteSegment('standards', context) && !this.standardsAlertLoading()) {
+      const dayChanged = todayKey !== this.lastExpiryDateKey;
+      const ttlExpired = this.lastExpiryLoadedAt > 0 && now - this.lastExpiryLoadedAt >= this.EXPIRY_REFRESH_TTL_MS;
+      if (dayChanged || ttlExpired) {
+        this.lastExpiryDateKey = todayKey;
+        this.expiryRefreshTick.update(v => v + 1);
+      }
+    }
+
+    if (
+      canAccessRouteSegment('results', context) &&
+      !this.state.approvedRequestsReady() &&
+      !this.continueBatchesLoading()
+    ) {
+      if (this.lastContinueLoadedAt > 0 && now - this.lastContinueLoadedAt >= this.CONTINUE_REFRESH_TTL_MS) {
+        this.continueRefreshTick.update(v => v + 1);
+      }
+    }
+  };
 
   private readonly accessContext = computed<NavigationAccessContext>(() => ({
     isAdmin: this.state.isAdmin(),
@@ -81,49 +125,135 @@ export class WorkspaceHomeComponent {
   }));
 
   constructor() {
-    // Shared-device safety + cold-start hydration + in-flight invalidation on logout or permission loss.
+    // Shared-device safety + bounded hydration + in-flight invalidation on logout or permission loss.
     effect(() => {
-      const uid = this.auth.currentUser()?.uid || null;
+      const user = this.auth.currentUser();
+      const uid = user?.uid || null;
       const context = this.accessContext();
-      this.stdService.cacheVersion();
+      const cacheVersion = this.stdService.cacheVersion();
+      const deltaScope = this.auth.getDeltaCacheScope();
+      const canStandards = canAccessRouteSegment('standards', context);
+      const canResults = canAccessRouteSegment('results', context);
+      const approvedReady = this.state.approvedRequestsReady();
+      const continueRevision = this.state.workspaceContinueRevision();
+      const expiryTick = this.expiryRefreshTick();
+      const continueTick = this.continueRefreshTick();
 
       if (uid !== this.activeUid) {
         this.activeUid = uid;
+        this.lastExpiryLoadKey = null;
+        this.lastContinueLoadKey = null;
+        this.lastExpiryLoadedAt = 0;
+        this.lastContinueLoadedAt = 0;
         this.standardsLoadGeneration++;
+        this.continueLoadGeneration++;
         this.showAllModules.set(false);
         this.editingPins.set(false);
         this.activeLauncher.set(null);
         this.expiryAlertSummary.set(null);
         this.standardsAlertLoading.set(false);
+        this.workspaceContinueBatches.set([]);
+        this.continueBatchesLoading.set(false);
       }
 
       if (!uid) {
+        this.lastExpiryLoadKey = null;
+        this.lastContinueLoadKey = null;
+        this.lastExpiryLoadedAt = 0;
+        this.lastContinueLoadedAt = 0;
         this.standardsLoadGeneration++;
+        this.continueLoadGeneration++;
         this.expiryAlertSummary.set(null);
         this.standardsAlertLoading.set(false);
+        this.workspaceContinueBatches.set([]);
+        this.continueBatchesLoading.set(false);
         return;
       }
 
-      if (canAccessRouteSegment('results', context)) {
-        this.state.ensureApprovedRequestsListener();
+      if (canResults) {
+        if (approvedReady) {
+          this.continueBatchesLoading.set(false);
+        } else {
+          const continueKey = `${uid}|${deltaScope}|${continueRevision}|${continueTick}`;
+          if (continueKey !== this.lastContinueLoadKey) {
+            this.lastContinueLoadKey = continueKey;
+            void this.loadWorkspaceContinueBatches(this.readLocalDraftRequestIds(user?.email));
+          }
+        }
+      } else {
+        this.lastContinueLoadKey = null;
+        this.lastContinueLoadedAt = 0;
+        this.continueLoadGeneration++;
+        this.workspaceContinueBatches.set([]);
+        this.continueBatchesLoading.set(false);
       }
 
-      if (canAccessRouteSegment('standards', context)) {
-        void this.loadExpiryAlertSummary();
+      if (canStandards) {
+        const loadKey = `${uid}|${deltaScope}|${cacheVersion}|${expiryTick}`;
+        if (loadKey !== this.lastExpiryLoadKey) {
+          this.lastExpiryLoadKey = loadKey;
+          void this.loadExpiryAlertSummary();
+        }
       } else {
+        this.lastExpiryLoadKey = null;
+        this.lastExpiryLoadedAt = 0;
         this.standardsLoadGeneration++;
         this.expiryAlertSummary.set(null);
         this.standardsAlertLoading.set(false);
       }
     });
+
+    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.handleControlledRefresh);
+      window.addEventListener('focus', this.handleControlledRefresh);
+      this.refreshCheckTimer = setInterval(this.handleControlledRefresh, this.REFRESH_CHECK_INTERVAL_MS);
+    }
+  }
+
+  ngOnDestroy(): void {
+    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.handleControlledRefresh);
+      window.removeEventListener('focus', this.handleControlledRefresh);
+    }
+    if (this.refreshCheckTimer !== null) {
+      clearInterval(this.refreshCheckTimer);
+      this.refreshCheckTimer = null;
+    }
+    this.standardsLoadGeneration++;
+    this.continueLoadGeneration++;
+  }
+
+  private toLocalDateKey(date: Date): string {
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  }
+
+  private async loadWorkspaceContinueBatches(localDraftIds: ReadonlySet<string>): Promise<void> {
+    const generation = ++this.continueLoadGeneration;
+    this.continueBatchesLoading.set(true);
+    try {
+      const batches = await this.state.loadWorkspaceContinueBatches(localDraftIds);
+      if (generation !== this.continueLoadGeneration) return;
+      this.lastContinueLoadedAt = Date.now();
+      this.workspaceContinueBatches.set(batches);
+    } catch {
+      if (generation !== this.continueLoadGeneration) return;
+      this.workspaceContinueBatches.set([]);
+    } finally {
+      if (generation === this.continueLoadGeneration) {
+        this.continueBatchesLoading.set(false);
+      }
+    }
   }
 
   private async loadExpiryAlertSummary(): Promise<void> {
     const generation = ++this.standardsLoadGeneration;
     this.standardsAlertLoading.set(true);
     try {
-      const summary = await this.stdService.getExpiryAlertSummary(30);
+      const now = new Date();
+      const summary = await this.stdService.getExpiryAlertSummary(30, now);
       if (generation !== this.standardsLoadGeneration) return;
+      this.lastExpiryLoadedAt = now.getTime();
+      this.lastExpiryDateKey = this.toLocalDateKey(now);
       this.expiryAlertSummary.set(summary);
     } catch {
       if (generation !== this.standardsLoadGeneration) return;
@@ -142,7 +272,8 @@ export class WorkspaceHomeComponent {
   readonly continueLoading = computed(() =>
     !!this.auth.currentUser()?.uid &&
     canAccessRouteSegment('results', this.accessContext()) &&
-    !this.state.approvedRequestsReady()
+    !this.state.approvedRequestsReady() &&
+    this.continueBatchesLoading()
   );
 
   /** Zone 2: Action items (things the user needs to act on + things waiting on others). */
@@ -172,11 +303,15 @@ export class WorkspaceHomeComponent {
   /** Zone 3: Continue Working (recent in-progress batches & user-scoped local drafts). */
   readonly continueItems = computed<WorkspaceContinueItem[]>(() => {
     const user = this.auth.currentUser();
+    const sourceBatches = this.state.approvedRequestsReady()
+      ? this.state.approvedRequests()
+      : this.workspaceContinueBatches();
     return buildWorkspaceContinueItems({
       uid: user?.uid,
       displayName: user?.displayName,
+      userEmail: user?.email,
       accessContext: this.accessContext(),
-      approvedRequests: this.state.approvedRequests(),
+      approvedRequests: sourceBatches,
       localDraftIds: this.readLocalDraftRequestIds(user?.email)
     });
   });

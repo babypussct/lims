@@ -113,8 +113,8 @@
           <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800 dark:border-amber-800/50 dark:bg-amber-950/40 dark:text-amber-300">
             <span>
               {{ standardsLoadState() === 'partial'
-                ? 'Danh mục chất chuẩn đang dùng bản đệm cục bộ, có thể chưa đầy đủ.'
-                : 'Chưa thể tải danh mục chất chuẩn lúc này.' }}
+                ? 'Không kết nối được máy chủ; đang hiển thị các chất chuẩn sẵn có trên máy.'
+                : 'Chưa thể tra cứu chất chuẩn lúc này.' }}
             </span>
             <div class="flex items-center gap-2">
               <button type="button" (click)="retryLoadStandards()" class="font-bold underline hover:no-underline">Thử lại</button>
@@ -242,12 +242,24 @@
               </button>
             } @empty {
               <div class="rounded-xl border border-dashed border-slate-200 px-4 py-6 text-center text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400 space-y-2">
-                <p>Không tìm thấy chất chuẩn phù hợp trong danh mục đã tải.</p>
+                @if (query().trim().length < 2 && !hasWarmStandardsCache()) {
+                  <p class="font-semibold text-slate-700 dark:text-slate-200">Nhập ít nhất 2 ký tự (tên chuẩn, mã nội bộ, số lô, CAS) hoặc bấm Quét QR để tìm nhanh.</p>
+                } @else {
+                  <p>Không tìm thấy chất chuẩn phù hợp.</p>
+                }
+                @if (query().trim().length >= 2 && standardsLoadState() !== 'loading') {
+                  <button
+                    type="button"
+                    (click)="retryLoadStandards()"
+                    class="mr-3 font-bold text-slate-600 hover:text-indigo-600 hover:underline dark:text-slate-300 dark:hover:text-indigo-400">
+                    Tìm lại trên máy chủ
+                  </button>
+                }
                 <button
                   type="button"
                   (click)="openStandardsDirectoryWithQuery()"
                   class="font-bold text-indigo-600 hover:underline dark:text-indigo-400">
-                  Tìm tiếp trong Danh mục Chất chuẩn →
+                  Mở Danh mục Chất chuẩn →
                 </button>
               </div>
             }

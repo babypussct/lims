@@ -2,14 +2,14 @@
   "$schema": "./node_modules/@angular/service-worker/config/schema.json",
   "index": "/index.html",
   "appData": {
-    "version": "v26.12.09-b02",
-    "title": "Tra cứu phiếu kết quả theo mã mẫu và đăng xuất Google Drive an toàn hơn",
+    "version": "v26.12.09-b03",
+    "title": "Tìm kiếm chất chuẩn và mở lại mẻ phân tích chính xác hơn",
     "features": [
-      "Tìm phiếu kết quả đã công bố theo mã số mẫu chính xác trong khoảng ngày đã chọn.",
-      "Mở PDF nguồn hoặc xem mẻ phân tích và lịch sử công bố ngay từ danh sách tra cứu.",
-      "Tăng cường bảo vệ quyền truy cập Google Drive khi đăng xuất, đặc biệt trên máy dùng chung.",
-      "Trong Tra cứu kết quả, chọn Theo mẫu đã công bố, nhập mã mẫu và khoảng ngày tối đa 90 ngày để tìm các phiếu công bố hiện hành.",
-      "Hiển thị riêng từng mẻ và lần chạy lại, phiên bản phiếu, SOP, ngày công bố và trạng thái cần cập nhật."
+      "Tìm chất chuẩn theo tên, mã lô, mã sản phẩm và CAS, đồng thời hạn chế việc tải dữ liệu không cần thiết.",
+      "Hiển thị đúng các mẻ đang thực hiện của người dùng trên Trang chủ.",
+      "Cải thiện độ tin cậy của dữ liệu khi mất mạng và kết nối trở lại.",
+      "Chọn phạm vi Chất chuẩn trong tìm kiếm chung hoặc bấm Tìm thêm trong Chất chuẩn khi cần.",
+      "Tự làm mới các cảnh báo chất chuẩn sắp hết hạn và mẻ đang thực hiện khi quay lại Trang chủ hoặc sang ngày mới."
     ]
   },
   "assetGroups": [

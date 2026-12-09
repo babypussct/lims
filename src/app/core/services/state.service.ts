@@ -121,6 +121,19 @@ export class StateService implements OnDestroy {
   allStandardRequests = signal<StandardRequest[]>([]);
   approvedRequests = signal<Request[]>([]);
   approvedRequestsReady = signal<boolean>(false);
+  workspaceContinueRevision = signal<number>(0);
+
+  private readonly WORKSPACE_CONTINUE_BATCH_LIMIT = 25;
+  private readonly WORKSPACE_CONTINUE_CACHE_TTL_MS = 3 * 60_000;
+  private workspaceContinueCacheGeneration = 0;
+  private workspaceContinueCache: {
+    scope: string;
+    draftKey: string;
+    loadedAt: number;
+    items: Request[];
+  } | null = null;
+  private workspaceContinueInFlight: Promise<Request[]> | null = null;
+  private workspaceContinueInFlightKey: string | null = null;
 
   private get inventoryDeltaCacheKey(): string {
     return buildScopedDeltaKey(
@@ -193,6 +206,7 @@ export class StateService implements OnDestroy {
    */
   publishRequestChanges(changed: Request[], deletedIds: string[] = []): void {
     this.invalidateApprovedHistoryRangeCache();
+    this.invalidateWorkspaceContinueCache(true);
     const changedIds = new Set(changed.map(request => request.id));
     const deleted = new Set(deletedIds);
 
@@ -285,7 +299,7 @@ export class StateService implements OnDestroy {
     protectedAdmin: boolean;
   }>>(new Map());
 
-  systemVersion = signal<string>('v26.12.09-b02');
+  systemVersion = signal<string>('v26.12.09-b03');
   maintenanceMode = signal<boolean>(false);
   maintenanceMessage = signal<string>('Hệ thống đang được bảo trì. Vui lòng quay lại sau ít phút.');
   maintenanceScheduledTime = signal<string | null>(null);
@@ -453,6 +467,7 @@ export class StateService implements OnDestroy {
     this.approvedHistoryRequests.clear();
     this.approvedHistoryLoads.clear();
     this.invalidateApprovedHistoryRangeCache();
+    this.invalidateWorkspaceContinueCache(false);
     if (this.sysConfigSub) {
       this.sysConfigSub();
       this.sysConfigSub = undefined;
@@ -551,6 +566,7 @@ export class StateService implements OnDestroy {
     // listen globally by lastUpdated so pending -> approved/rejected transitions
     // remove stale cached rows without rereading up to 100 pending docs/login.
     if (this.auth.hasPermission('sop_view') || this.auth.hasPermission('batch_run')) {
+      let prevPendingIds: string | null = null;
       const reqSub = this.deltaSync.startSingletonListener<Request>({
         cacheKey: this.pendingRequestsDeltaCacheKey,
         cursorKey: buildScopedDeltaKey(
@@ -571,6 +587,12 @@ export class StateService implements OnDestroy {
       }, (items) => {
         if (!isCurrentInit()) return;
         this.requests.set(items);
+        const nextPendingIds = items.map(r => r.id).sort().join(',');
+        if (prevPendingIds !== null && prevPendingIds !== nextPendingIds) {
+          // A pending batch transitioned (e.g. approved remotely) -> refresh Home continue cache.
+          this.invalidateWorkspaceContinueCache(true);
+        }
+        prevPendingIds = nextPendingIds;
       });
       addListener(reqSub);
     }
@@ -872,6 +894,211 @@ export class StateService implements OnDestroy {
         (timestampToMillis(a.approvedAt ?? a.timestamp ?? a.lastUpdated) ?? 0)
       )
     );
+  }
+
+  private invalidateWorkspaceContinueCache(bumpRevision: boolean): void {
+    this.workspaceContinueCacheGeneration = (this.workspaceContinueCacheGeneration ?? 0) + 1;
+    this.workspaceContinueCache = null;
+    this.workspaceContinueInFlight = null;
+    this.workspaceContinueInFlightKey = null;
+    if (bumpRevision) {
+      this.workspaceContinueRevision?.update(v => v + 1);
+    }
+  }
+
+  /**
+   * Lightweight user-scoped projection for Workspace Home "Tiếp tục công việc".
+   * Avoids opening a second broad realtime `onSnapshot` listener on `requests`
+   * when visiting Home and avoids global top-N truncation that could hide a
+   * user's open batch behind newer colleague batches. Queries only the current
+   * user's created/locked/legacy batches plus all local draft IDs, aligned with
+   * Firestore Rules (`sop_view`, non-audit mode), with 3-minute TTL caching,
+   * in-flight deduplication, and generation guards against invalidation races.
+   */
+  async loadWorkspaceContinueBatches(
+    localDraftIds?: ReadonlySet<string>,
+    options?: { forceRefresh?: boolean }
+  ): Promise<Request[]> {
+    const user = this.auth.currentUser();
+    if (!user || this.auth.isStandardAuditMode?.() || !this.auth.hasPermission('sop_view')) {
+      return [];
+    }
+
+    if (this.approvedRequestsReady()) {
+      return [...this.approvedRequests()];
+    }
+
+    const scope = this.auth.getDeltaCacheScope();
+    const draftIds = [...new Set([...(localDraftIds ?? [])].map(id => String(id || '').trim()).filter(Boolean))].sort();
+    const draftKey = draftIds.join(',');
+    const requestKey = `${scope}|${draftKey}`;
+    const ttlMs = this.WORKSPACE_CONTINUE_CACHE_TTL_MS ?? 3 * 60_000;
+
+    if (
+      !options?.forceRefresh &&
+      this.workspaceContinueCache &&
+      this.workspaceContinueCache.scope === scope &&
+      this.workspaceContinueCache.draftKey === draftKey &&
+      Date.now() - this.workspaceContinueCache.loadedAt < ttlMs
+    ) {
+      return [...this.workspaceContinueCache.items];
+    }
+
+    if (!options?.forceRefresh && this.workspaceContinueInFlight && this.workspaceContinueInFlightKey === requestKey) {
+      return this.workspaceContinueInFlight;
+    }
+
+    const initGeneration = this.initGeneration;
+    const capturedCacheGen = this.workspaceContinueCacheGeneration ?? 0;
+    const load = (async (): Promise<Request[]> => {
+      try {
+        const { items, fromCache } = await this.fetchWorkspaceContinueProjection(draftIds, user);
+        if (initGeneration !== this.initGeneration || scope !== this.auth.getDeltaCacheScope()) {
+          return [];
+        }
+        const filtered = items
+          .filter(request => request?.id && this.isApprovedRequest(request) && !request._isDeleted)
+          .sort((a, b) =>
+            (timestampToMillis(b.lastUpdated ?? b.approvedAt ?? b.timestamp) ?? 0) -
+            (timestampToMillis(a.lastUpdated ?? a.approvedAt ?? a.timestamp) ?? 0)
+          );
+        if (
+          !fromCache &&
+          capturedCacheGen === (this.workspaceContinueCacheGeneration ?? 0) &&
+          initGeneration === this.initGeneration &&
+          scope === this.auth.getDeltaCacheScope()
+        ) {
+          this.workspaceContinueCache = {
+            scope,
+            draftKey,
+            loadedAt: Date.now(),
+            items: filtered
+          };
+        }
+        return [...filtered];
+      } catch (error) {
+        console.warn('[StateService] bounded workspace continue batches load failed:', error);
+        return [];
+      }
+    })();
+
+    this.workspaceContinueInFlight = load;
+    this.workspaceContinueInFlightKey = requestKey;
+    try {
+      return await load;
+    } finally {
+      if (this.workspaceContinueInFlight === load) {
+        this.workspaceContinueInFlight = null;
+        this.workspaceContinueInFlightKey = null;
+      }
+    }
+  }
+
+  protected async fetchWorkspaceContinueProjection(
+    draftIds: readonly string[],
+    user?: Pick<UserProfile, 'uid' | 'displayName' | 'email'> | null
+  ): Promise<{ items: Request[]; fromCache: boolean }> {
+    const activeUser = user ?? this.auth.currentUser();
+    const uid = activeUser?.uid?.trim() || '';
+    const legacyOwnerName = activeUser?.displayName?.trim() || '';
+    const email = activeUser?.email?.trim() || '';
+    const requestsPath = `artifacts/${this.fb.APP_ID}/requests`;
+    const colRef = collection(this.fb.db, requestsPath);
+    const batchLimit = this.WORKSPACE_CONTINUE_BATCH_LIMIT ?? 25;
+
+    const byId = new Map<string, Request>();
+    let fromCache = false;
+
+    const recordSnap = (snap: QuerySnapshot): void => {
+      this.readMonitor?.record?.('getDocs', requestsPath, snap.size, {
+        phase: 'page',
+        fromCache: snap.metadata.fromCache
+      });
+      if (snap.metadata.fromCache) fromCache = true;
+      snap.forEach(d => {
+        const req = { id: d.id, ...d.data() } as Request;
+        byId.set(req.id, req);
+      });
+    };
+
+    const runWithMissingIndexFallback = async (
+      primary: Query,
+      fallbacks: () => Query[],
+      allowEmptyFallback = false
+    ): Promise<void> => {
+      try {
+        const snap = await getDocs(primary);
+        recordSnap(snap);
+        if (allowEmptyFallback && snap.empty && !snap.metadata.fromCache) {
+          const fallbackSnaps = await Promise.all(fallbacks().map(q => getDocs(q)));
+          fallbackSnaps.forEach(recordSnap);
+        }
+      } catch (error: any) {
+        const code = String(error?.code || '');
+        const msg = String(error?.message || '').toLowerCase();
+        if (code === 'failed-precondition' || msg.includes('requires an index')) {
+          const fallbackSnaps = await Promise.all(fallbacks().map(q => getDocs(q)));
+          fallbackSnaps.forEach(recordSnap);
+          return;
+        }
+        throw error;
+      }
+    };
+
+    const primaryTasks: Promise<void>[] = [];
+
+    // 1. Batches created by current user (never hidden by newer colleague batches)
+    if (uid) {
+      primaryTasks.push(
+        runWithMissingIndexFallback(
+          query(colRef, where('createdByUid', '==', uid), orderBy('lastUpdated', 'desc'), limit(batchLimit)),
+          () => [
+            query(colRef, where('createdByUid', '==', uid), where('status', '==', 'draft'), limit(20)),
+            query(colRef, where('createdByUid', '==', uid), where('status', '==', 'approved'), limit(batchLimit))
+          ],
+          true
+        )
+      );
+    }
+
+    // 2. Batches actively locked by current user (matches uid or email written by result-entry)
+    const lockIdentifiers = [...new Set([uid, email, email.toLowerCase()].filter(Boolean))];
+    if (lockIdentifiers.length > 0) {
+      primaryTasks.push(
+        getDocs(query(colRef, where('lockedBy', 'in', lockIdentifiers), limit(20))).then(recordSnap)
+      );
+    }
+
+    // 3. Legacy batches without `createdByUid` (owned by `user == legacyOwnerName`).
+    // Bounded to at most 10 recent docs so a newer legacy batch is never hidden
+    // behind older local drafts or colleague activity.
+    if (legacyOwnerName) {
+      primaryTasks.push(
+        runWithMissingIndexFallback(
+          query(colRef, where('user', '==', legacyOwnerName), orderBy('lastUpdated', 'desc'), limit(10)),
+          () => [
+            query(colRef, where('user', '==', legacyOwnerName), where('status', '==', 'draft'), limit(10)),
+            query(colRef, where('user', '==', legacyOwnerName), where('status', '==', 'approved'), limit(10))
+          ],
+          true
+        )
+      );
+    }
+
+    await Promise.all(primaryTasks);
+
+    // 4. ALL local draft IDs (chunked by Firestore's 30-item `in` limit — never truncated to 5)
+    const missingDraftIds = draftIds.filter(id => id && !byId.has(id));
+    if (missingDraftIds.length > 0) {
+      const draftTasks: Promise<void>[] = [];
+      for (let i = 0; i < missingDraftIds.length; i += 30) {
+        const chunk = missingDraftIds.slice(i, i + 30);
+        draftTasks.push(getDocs(query(colRef, where(documentId(), 'in', chunk))).then(recordSnap));
+      }
+      await Promise.all(draftTasks);
+    }
+
+    return { items: [...byId.values()], fromCache };
   }
 
   mergeApprovedHistoryPage(requests: readonly Request[], startDate: string, endDate: string, basis: RequestDateBasis = 'analysisDate'): void {
