@@ -1,10 +1,36 @@
-import { Injectable, signal } from '@angular/core';
+import { inject, Injectable, signal } from '@angular/core';
 import { environment } from '../../../environments/environment';
+import { ToastService } from './toast.service';
 
 // Declare global Google Identity Services type
 declare const google: any;
 
 const GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client';
+const PENDING_REVOKE_WARNING_KEY = '__gd_pending_revoke_warning';
+const LOGOUT_REQUEST_TIMEOUT_MS = 4000;
+const UNCONFIRMED_REVOKE_WARNING =
+  'Đã xóa cookie phiên Google Drive tại máy chủ và dữ liệu cục bộ, nhưng chưa xác nhận được việc thu hồi token tại Google. Hãy kiểm tra và thu hồi thủ công trong tài khoản Google nếu cần.';
+const UNCONFIRMED_LOGOUT_WARNING =
+  'Đã xóa dữ liệu Google Drive cục bộ trên trình duyệt, nhưng không thể xác nhận với máy chủ việc xóa cookie phiên và thu hồi quyền Google. Hãy đăng xuất lại khi có kết nối ổn định hoặc thu hồi thủ công trong tài khoản Google.';
+
+export interface GoogleDriveLogoutResult {
+  revoked: boolean;
+  failedCount: number;
+  serverCookiesClearedConfirmed: boolean;
+}
+
+export interface ClearGoogleDriveSessionOptions {
+  deferToastOnReload?: boolean;
+  timeoutMs?: number;
+}
+
+function resolveOptionalToastService(): ToastService | null {
+  try {
+    return inject(ToastService, { optional: true });
+  } catch {
+    return null;
+  }
+}
 
 @Injectable({ providedIn: 'root' })
 export class GoogleDriveService {
@@ -46,10 +72,26 @@ export class GoogleDriveService {
     }
   }
 
+  private readonly toast = resolveOptionalToastService();
+
   constructor() {
+      const hasSessionStorage = typeof sessionStorage !== 'undefined';
+      if (hasSessionStorage) {
+          const pendingWarning = sessionStorage.getItem(PENDING_REVOKE_WARNING_KEY);
+          if (pendingWarning) {
+              sessionStorage.removeItem(PENDING_REVOKE_WARNING_KEY);
+              this.toast?.showEvent({
+                  message: pendingWarning,
+                  type: 'warning',
+                  persistent: true,
+                  dedupeKey: 'google-oauth-revoke-unconfirmed',
+              });
+          }
+      }
+
       // Restore token from session storage (potentially saved by redirect auth)
-      const savedToken = sessionStorage.getItem('__gd_token');
-      const savedExpiry = sessionStorage.getItem('__gd_expiry');
+      const savedToken = hasSessionStorage ? sessionStorage.getItem('__gd_token') : null;
+      const savedExpiry = hasSessionStorage ? sessionStorage.getItem('__gd_expiry') : null;
       if (savedToken && savedExpiry) {
           const expiry = parseInt(savedExpiry);
           if (Date.now() < expiry) {
@@ -73,18 +115,87 @@ export class GoogleDriveService {
       console.log('[GoogleDrive] Access token saved from external source.');
   }
 
-  clearSession(): void {
+  async clearSession(options: ClearGoogleDriveSessionOptions = {}): Promise<GoogleDriveLogoutResult> {
+      const hasSessionStorage = typeof sessionStorage !== 'undefined';
+      const storedToken = hasSessionStorage ? (sessionStorage.getItem('__gd_token') || '').trim() : '';
+      const memoryToken = (this.accessToken || '').trim();
+      const clientTokens = [...new Set([memoryToken, storedToken].filter(Boolean))];
+
       this.accessToken = '';
       this.tokenExpiry = 0;
       this.isAuthenticated.set(false);
-      sessionStorage.removeItem('__gd_token');
-      sessionStorage.removeItem('__gd_expiry');
-      fetch('/api/oauth/google/logout', {
-          method: 'POST',
-          credentials: 'same-origin',
-          keepalive: true
-      }).catch(() => undefined);
+      if (hasSessionStorage) {
+          sessionStorage.removeItem('__gd_token');
+          sessionStorage.removeItem('__gd_expiry');
+          sessionStorage.removeItem(PENDING_REVOKE_WARNING_KEY);
+      }
       console.log('[GoogleDrive] Session cleared.');
+
+      const warnUnconfirmed = (message: string) => {
+          if (options.deferToastOnReload && hasSessionStorage) {
+              sessionStorage.setItem(PENDING_REVOKE_WARNING_KEY, message);
+          }
+          this.toast?.showEvent({
+              message,
+              type: 'warning',
+              persistent: true,
+              dedupeKey: 'google-oauth-revoke-unconfirmed',
+          });
+      };
+
+      const fallbackFailures = Math.max(1, clientTokens.length);
+      const timeoutMs = options.timeoutMs ?? LOGOUT_REQUEST_TIMEOUT_MS;
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timeoutId = controller && timeoutMs > 0
+          ? setTimeout(() => controller.abort(), timeoutMs)
+          : null;
+
+      try {
+          const response = await fetch('/api/oauth/google/logout', {
+              method: 'POST',
+              credentials: 'same-origin',
+              keepalive: true,
+              ...(controller ? { signal: controller.signal } : {}),
+              ...(clientTokens.length
+                  ? {
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ clientTokens }),
+                  }
+                  : {}),
+          });
+          if (!response.ok || response.status === 204) {
+              console.warn(`[GoogleDrive] OAuth logout returned HTTP ${response.status}; revocation and server cookie clearing unconfirmed.`);
+              warnUnconfirmed(UNCONFIRMED_LOGOUT_WARNING);
+              return { revoked: false, failedCount: fallbackFailures, serverCookiesClearedConfirmed: false };
+          }
+
+          const payload = await response.json().catch(() => null) as {
+              revoked?: unknown;
+              failedCount?: unknown;
+          } | null;
+          if (!payload || typeof payload !== 'object') {
+              console.warn('[GoogleDrive] OAuth logout returned an invalid JSON payload.');
+              warnUnconfirmed(UNCONFIRMED_LOGOUT_WARNING);
+              return { revoked: false, failedCount: fallbackFailures, serverCookiesClearedConfirmed: false };
+          }
+
+          const failedCount = typeof payload.failedCount === 'number' && Number.isFinite(payload.failedCount)
+              ? payload.failedCount
+              : (payload.revoked === false ? fallbackFailures : 0);
+          const revoked = payload.revoked === true && failedCount === 0;
+          if (!revoked) {
+              console.warn(`[GoogleDrive] OAuth token revocation incomplete (failedCount: ${failedCount}).`);
+              warnUnconfirmed(UNCONFIRMED_REVOKE_WARNING);
+          }
+          return { revoked, failedCount, serverCookiesClearedConfirmed: true };
+      } catch (error) {
+          const errorName = error instanceof Error ? error.name : 'UnknownError';
+          console.warn(`[GoogleDrive] OAuth logout request failed: ${errorName}`);
+          warnUnconfirmed(UNCONFIRMED_LOGOUT_WARNING);
+          return { revoked: false, failedCount: fallbackFailures, serverCookiesClearedConfirmed: false };
+      } finally {
+          if (timeoutId !== null) clearTimeout(timeoutId);
+      }
   }
 
   /** Whether tokenClient is ready to accept a synchronous requestAccessToken call */

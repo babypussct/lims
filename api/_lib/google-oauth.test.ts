@@ -15,6 +15,7 @@ import {
   type OAuthState,
 } from './google-oauth.js';
 import { createGoogleOAuthStartHandler } from '../oauth/google/start.js';
+import { createGoogleOAuthLogoutHandler } from '../oauth/google/logout.js';
 import { getBackupDriveAccess } from './backup-drive.js';
 
 function withOAuthEnv<T>(fn: () => Promise<T>): Promise<T> {
@@ -238,5 +239,160 @@ test('getBackupDriveAccess binds browser backup OAuth session to the authorizing
     const legacyReq = { headers: { cookie: legacyCookie }, query: {} } as VercelRequest;
     assert.equal(await getBackupDriveAccess(legacyReq, mockRes().res, 'admin-uid-1'), null);
     assert.equal(await getValidGoogleSession(legacyReq, mockRes().res), null);
+  });
+});
+
+test('POST /api/oauth/google/logout clears all 3 cookies and reports revocation outcomes without logging tokens', async () => {
+  await withOAuthEnv(async () => {
+    const driveToken = 'secret-drive-refresh-token-123';
+    const backupToken = 'secret-backup-refresh-token-456';
+    const driveCookie = cookieHeader(GOOGLE_SESSION_COOKIE, encryptCookie({
+      accessToken: 'drive-access',
+      refreshToken: driveToken,
+      expiresAt: Date.now() + 600_000,
+      scope: DRIVE_SCOPES,
+      mode: 'drive',
+    }), 3600).split(';')[0];
+    const backupCookie = cookieHeader(GOOGLE_BACKUP_SESSION_COOKIE, encryptCookie({
+      accessToken: 'backup-access',
+      refreshToken: backupToken,
+      expiresAt: Date.now() + 600_000,
+      scope: BACKUP_OAUTH_SCOPES,
+      mode: 'backup',
+      actorUid: 'admin-uid-1',
+    }), 3600).split(';')[0];
+    const dualReq = {
+      method: 'POST',
+      headers: { cookie: `${driveCookie}; ${backupCookie}` },
+      query: {},
+    } as VercelRequest;
+
+    const assertClearedCookies = (headers: Map<string, string | string[]>) => {
+      const setCookies = headers.get('set-cookie');
+      assert.ok(Array.isArray(setCookies));
+      assert.equal(setCookies.length, 3);
+      for (const name of [GOOGLE_SESSION_COOKIE, GOOGLE_BACKUP_SESSION_COOKIE, GOOGLE_STATE_COOKIE]) {
+        assert.ok(setCookies.some(cookie => cookie.startsWith(`${name}=;`) && cookie.includes('Max-Age=0')));
+      }
+      assert.equal(headers.get('cache-control'), 'no-store');
+    };
+
+    // 1. All tokens revoked cleanly (and token sent in POST body, not URL)
+    const sentBodies: string[] = [];
+    const okHandler = createGoogleOAuthLogoutHandler({
+      fetchImpl: async (input, init) => {
+        assert.equal(String(input), 'https://oauth2.googleapis.com/revoke');
+        sentBodies.push(String(init?.body || ''));
+        return new Response('', { status: 200 });
+      },
+    });
+    const okRes = mockRes();
+    await okHandler(dualReq, okRes.res);
+    assert.equal(okRes.state.statusCode, 200);
+    assert.deepEqual(okRes.state.body, { revoked: true, failedCount: 0 });
+    assertClearedCookies(okRes.headers);
+    assert.deepEqual(sentBodies, [`token=${driveToken}`, `token=${backupToken}`]);
+
+    // 2. Expired / already-revoked token (400 invalid_token) is distinguished from failure
+    const invalidHandler = createGoogleOAuthLogoutHandler({
+      fetchImpl: async () => new Response(JSON.stringify({ error: 'invalid_token' }), { status: 400 }),
+    });
+    const invalidRes = mockRes();
+    await invalidHandler({
+      method: 'POST',
+      headers: { cookie: driveCookie },
+      query: {},
+    } as VercelRequest, invalidRes.res);
+    assert.equal(invalidRes.state.statusCode, 200);
+    assert.deepEqual(invalidRes.state.body, { revoked: true, failedCount: 0, alreadyInvalidCount: 1 });
+    assertClearedCookies(invalidRes.headers);
+
+    const warnLogs: string[] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnLogs.push(args.map(String).join(' '));
+    };
+    try {
+      // 3. Partial failure: first succeeds, second fails with HTTP 503
+      let callIndex = 0;
+      const partialHandler = createGoogleOAuthLogoutHandler({
+        fetchImpl: async () => (++callIndex === 1
+          ? new Response('', { status: 200 })
+          : new Response(JSON.stringify({ error: 'temporarily_unavailable' }), { status: 503 })),
+      });
+      const partialRes = mockRes();
+      await partialHandler(dualReq, partialRes.res);
+      assert.equal(partialRes.state.statusCode, 200);
+      assert.deepEqual(partialRes.state.body, { revoked: false, failedCount: 1 });
+      assertClearedCookies(partialRes.headers);
+
+      // 4. Total failure + network error without leaking tokens into logs
+      let totalIndex = 0;
+      const totalFailHandler = createGoogleOAuthLogoutHandler({
+        fetchImpl: async () => {
+          totalIndex++;
+          if (totalIndex === 1) return new Response('upstream error', { status: 500 });
+          throw new Error(`connect ECONNRESET while revoking ${backupToken}`);
+        },
+      });
+      const totalFailRes = mockRes();
+      await totalFailHandler(dualReq, totalFailRes.res);
+      assert.equal(totalFailRes.state.statusCode, 200);
+      assert.deepEqual(totalFailRes.state.body, { revoked: false, failedCount: 2 });
+      assertClearedCookies(totalFailRes.headers);
+    } finally {
+      console.warn = originalWarn;
+    }
+
+    assert.ok(warnLogs.length >= 3);
+    for (const line of warnLogs) {
+      assert.equal(line.includes(driveToken), false);
+      assert.equal(line.includes(backupToken), false);
+    }
+
+    // 5. Client-only GIS access token passed via body (no OAuth cookies)
+    const clientOnlyToken = 'gis-client-only-token-789';
+    const clientBodies: string[] = [];
+    const clientOnlyHandler = createGoogleOAuthLogoutHandler({
+      fetchImpl: async (_input, init) => {
+        clientBodies.push(String(init?.body || ''));
+        return new Response('', { status: 200 });
+      },
+    });
+    const clientOnlyRes = mockRes();
+    await clientOnlyHandler({
+      method: 'POST',
+      headers: {},
+      query: {},
+      body: { clientTokens: [clientOnlyToken, clientOnlyToken] },
+    } as VercelRequest, clientOnlyRes.res);
+    assert.equal(clientOnlyRes.state.statusCode, 200);
+    assert.deepEqual(clientOnlyRes.state.body, { revoked: true, failedCount: 0 });
+    assert.deepEqual(clientBodies, [`token=${clientOnlyToken}`]);
+    assertClearedCookies(clientOnlyRes.headers);
+
+    const clientFailLogs: string[] = [];
+    console.warn = (...args: unknown[]) => {
+      clientFailLogs.push(args.map(String).join(' '));
+    };
+    try {
+      const clientFailHandler = createGoogleOAuthLogoutHandler({
+        fetchImpl: async () => new Response('upstream unavailable', { status: 503 }),
+      });
+      const clientFailRes = mockRes();
+      await clientFailHandler({
+        method: 'POST',
+        headers: {},
+        query: {},
+        body: JSON.stringify({ clientTokens: [clientOnlyToken] }),
+      } as VercelRequest, clientFailRes.res);
+      assert.equal(clientFailRes.state.statusCode, 200);
+      assert.deepEqual(clientFailRes.state.body, { revoked: false, failedCount: 1 });
+      assertClearedCookies(clientFailRes.headers);
+    } finally {
+      console.warn = originalWarn;
+    }
+    assert.equal(clientFailLogs.length, 1);
+    assert.equal(clientFailLogs[0].includes(clientOnlyToken), false);
   });
 });

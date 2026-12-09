@@ -19,6 +19,28 @@ export interface ExplorerPublication {
   sourceKind: 'pdf-only' | 'published-values';
 }
 
+export interface ExplorerSamplePublication {
+  rowKey: string;
+  sampleCode: string;
+  requestId: string;
+  batchCode: string;
+  sopId: string;
+  sopName: string;
+  analyst: string;
+  effectiveDate: string | null;
+  dateSource: DateSource | null;
+  ownerRequestId: string;
+  isMasterPublication: boolean;
+  seriesId: string | null;
+  groupLabel?: string;
+  version: number | null;
+  publishedAt: string | null;
+  pdfUrl: string | null;
+  stale: boolean;
+  sampleCount: number;
+  sourceKind: 'pdf-only' | 'published-values';
+}
+
 export function object(value: unknown): RecordData {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as RecordData : {};
 }
@@ -74,6 +96,15 @@ export function effectiveDate(data: RecordData): EffectiveDate | null {
 
 export function reportableSamples(data: RecordData): string[] {
   return [...new Set(strings(data['sampleList']).filter(s => s.length > 0 && !s.startsWith('QC_')))];
+}
+
+export function normalizeSampleCode(value: string): string {
+  return value.trim().toLocaleLowerCase('vi');
+}
+
+export function hasExactSample(data: RecordData, normalizedSample: string): boolean {
+  if (!normalizedSample) return false;
+  return reportableSamples(data).some(sample => normalizeSampleCode(sample) === normalizedSample);
 }
 
 export function masterMembers(id: string, data: RecordData, maxChildren: number): string[] | null {
@@ -168,6 +199,37 @@ export function publication(owner: string, series: string | null, historyId: str
     stale: data['status'] === 'stale' || data['allReportStatus'] === 'stale',
     ...(data['status'] === 'archived' ? { archived: true } : {}),
     sourceKind: 'pdf-only',
+  };
+}
+
+export function samplePublicationRow(
+  batch: ReturnType<typeof batchItem>,
+  pub: ExplorerPublication,
+  normalizedSample: string,
+  isMaster = false
+): ExplorerSamplePublication | null {
+  const matchedSample = pub.samples.find(sample => normalizeSampleCode(sample) === normalizedSample);
+  if (!matchedSample) return null;
+  return {
+    rowKey: JSON.stringify([pub.ownerRequestId, pub.seriesId, pub.version, pub.pdfUrl]),
+    sampleCode: matchedSample,
+    requestId: batch.requestId,
+    batchCode: batch.batchCode,
+    sopId: batch.sopId,
+    sopName: batch.sopName,
+    analyst: batch.analyst,
+    effectiveDate: batch.effectiveDate,
+    dateSource: batch.dateSource,
+    ownerRequestId: pub.ownerRequestId,
+    isMasterPublication: isMaster || pub.ownerRequestId !== batch.requestId,
+    seriesId: pub.seriesId,
+    ...(pub.groupLabel ? { groupLabel: pub.groupLabel } : {}),
+    version: pub.version,
+    publishedAt: pub.publishedAt,
+    pdfUrl: pub.pdfUrl,
+    stale: pub.stale,
+    sampleCount: pub.samples.length,
+    sourceKind: pub.sourceKind,
   };
 }
 

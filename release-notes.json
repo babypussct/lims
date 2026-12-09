@@ -1,19 +1,19 @@
 {
-  "title": "Mở thẳng bản xem trước PDF từ lối tắt Phiếu giao nhận mẫu trên Trang Chủ",
+  "title": "Tra cứu phiếu kết quả theo mã mẫu và đăng xuất Google Drive an toàn hơn",
   "highlights": [
-    "Chạm hoặc bấm một tệp PDF ngay trong hộp thoại Phiếu giao nhận mẫu trên Trang Chủ để mở thẳng bản xem trước của đúng tệp đó.",
-    "Phân biệt chính xác từng tệp ngay cả khi có nhiều phiếu PDF trùng tên trong cùng một thư mục.",
-    "Khi đóng bản xem trước, màn hình vẫn giữ nguyên thư mục đang xem, đầy đủ thanh đường dẫn thư mục và bộ lọc tên tệp để tiếp tục thao tác."
+    "Tìm phiếu kết quả đã công bố theo mã số mẫu chính xác trong khoảng ngày đã chọn.",
+    "Mở PDF nguồn hoặc xem mẻ phân tích và lịch sử công bố ngay từ danh sách tra cứu.",
+    "Tăng cường bảo vệ quyền truy cập Google Drive khi đăng xuất, đặc biệt trên máy dùng chung."
   ],
   "features": [
-    "Tại Trang Chủ → Bắt đầu nhanh → Phiếu giao nhận mẫu, các tệp PDF được đánh dấu biểu tượng riêng và mở thẳng trình xem trước PDF ngay khi chọn."
+    "Trong Tra cứu kết quả, chọn Theo mẫu đã công bố, nhập mã mẫu và khoảng ngày tối đa 90 ngày để tìm các phiếu công bố hiện hành.",
+    "Hiển thị riêng từng mẻ và lần chạy lại, phiên bản phiếu, SOP, ngày công bố và trạng thái cần cập nhật."
   ],
   "improvements": [
-    "Tái sử dụng danh sách thư mục vừa mở nên việc chuyển sang bản xem trước diễn ra nhanh gọn mà không phải tải lại thư mục.",
-    "Tự động hủy yêu cầu mở bản xem trước cũ nếu người dùng chuyển sang thư mục khác trong lúc đang tải hoặc khi mất kết nối mạng.",
-    "Khi tải lại trang Giao Nhận Mẫu sau khi mở từ Trang Chủ, hệ thống không tự bật lại bản xem trước ngoài ý muốn."
+    "Hiển thị phạm vi ngày đã kiểm tra và cho phép tải thêm kết quả khi phạm vi tra cứu chưa hoàn tất.",
+    "Đồng nhất khoảng cách nội dung trên màn hình Thống kê và tính toán SOP ở thiết bị di động."
   ],
   "fixes": [
-    "Hiển thị thông báo rõ ràng ngay tại danh sách kèm nút Hiện tất cả tệp nếu phiếu PDF đã bị di chuyển hoặc xóa khỏi thư mục."
+    "Chờ xác nhận kết quả thu hồi quyền truy cập Google Drive khi đăng xuất và cảnh báo rõ nếu chưa thể xác nhận."
   ]
 }

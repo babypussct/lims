@@ -9,7 +9,7 @@ import { BehaviorSubject } from 'rxjs';
 import { StateService } from '../../core/services/state.service';
 import { AuthService } from '../../core/services/auth.service';
 import { ResultExplorerPageComponent } from './result-explorer-page.component';
-import { ExplorerApiError, ResultExplorerApiService, type ExplorerBatch, type ExplorerDetail, type ExplorerFilters, type ExplorerPage, type ExplorerPublication, type ExplorerPublicationDetail } from './result-explorer-api.service';
+import { ExplorerApiError, ResultExplorerApiService, type ExplorerBatch, type ExplorerDetail, type ExplorerFilters, type ExplorerPage, type ExplorerPublication, type ExplorerPublicationDetail, type ExplorerSampleFilters, type ExplorerSamplePublication, type ExplorerSamplePublicationPage } from './result-explorer-api.service';
 
 function fixture(initialId?: string) {
   const uid = signal<string | null>('user-a');
@@ -17,17 +17,21 @@ function fixture(initialId?: string) {
   const queryParamMap = new BehaviorSubject(convertToParamMap({ from: '2026-12-01', to: '2026-12-03' }));
   const paramMap = new BehaviorSubject(convertToParamMap(initialId ? { id: initialId } : {}));
   const calls: { filters: ExplorerFilters; signal: AbortSignal; resolve: (page: ExplorerPage<ExplorerBatch>) => void; reject: (error: Error) => void }[] = [];
+  const sampleCalls: { filters: ExplorerSampleFilters; cursor: string | null; signal: AbortSignal; resolve: (page: ExplorerSamplePublicationPage) => void; reject: (error: Error) => void }[] = [];
   const detailCalls: string[] = [];
   const historyCalls: string[] = [];
+  const navigated: unknown[] = [];
   const publicationCalls: { signal: AbortSignal; owner: string; series: string; version: number;
     resolve: (result: ExplorerPublicationDetail) => void }[] = [];
   const injector = Injector.create({ providers: [
     { provide: StateService, useValue: { sops: signal([]) } },
     { provide: AuthService, useValue: { currentUserUid: uid, hasPermission: () => permission() } },
     { provide: ActivatedRoute, useValue: { paramMap, queryParamMap } },
-    { provide: Router, useValue: { navigate: async () => true } },
+    { provide: Router, useValue: { navigate: async (...args: unknown[]) => { navigated.push(args); return true; } } },
     { provide: ResultExplorerApiService, useValue: { batches: (filters: ExplorerFilters, _cursor: unknown, request: AbortSignal) =>
       new Promise<ExplorerPage<ExplorerBatch>>((resolve, reject) => calls.push({ filters, signal: request, resolve, reject })),
+      samplePublications: (filters: ExplorerSampleFilters, cursor: string | null, request: AbortSignal) =>
+        new Promise<ExplorerSamplePublicationPage>((resolve, reject) => sampleCalls.push({ filters, cursor, signal: request, resolve, reject })),
       batch: async (id: string): Promise<ExplorerDetail> => {
         detailCalls.push(id);
         return { batch: page(id).items[0], samples: [], publications: [], historyOwners: [{ id, master: false }], warnings: [] };
@@ -51,7 +55,7 @@ function fixture(initialId?: string) {
     component.step.set(3);
     component.applyFilters();
   };
-  return { component, search, uid, permission, paramMap, queryParamMap, calls, detailCalls, historyCalls, publicationCalls, flush, destroy: () => injector.destroy() };
+  return { component, search, uid, permission, paramMap, queryParamMap, calls, sampleCalls, detailCalls, historyCalls, publicationCalls, navigated, flush, destroy: () => injector.destroy() };
 }
 
 function page(id: string): ExplorerPage<ExplorerBatch> {
@@ -255,5 +259,124 @@ test('server denial clears results until retry and local permission revocation h
     assert.equal(f.component.allowed(), false);
     f.flush();
     assert.deepEqual(f.component.batches(), []);
+  } finally { f.destroy(); }
+});
+
+test('switching search modes preserves pending confirmed searches without triggering new reads', async () => {
+  const f = fixture();
+  try {
+    f.search();
+    const batchRequest = f.calls[0];
+    f.component.setMode('sample');
+    f.component.updateSampleQuery('L2207');
+    f.component.applySampleSearch();
+    const sampleRequest = f.sampleCalls[0];
+    f.component.setMode('batches');
+    assert.equal(f.component.listBusy(), true);
+    assert.equal(f.component.sampleBusy(), true);
+    assert.equal(batchRequest.signal.aborted, false);
+    assert.equal(sampleRequest.signal.aborted, false);
+    batchRequest.resolve(page('batch-1'));
+    sampleRequest.resolve({ sample: 'L2207', items: [], nextCursor: null, hasMore: false,
+      completeness: 'complete', warnings: [], scan: { from: '2026-12-01', to: '2026-12-09',
+        checkedFrom: '2026-12-01', remainingTo: null } });
+    await Promise.resolve();
+    assert.equal(f.component.listBusy(), false);
+    assert.deepEqual(f.component.batches().map(item => item.requestId), ['batch-1']);
+    f.component.setMode('sample');
+    assert.equal(f.component.sampleBusy(), false);
+    assert.equal(f.component.sampleConfirmed(), true);
+    assert.equal(f.component.sampleScan()?.checkedFrom, '2026-12-01');
+    assert.equal(f.calls.length, 1);
+    assert.equal(f.sampleCalls.length, 1);
+  } finally { f.destroy(); }
+});
+
+test('sample publications mode validates exact single sample, paginates partial scans, preserves reruns, and aborts on account switch or offline', async () => {
+  const f = fixture();
+  const sampleRow = (requestId: string, batchCode: string, version: number): ExplorerSamplePublication => ({
+    rowKey: `${requestId}:${requestId}:all:${version}:pdf`,
+    sampleCode: 'L2207',
+    requestId,
+    batchCode,
+    sopId: 'SOP-03',
+    sopName: 'Trifluralin GC-MS',
+    analyst: 'KTV An',
+    effectiveDate: '2026-12-05',
+    dateSource: 'analysisDate',
+    ownerRequestId: requestId,
+    isMasterPublication: false,
+    seriesId: 'all',
+    groupLabel: 'Phiếu toàn mẻ',
+    version,
+    publishedAt: '2026-12-05T10:00:00Z',
+    pdfUrl: 'https://drive.google.com/file/d/abcdefghijk/view',
+    stale: false,
+    sampleCount: 3,
+    sourceKind: 'pdf-only',
+  });
+
+  try {
+    f.component.setMode('sample');
+    assert.ok(f.component.sampleValidation());
+    f.component.updateSampleQuery('L2207, L2208');
+    assert.ok(f.component.sampleValidation());
+    f.component.applySampleSearch();
+    assert.equal(f.sampleCalls.length, 0);
+
+    f.component.updateSampleQuery('  L2207  ');
+    assert.equal(f.component.sampleValidation(), '');
+    f.component.applySampleSearch();
+    assert.equal(f.sampleCalls.length, 1);
+    assert.equal(f.sampleCalls[0].filters.sample, 'L2207');
+    assert.equal(f.sampleCalls[0].cursor, null);
+
+    // Page 1: partial scan with first batch publication
+    f.sampleCalls[0].resolve({
+      sample: 'L2207',
+      items: [sampleRow('req-1', 'B-01', 2)],
+      nextCursor: 'cur-2',
+      hasMore: true,
+      completeness: 'partial',
+      scan: { from: '2026-12-01', to: '2026-12-09', checkedFrom: '2026-12-05', remainingTo: '2026-12-04' },
+      warnings: [{ code: 'READ_BUDGET', message: 'Lượt này đã chạm giới hạn đọc.' },
+        { code: 'UNCOVERED_MATCHING_BATCH', message: 'Chưa có phiếu xác minh phạm vi.' }],
+    });
+    await Promise.resolve();
+    assert.equal(f.component.samplePartial(), true);
+    assert.equal(f.component.samplePublications().length, 1);
+
+    // Load more appends rerun batch without losing batch 1
+    void f.component.loadSamplePublications(true);
+    assert.equal(f.sampleCalls.length, 2);
+    assert.equal(f.sampleCalls[1].cursor, 'cur-2');
+    f.sampleCalls[1].resolve({
+      sample: 'L2207',
+      items: [{ ...sampleRow('req-1', 'B-01', 2), requestId: 'another-child', batchCode: 'DUPLICATE' },
+        sampleRow('req-2', 'B-02-RERUN', 1)],
+      nextCursor: null,
+      hasMore: false,
+      completeness: 'complete',
+      scan: { from: '2026-12-01', to: '2026-12-09', checkedFrom: '2026-12-01', remainingTo: null },
+      warnings: [{ code: 'SCOPE_UNVERIFIED', message: 'Chưa xác minh phạm vi.' }],
+    });
+    await Promise.resolve();
+    assert.deepEqual(f.component.samplePublications().map(r => r.batchCode), ['B-01', 'B-02-RERUN']);
+    assert.equal(f.component.samplePartial(), false);
+    assert.deepEqual(f.component.sampleWarnings().map(w => w.code), ['UNCOVERED_MATCHING_BATCH', 'SCOPE_UNVERIFIED']);
+
+    // Opening source navigates to batch detail in completed scope
+    f.component.openSampleSource(f.component.samplePublications()[1]);
+    assert.deepEqual(f.navigated.at(-1), [['/result-explorer'], { queryParams: { batch: 'req-2', scope: 'completed' } }]);
+
+    // Switching account aborts in-flight sample search and clears loaded rows immediately
+    void f.component.loadSamplePublications(false);
+    assert.deepEqual(f.component.sampleWarnings(), []);
+    const inFlight = f.sampleCalls[2];
+    f.uid.set('user-b');
+    f.flush();
+    assert.equal(inFlight.signal.aborted, true);
+    assert.deepEqual(f.component.samplePublications(), []);
+    assert.equal(f.component.sampleConfirmed(), false);
   } finally { f.destroy(); }
 });

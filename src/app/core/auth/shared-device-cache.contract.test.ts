@@ -16,3 +16,10 @@ test('shared-device logout terminates Firestore and clears historical IndexedDB 
   assert.match(authSource, /if \(isSharedDevice\)[\s\S]*clearPersistentCacheForSharedDevice\(\)/);
   assert.match(authSource, /window\.location\.replace\('\/'\)/);
 });
+
+test('logout awaits Google Drive revocation with shared-device reload warning handoff before navigation', () => {
+  assert.match(
+    authSource,
+    /await this\.googleDriveService\.clearSession\(\{\s*deferToastOnReload:\s*isSharedDevice\s*\}\)[\s\S]*await signOut\(this\.auth\)[\s\S]*if \(isSharedDevice\)[\s\S]*accounts\.google\.com\/Logout[\s\S]*window\.location\.replace\('\/'\)/,
+  );
+});

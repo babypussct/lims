@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { batchItem, canViewResults, cursorBinding, decodeCursor, effectiveDate, eligible, encodeCursor, masterMembers, matchesGroups, matchesMetadata, publication, samePublication, validDate, validId, verifiedMasterScope } from './result-explorer.js';
+import { batchItem, canViewResults, cursorBinding, decodeCursor, effectiveDate, eligible, encodeCursor, hasExactSample, masterMembers, matchesGroups, matchesMetadata, normalizeSampleCode, publication, samePublication, samplePublicationRow, validDate, validId, verifiedMasterScope } from './result-explorer.js';
 
 test('only completed and nondeleted requests are eligible', () => {
   assert.equal(eligible({ status: 'completed' }), true);
@@ -115,4 +115,88 @@ test('master publication scope requires every child to be eligible, reciprocal a
     assert.equal(masterMembers('m', { ...master, childRequestIds }, 20), null);
   }
   assert.equal(masterMembers('m', master, 1), null);
+});
+
+test('sample publications match exact sample codes, keep reruns separate, exclude uncovered group reports, and preserve allowlist', () => {
+  assert.equal(normalizeSampleCode('  L2207  '), 'l2207');
+  assert.equal(hasExactSample({ sampleList: ['L2207', 'QC_Blank'] }, 'l2207'), true);
+  assert.equal(hasExactSample({ sampleList: ['L22070'] }, 'l2207'), false);
+  assert.equal(hasExactSample({ sampleList: ['QC_Blank'] }, 'qc_blank'), false);
+
+  const pdfA = 'https://drive.google.com/file/d/pdfGroupA0001/view';
+  const pdfB = 'https://drive.google.com/file/d/pdfGroupB0001/view';
+  const pdfRerun = 'https://drive.google.com/file/d/pdfRerun00001/view';
+
+  const batch1 = batchItem('req-1', {
+    status: 'completed',
+    analysisDate: '2026-12-01',
+    sopId: 'SOP-03',
+    sopName: 'Trifluralin GC-MS',
+    user: 'KTV An',
+    inputs: { batchCode: 'M-01', secret: 'hidden' },
+    sampleList: ['L2207', 'L2208'],
+  });
+  const batch2Rerun = batchItem('req-2', {
+    status: 'completed',
+    analysisDate: '2026-12-04',
+    sopId: 'SOP-03',
+    sopName: 'Trifluralin GC-MS',
+    user: 'KTV Binh',
+    inputs: { batchCode: 'M-02-RERUN' },
+    sampleList: ['L2207'],
+  });
+
+  const groupA = publication('req-1', 'groupA', null, {
+    version: 2,
+    prefix: 'A',
+    includedSamples: ['L2207'],
+    pdfUrl: pdfA,
+    publishedAt: '2026-12-02T09:00:00Z',
+    resultDataBackup: { secret: 'do-not-leak' },
+  }, new Set(['L2207', 'L2208']))!;
+  const groupB = publication('req-1', 'groupB', null, {
+    version: 1,
+    prefix: 'B',
+    includedSamples: ['L2208'],
+    pdfUrl: pdfB,
+    publishedAt: '2026-12-02T09:05:00Z',
+  }, new Set(['L2207', 'L2208']))!;
+  const rerunPub = publication('req-2', 'all', null, {
+    version: 1,
+    prefix: 'ALL',
+    includedSamples: ['L2207'],
+    pdfUrl: pdfRerun,
+    publishedAt: '2026-12-05T10:00:00Z',
+  }, new Set(['L2207']))!;
+
+  const row1 = samplePublicationRow(batch1, groupA, 'l2207');
+  assert.ok(row1);
+  assert.equal(row1.requestId, 'req-1');
+  assert.equal(row1.batchCode, 'M-01');
+  assert.equal(row1.version, 2);
+  assert.equal(row1.groupLabel, 'Nhóm A');
+  assert.equal(row1.pdfUrl, pdfA);
+  assert.equal(row1.isMasterPublication, false);
+  assert.equal(JSON.stringify(row1).includes('hidden'), false);
+  assert.equal(JSON.stringify(row1).includes('do-not-leak'), false);
+
+  // Group B does not include L2207 -> excluded!
+  assert.equal(samplePublicationRow(batch1, groupB, 'l2207'), null);
+
+  // Rerun in another batch produces a separate rowKey!
+  const row2 = samplePublicationRow(batch2Rerun, rerunPub, 'l2207');
+  assert.ok(row2);
+  assert.notEqual(row2.rowKey, row1.rowKey);
+  assert.equal(row2.batchCode, 'M-02-RERUN');
+  assert.equal(row2.version, 1);
+
+  // Master publication flag
+  const masterRow = samplePublicationRow(batch1, { ...groupA, ownerRequestId: 'master-1' }, 'l2207');
+  assert.equal(masterRow?.isMasterPublication, true);
+  const sameMasterRow = samplePublicationRow(batch2Rerun, { ...groupA, ownerRequestId: 'master-1' }, 'l2207');
+  assert.equal(sameMasterRow?.rowKey, masterRow?.rowKey);
+  assert.notEqual(samplePublicationRow(batch1, { ...groupA, version: 3 }, 'l2207')?.rowKey, row1.rowKey);
+  assert.notEqual(samplePublicationRow(batch1, { ...groupA, seriesId: 'other' }, 'l2207')?.rowKey, row1.rowKey);
+  assert.notEqual(samplePublicationRow(batch1, { ...groupA, ownerRequestId: 'req-2' }, 'l2207')?.rowKey, row1.rowKey);
+  assert.equal(samplePublicationRow(batch1, groupA, 'l2207', true)?.isMasterPublication, true);
 });

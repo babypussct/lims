@@ -27,6 +27,36 @@ export interface ExplorerPublication {
   archived?: boolean;
   sourceKind: 'pdf-only' | 'published-values';
 }
+export interface ExplorerSamplePublication {
+  rowKey: string;
+  sampleCode: string;
+  requestId: string;
+  batchCode: string;
+  sopId: string;
+  sopName: string;
+  analyst: string;
+  effectiveDate: string | null;
+  dateSource: 'analysisDate' | 'approvedAt' | 'timestamp' | null;
+  ownerRequestId: string;
+  isMasterPublication: boolean;
+  seriesId: string | null;
+  groupLabel?: string;
+  version: number | null;
+  publishedAt: string | null;
+  pdfUrl: string | null;
+  stale: boolean;
+  sampleCount: number;
+  sourceKind: 'pdf-only' | 'published-values';
+}
+export interface ExplorerSampleFilters {
+  sample: string;
+  from: string;
+  to: string;
+}
+export type ExplorerSamplePublicationPage = ExplorerPage<ExplorerSamplePublication> & {
+  sample: string;
+  scan?: ExplorerBatchScan;
+};
 export interface ExplorerPublicationDetail {
   publication: ExplorerPublication;
   results: PublishedValue[];
@@ -67,6 +97,13 @@ export class ResultExplorerApiService {
 
   batches(filters: ExplorerFilters, cursor: string | null, signal: AbortSignal) {
     return this.get<ExplorerPage<ExplorerBatch> & { scan?: ExplorerBatchScan }>({ op: 'batches', ...filters, ...(cursor ? { cursor } : {}) }, signal);
+  }
+
+  samplePublications(filters: ExplorerSampleFilters, cursor: string | null, signal: AbortSignal) {
+    return this.get<ExplorerSamplePublicationPage>(
+      { op: 'sample-publications', sample: filters.sample, from: filters.from, to: filters.to, ...(cursor ? { cursor } : {}) },
+      signal
+    );
   }
 
   batch(requestId: string, signal: AbortSignal, scope: ExplorerScope = 'completed') {

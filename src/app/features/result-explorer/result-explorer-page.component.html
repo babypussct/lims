@@ -8,7 +8,37 @@
       }
     </app-empty-state>
   } @else {
-    @if (!selected() && !confirmed()) {
+    @if (!selected()) {
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="soft-ui-segmented inline-flex rounded-xl p-1" role="tablist" aria-label="Chế độ tra cứu kết quả">
+          <button
+            type="button"
+            role="tab"
+            [attr.aria-selected]="mode() === 'batches'"
+            (click)="setMode('batches')"
+            class="inline-flex min-h-9 items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-bold transition"
+            [ngClass]="mode() === 'batches'
+              ? 'bg-white text-indigo-600 shadow-xs dark:bg-slate-800 dark:text-indigo-300'
+              : 'text-slate-600 hover:text-slate-800 dark:text-slate-300 dark:hover:text-white'">
+            <i class="fa-solid fa-layer-group" aria-hidden="true"></i>
+            <span>Theo mẻ</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            [attr.aria-selected]="mode() === 'sample'"
+            (click)="setMode('sample')"
+            class="inline-flex min-h-9 items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-bold transition"
+            [ngClass]="mode() === 'sample'
+              ? 'bg-white text-indigo-600 shadow-xs dark:bg-slate-800 dark:text-indigo-300'
+              : 'text-slate-600 hover:text-slate-800 dark:text-slate-300 dark:hover:text-white'">
+            <i class="fa-solid fa-vial" aria-hidden="true"></i>
+            <span>Theo mẫu đã công bố</span>
+          </button>
+        </div>
+      </div>
+    }
+    @if (!selected() && mode() === 'batches' && !confirmed()) {
       <form (ngSubmit)="applyFilters()" class="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
         <ol class="flex flex-wrap gap-4 text-sm" aria-label="Các bước tra cứu">
           @for (label of ['Chọn tiêu chí', 'Nhập điều kiện', 'Xác nhận tra cứu']; track label; let index = $index) {
@@ -108,9 +138,54 @@
         </div>
       </form>
     }
-    @if (selected() || confirmed()) {
+    @if (!selected() && mode() === 'sample' && !sampleConfirmed()) {
+      <form (ngSubmit)="applySampleSearch()" class="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
+        <div class="space-y-1">
+          <h2 class="text-sm font-bold text-slate-800 dark:text-white">Tra cứu phiếu đã công bố theo mã mẫu</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400">
+            Nhập một mã số mẫu chính xác và khoảng ngày để xem phiên bản công bố hiện hành của từng mẻ có chứa mẫu này (giữ riêng các lần chạy lại và các mẻ khác nhau). Dùng <strong>Xem mẻ &amp; lịch sử</strong> để xem các phiên bản lịch sử.
+          </p>
+        </div>
+        <div class="space-y-1.5">
+          <label class="block text-sm font-semibold" for="explorer-sample-exact">Mã số mẫu (khớp chính xác)</label>
+          <input
+            id="explorer-sample-exact"
+            name="sampleExact"
+            type="text"
+            maxlength="120"
+            [ngModel]="sampleQuery()"
+            (ngModelChange)="updateSampleQuery($event)"
+            placeholder="Ví dụ: L2207 hoặc 26-0451"
+            class="w-full rounded-xl border border-slate-200 bg-transparent px-3 py-2 text-sm dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <fieldset class="space-y-2">
+          <legend class="text-sm font-semibold">Khoảng ngày (tối đa 90 ngày)</legend>
+          <div class="flex flex-wrap gap-2">
+            <app-button size="sm" variant="secondary" (click)="chooseMonth()">Tháng này</app-button>
+            @for (days of [1, 7, 30, 90]; track days) {
+              <app-button size="sm" variant="secondary" (click)="chooseDates(days)">{{ days === 1 ? 'Hôm nay' : days + ' ngày' }}</app-button>
+            }
+          </div>
+          <div class="flex flex-wrap gap-3">
+            <label class="text-sm">Từ ngày
+              <app-date-picker name="sampleFrom" [max]="today()" [ngModel]="filters().from" (ngModelChange)="updateFilter('from', $event)" ariaLabel="Từ ngày" />
+            </label>
+            <label class="text-sm">Đến ngày
+              <app-date-picker name="sampleTo" [max]="today()" [ngModel]="filters().to" (ngModelChange)="updateFilter('to', $event)" ariaLabel="Đến ngày" />
+            </label>
+          </div>
+        </fieldset>
+        @if (sampleValidation()) {
+          <p class="text-sm text-slate-600 dark:text-slate-300">{{ sampleValidation() }}</p>
+        }
+        <div class="flex flex-wrap justify-end gap-2">
+          <app-button type="submit" [disabled]="!!sampleValidation()">Tra cứu phiếu</app-button>
+        </div>
+      </form>
+    }
+    @if (selected() || showList()) {
     <div class="grid min-w-0 gap-4" [class]="showList() ? 'lg:grid-cols-[minmax(260px,1fr)_minmax(0,2fr)]' : ''">
-      @if (showList()) {
+      @if (showList() && mode() === 'batches') {
       <section [class.hidden]="!!selected()" class="min-w-0 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-700 dark:bg-slate-900 lg:!block" aria-label="Danh sách mẻ phân tích">
         <div class="flex items-center justify-between gap-2 pb-3">
           <h2 class="font-bold">{{ scopeLabels[listScope()?.scope || 'completed'] }} <span class="text-sm font-normal text-slate-500 dark:text-slate-400">({{ batches().length }} đã tải)</span></h2>
@@ -173,6 +248,107 @@
               </p>
             }
             <app-button variant="secondary" [loading]="listBusy()" (click)="loadList(true)">Tải thêm</app-button>
+          </div>
+        }
+      </section>
+      }
+      @if (showList() && mode() === 'sample') {
+      <section [class.hidden]="!!selected()" class="min-w-0 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-700 dark:bg-slate-900 lg:!block" aria-label="Phiếu đã công bố theo mẫu">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-3">
+          <h2 class="font-bold">Phiếu công bố hiện hành <span class="text-sm font-normal text-slate-500 dark:text-slate-400">({{ samplePublications().length }} phiếu đã tải)</span></h2>
+          <div class="flex flex-wrap gap-2">
+            @if (!selected()) { <app-button size="sm" variant="secondary" (click)="editSampleSearch()">Đổi mã mẫu / ngày</app-button> }
+            <app-button size="sm" variant="ghost" [loading]="sampleBusy()" (click)="loadSamplePublications(false)">Tải lại</app-button>
+          </div>
+        </div>
+        @if (sampleScope(); as sScope) {
+          <div class="mb-3 space-y-1 rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-800" role="status">
+            <p><strong>Mã mẫu</strong> <span class="rounded bg-indigo-100 px-1.5 py-0.5 text-xs font-bold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">{{ sScope.sample }}</span> · <strong>Phạm vi</strong> {{ sScope.from | date:'dd/MM/yyyy' }} – {{ sScope.to | date:'dd/MM/yyyy' }}</p>
+            @if (sampleScan(); as scan) {
+              @if (scan.remainingTo === null) {
+                <p>Đã kiểm tra hết phạm vi.</p>
+              } @else {
+                @if (scan.checkedFrom; as checkedFrom) {
+                  <p><strong>Đã kiểm tra hết</strong> {{ checkedFrom | date:'dd/MM/yyyy' }} – {{ scan.to | date:'dd/MM/yyyy' }}</p>
+                } @else {
+                  <p>Chưa kiểm tra hết ngày nào trong khoảng đã chọn.</p>
+                }
+                <p><strong>Phần còn lại</strong> {{ scan.from | date:'dd/MM/yyyy' }} – {{ scan.remainingTo | date:'dd/MM/yyyy' }}</p>
+              }
+            }
+          </div>
+        }
+        @for (warning of sampleWarnings(); track warning.code) {
+          <p role="status" class="mb-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">{{ warning.message }}</p>
+        }
+        @if (sampleError()) {
+          <p role="alert" class="mb-2 text-sm text-rose-700 dark:text-rose-300">{{ sampleError() }}</p>
+        }
+        @if (sampleBusy() && !samplePublications().length) {
+          <p role="status" class="p-4 text-sm">Đang tìm phiếu đã công bố…</p>
+        } @else if (!samplePublications().length && !sampleError() && sampleCursor()) {
+          <p role="status" class="p-4 text-sm">Chưa tìm thấy phiếu công bố chứa mẫu này trong phần đã kiểm tra.</p>
+        } @else if (!samplePublications().length && !sampleError() && !samplePartial()) {
+          <app-empty-state title="Không tìm thấy phiếu đã công bố" message="Không có phiếu đã công bố nào chứa mã mẫu này trong khoảng ngày đã chọn." />
+        }
+        <div class="space-y-2.5">
+          @for (row of samplePublications(); track row.rowKey) {
+            <article
+              class="rounded-xl border p-3 transition"
+              [ngClass]="selected() === row.requestId
+                ? 'border-indigo-500 bg-indigo-50/40 dark:bg-indigo-950/30'
+                : 'border-slate-200 hover:border-indigo-200 dark:border-slate-700'">
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="break-words text-sm font-bold text-slate-900 dark:text-white">{{ row.batchCode }}</span>
+                    <span class="rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-bold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
+                      {{ row.version ? 'v' + row.version : 'Chưa rõ phiên bản' }}
+                    </span>
+                    @if (row.isMasterPublication) {
+                      <span class="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">Mẻ gộp</span>
+                    }
+                    @if (row.stale) {
+                      <span class="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">Phiếu cần cập nhật</span>
+                    }
+                  </div>
+                  <p class="mt-0.5 break-words text-xs font-medium text-slate-600 dark:text-slate-300">
+                    {{ row.sopName || row.sopId || 'Chưa ghi nhận SOP' }} · {{ row.groupLabel || (row.seriesId ? 'Phiếu kết quả' : 'Phiếu toàn mẻ') }}
+                  </p>
+                  <p class="mt-1 flex flex-wrap gap-x-3 text-[11px] text-slate-500 dark:text-slate-400">
+                    <span>Ngày mẻ: {{ row.effectiveDate || 'Chưa ghi nhận' }}</span>
+                    <span>Công bố: {{ row.publishedAt ? (row.publishedAt | date:'dd/MM/yyyy HH:mm':'+0700') : 'Chưa ghi nhận' }}</span>
+                    @if (row.analyst) { <span>{{ row.analyst }}</span> }
+                  </p>
+                </div>
+              </div>
+              <div class="mt-2.5 flex flex-wrap items-center gap-2">
+                @if (safePdf(row.pdfUrl); as url) {
+                  <a
+                    [href]="url"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-indigo-700">
+                    <i class="fa-solid fa-file-pdf" aria-hidden="true"></i>
+                    <span>Mở PDF nguồn</span>
+                    <i class="fa-solid fa-arrow-up-right-from-square text-[10px]" aria-hidden="true"></i>
+                  </a>
+                }
+                <app-button size="sm" variant="secondary" (click)="openSampleSource(row)">Xem mẻ & lịch sử</app-button>
+              </div>
+            </article>
+          }
+        </div>
+        @if (sampleCursor()) {
+          <div class="mt-3 space-y-2 text-center">
+            @if (sampleScan(); as scan) {
+              <p class="text-sm text-slate-600 dark:text-slate-300">
+                Tiếp tục quét từ ngày {{ scan.remainingTo | date:'dd/MM/yyyy' }} về ngày {{ scan.from | date:'dd/MM/yyyy' }}
+                để tìm thêm phiên bản công bố hiện hành trong khoảng ngày đã chọn. Mỗi lượt trả tối đa 25 mẻ có phiếu phù hợp
+                (giữ đủ các phiếu của từng mẻ) và có thể dừng sớm khi chạm giới hạn đọc.
+              </p>
+            }
+            <app-button variant="secondary" [loading]="sampleBusy()" (click)="loadSamplePublications(true)">Tải thêm</app-button>
           </div>
         }
       </section>

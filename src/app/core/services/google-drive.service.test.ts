@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { Injector, runInInjectionContext } from '@angular/core';
 import test from 'node:test';
 import { GoogleDriveService } from './google-drive.service';
+import { ToastService } from './toast.service';
 
 function createSessionStorageMock(): Storage {
   const values = new Map<string, string>();
@@ -234,6 +236,111 @@ test('uploadFile skips public sharing when sharePublicly is false and disables d
       type: 'anyone',
       allowFileDiscovery: false,
     });
+  } finally {
+    globalThis.fetch = originalFetch;
+    Object.defineProperty(globalThis, 'sessionStorage', {
+      configurable: true,
+      value: originalSessionStorage,
+    });
+  }
+});
+
+test('clearSession revokes client-only GIS tokens, treats HTTP 204 as unconfirmed, distinguishes network failure messaging, and preserves reload warnings', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalSessionStorage = globalThis.sessionStorage;
+
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    configurable: true,
+    value: createSessionStorageMock(),
+  });
+
+  try {
+    const createService = (toast: ToastService) => {
+      const injector = Injector.create({
+        providers: [{ provide: ToastService, useValue: toast }],
+      });
+      return runInInjectionContext(injector, () => new GoogleDriveService());
+    };
+
+    // 1. In-memory GIS popup access token (not in sessionStorage or cookie) is sent for revocation and cleared first
+    const memoryToast = new ToastService();
+    const memoryService = createService(memoryToast);
+    (memoryService as any).accessToken = 'gis-memory-only-token';
+    (memoryService as any).tokenExpiry = Date.now() + 3600_000;
+    memoryService.isAuthenticated.set(true);
+    let logoutBody = '';
+    let accessClearedBeforeFetch = false;
+    globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      accessClearedBeforeFetch = !memoryService.hasValidToken && (memoryService as any).accessToken === '';
+      logoutBody = String(init?.body || '');
+      return new Response(JSON.stringify({ revoked: true, failedCount: 0 }), { status: 200 });
+    }) as typeof fetch;
+    const gisOk = await memoryService.clearSession();
+    assert.equal(accessClearedBeforeFetch, true);
+    assert.deepEqual(JSON.parse(logoutBody), { clientTokens: ['gis-memory-only-token'] });
+    assert.deepEqual(gisOk, { revoked: true, failedCount: 0, serverCookiesClearedConfirmed: true });
+    assert.equal(memoryToast.toasts().length, 0);
+
+    // 2. sessionStorage token (silent/redirect auth) is cleared and passed for revocation
+    const storageToast = new ToastService();
+    const storageService = createService(storageToast);
+    storageService.setAccessToken('gis-storage-token', 3600);
+    let storageBody = '';
+    globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      storageBody = String(init?.body || '');
+      return new Response(JSON.stringify({ revoked: true, failedCount: 0 }), { status: 200 });
+    }) as typeof fetch;
+    const storageOk = await storageService.clearSession();
+    assert.equal(sessionStorage.getItem('__gd_token'), null);
+    assert.deepEqual(JSON.parse(storageBody), { clientTokens: ['gis-storage-token'] });
+    assert.deepEqual(storageOk, { revoked: true, failedCount: 0, serverCookiesClearedConfirmed: true });
+    assert.equal(storageToast.toasts().length, 0);
+
+    // 3. Partial/failed Google revocation after server cookie clear emits cookie-cleared warning
+    storageService.setAccessToken('token-partial', 3600);
+    globalThis.fetch = (async () => new Response(JSON.stringify({ revoked: false, failedCount: 1 }), { status: 200 })) as typeof fetch;
+    const partialResult = await storageService.clearSession();
+    assert.deepEqual(partialResult, { revoked: false, failedCount: 1, serverCookiesClearedConfirmed: true });
+    assert.equal(storageToast.toasts().length, 1);
+    assert.equal(storageToast.toasts()[0].type, 'warning');
+    assert.equal(storageToast.toasts()[0].persistent, true);
+    assert.match(storageToast.toasts()[0].message, /Đã xóa cookie phiên Google Drive tại máy chủ/);
+
+    // 4. Legacy HTTP 204 must NOT count as confirmed revocation or confirmed server cookie clear
+    globalThis.fetch = (async () => new Response(null, { status: 204 })) as typeof fetch;
+    const legacy204Toast = new ToastService();
+    const legacy204Result = await createService(legacy204Toast).clearSession();
+    assert.deepEqual(legacy204Result, { revoked: false, failedCount: 1, serverCookiesClearedConfirmed: false });
+    assert.equal(legacy204Toast.toasts().length, 1);
+    assert.match(legacy204Toast.toasts()[0].message, /không thể xác nhận với máy chủ/);
+
+    // 5. HTTP 502 and network failure do NOT claim browser/server cookies were deleted
+    globalThis.fetch = (async () => new Response('Bad Gateway', { status: 502 })) as typeof fetch;
+    const httpErrorToast = new ToastService();
+    const httpErrorResult = await createService(httpErrorToast).clearSession();
+    assert.deepEqual(httpErrorResult, { revoked: false, failedCount: 1, serverCookiesClearedConfirmed: false });
+    assert.equal(httpErrorToast.toasts().length, 1);
+    assert.match(httpErrorToast.toasts()[0].message, /không thể xác nhận với máy chủ việc xóa cookie phiên/);
+
+    globalThis.fetch = (async () => { throw new Error('network down'); }) as typeof fetch;
+    const sharedBeforeReloadToast = new ToastService();
+    const sharedService = createService(sharedBeforeReloadToast);
+    sharedService.setAccessToken('shared-gis-token', 3600);
+    const networkResult = await sharedService.clearSession({ deferToastOnReload: true });
+    assert.deepEqual(networkResult, { revoked: false, failedCount: 1, serverCookiesClearedConfirmed: false });
+    assert.ok(sessionStorage.getItem('__gd_pending_revoke_warning'));
+
+    // Simulated full-page reload on shared device consumes pending warning once and displays it
+    const reloadedToast = new ToastService();
+    createService(reloadedToast);
+    assert.equal(reloadedToast.toasts().length, 1);
+    assert.equal(reloadedToast.toasts()[0].type, 'warning');
+    assert.match(reloadedToast.toasts()[0].message, /không thể xác nhận với máy chủ/);
+    assert.equal(sessionStorage.getItem('__gd_pending_revoke_warning'), null);
+
+    const secondLoadToast = new ToastService();
+    createService(secondLoadToast);
+    assert.equal(secondLoadToast.toasts().length, 0);
   } finally {
     globalThis.fetch = originalFetch;
     Object.defineProperty(globalThis, 'sessionStorage', {

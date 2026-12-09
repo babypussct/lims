@@ -813,10 +813,16 @@ export class AuthService {
     this.clearPendingGoogleLink();
     this.passwordSetupRequested.set(false);
     
-    // Clear Google Drive session state
+    const isGoogle = this.isGoogleUser();
+    const isSharedDevice = this.isSharedDevice();
+
+    // Wait for Google OAuth logout / revocation before signOut or page navigation,
+    // and defer any warning toast across full-page reloads on shared devices.
     try {
-        this.googleDriveService.clearSession();
-    } catch (e) {}
+        await this.googleDriveService.clearSession({ deferToastOnReload: isSharedDevice });
+    } catch (e) {
+        console.warn('[Auth] Failed to clear Google Drive session on logout:', e);
+    }
 
     // Xóa FCM token của thiết bị này để ngừng nhận thông báo đẩy
     const currentUser = this.currentUser();
@@ -831,8 +837,6 @@ export class AuthService {
         }
     }
 
-    const isGoogle = this.isGoogleUser();
-    const isSharedDevice = this.isSharedDevice();
     await signOut(this.auth);
 
     if (isSharedDevice) {

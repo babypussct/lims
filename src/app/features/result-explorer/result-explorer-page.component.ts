@@ -11,7 +11,7 @@ import { AppPageHeaderComponent } from '../../shared/components/ui/page-header/p
 import { AppButtonComponent } from '../../shared/components/ui/button/button.component';
 import { AppEmptyStateComponent } from '../../shared/components/ui/empty-state/empty-state.component';
 import { AppDatePickerComponent } from '../../shared/components/ui/date-picker/date-picker.component';
-import { ExplorerApiError, ExplorerBatch, ExplorerBatchScan, ExplorerDetail, ExplorerFilters, ExplorerPage, ExplorerPublication, ExplorerScope, ExplorerWarning, ResultExplorerApiService } from './result-explorer-api.service';
+import { ExplorerApiError, ExplorerBatch, ExplorerBatchScan, ExplorerDetail, ExplorerFilters, ExplorerPage, ExplorerPublication, ExplorerSampleFilters, ExplorerSamplePublication, ExplorerScope, ExplorerWarning, ResultExplorerApiService } from './result-explorer-api.service';
 import { getSafeGoogleUrl } from '../../shared/utils/report-url';
 import type { PublishedValue } from '../../shared/utils/published-report-values';
 
@@ -48,7 +48,9 @@ export class ResultExplorerPageComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly destroy = inject(DestroyRef);
+  readonly mode = signal<'batches' | 'sample'>('batches');
   readonly filters = signal(defaultFilters());
+  readonly sampleQuery = signal('');
   readonly criteria = criteria;
   readonly scope = signal<ExplorerScope>('completed');
   readonly scopeLabels = { completed: 'Mẻ đã hoàn thành', unfinished: 'Mẻ chưa hoàn thành' };
@@ -59,6 +61,7 @@ export class ResultExplorerPageComponent {
   readonly chosen = signal<Criterion[]>(['dates']);
   readonly step = signal(1);
   readonly confirmed = signal(false);
+  readonly sampleConfirmed = signal(false);
   readonly validation = computed(() => {
     const filters = this.filters();
     for (const { key, label } of criteria) {
@@ -70,14 +73,18 @@ export class ResultExplorerPageComponent {
       }
     }
     if (!this.chosen().includes('dates')) return '';
-    const { from, to } = filters;
-    const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) &&
-      Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
-    return validDate(from) && validDate(to) && from <= to && to <= vnDate() && Date.parse(to) - Date.parse(from) <= 89 * 86400_000
-      ? '' : 'Chọn khoảng ngày hợp lệ, tối đa 90 ngày và không sau hôm nay.';
+    return this.validateDateRange(filters.from, filters.to);
+  });
+  readonly sampleValidation = computed(() => {
+    const sample = this.sampleQuery().trim();
+    if (!sample) return 'Nhập một mã số mẫu chính xác.';
+    if (sample.length > 120 || /[,\r\n]/.test(sample)) return 'Nhập một mã số mẫu duy nhất (tối đa 120 ký tự, không có dấu phẩy).';
+    const { from, to } = this.filters();
+    return this.validateDateRange(from, to);
   });
   readonly selected = signal('');
   readonly batches = signal<ExplorerBatch[]>([]);
+  readonly samplePublications = signal<ExplorerSamplePublication[]>([]);
   readonly detail = signal<ExplorerDetail | null>(null);
   readonly historyItems = signal<ExplorerPublication[]>([]);
   readonly selectedPublication = signal<ExplorerPublication | null>(null);
@@ -87,19 +94,29 @@ export class ResultExplorerPageComponent {
   readonly publicationError = signal('');
   readonly publicationWarnings = signal<ExplorerWarning[]>([]);
   readonly listWarnings = signal<ExplorerWarning[]>([]);
+  readonly sampleWarnings = signal<ExplorerWarning[]>([]);
   readonly historyWarnings = signal<ExplorerWarning[]>([]);
   readonly listScan = signal<ExplorerBatchScan | null>(null);
+  readonly sampleScan = signal<ExplorerBatchScan | null>(null);
   readonly listScope = computed(() => this.confirmed() ? this.appliedFilters : null);
+  readonly sampleScope = computed(() => this.sampleConfirmed() ? this.appliedSampleFilters : null);
   readonly listCursor = signal<string | null>(null);
+  readonly sampleCursor = signal<string | null>(null);
   readonly historyCursor = signal<string | null>(null);
   readonly listBusy = signal(false);
-  readonly showList = computed(() => this.confirmed());
+  readonly sampleBusy = signal(false);
+  readonly showList = computed(() =>
+    (this.mode() === 'batches' && this.confirmed()) ||
+    (this.mode() === 'sample' && this.sampleConfirmed())
+  );
   readonly detailBusy = signal(false);
   readonly historyBusy = signal(false);
   readonly listError = signal('');
+  readonly sampleError = signal('');
   readonly detailError = signal('');
   readonly historyError = signal('');
   readonly partial = signal(false);
+  readonly samplePartial = signal(false);
   readonly historyPartial = signal(false);
   readonly historyOwner = signal('');
   readonly offline = signal(!navigator.onLine);
@@ -112,10 +129,12 @@ export class ResultExplorerPageComponent {
   readonly allowed = computed(() => this.authorized() && this.session() === this.auth.currentUserUid());
   readonly safePdf = (url: string | null) => getSafeGoogleUrl(url, 'pdf');
   private listRequest?: AbortController;
+  private sampleRequest?: AbortController;
   private detailRequest?: AbortController;
   private historyRequest?: AbortController;
   private publicationRequest?: AbortController;
   private appliedFilters: ExplorerFilters | null = null;
+  private appliedSampleFilters: ExplorerSampleFilters | null = null;
   private activeId = '';
   private readonly historyPages = new Map<string, ExplorerPage<ExplorerPublication>>();
 
@@ -147,7 +166,20 @@ export class ResultExplorerPageComponent {
       this.session.set('');
     }
   }
+  private validateDateRange(from: string, to: string): string {
+    const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+      Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+    return validDate(from) && validDate(to) && from <= to && to <= vnDate() && Date.parse(to) - Date.parse(from) <= 89 * 86400_000
+      ? '' : 'Chọn khoảng ngày hợp lệ, tối đa 90 ngày và không sau hôm nay.';
+  }
+
+  setMode(next: 'batches' | 'sample'): void {
+    if (this.mode() === next) return;
+    this.mode.set(next);
+  }
+
   updateFilter(key: keyof ExplorerFilters, value: string): void { this.filters.update(f => ({ ...f, [key]: value })); }
+  updateSampleQuery(value: string): void { this.sampleQuery.set(value); }
   toggleCriterion(key: Criterion): void {
     this.chosen.update(keys => keys.includes(key) ? keys.filter(item => item !== key) : [...keys, key]);
   }
@@ -182,6 +214,21 @@ export class ResultExplorerPageComponent {
     this.confirmed.set(false);
     this.step.set(1);
   }
+  applySampleSearch(): void {
+    if (this.sampleValidation() || !this.allowed()) return;
+    const { from, to } = this.filters();
+    this.appliedSampleFilters = { sample: this.sampleQuery().trim(), from, to };
+    this.sampleConfirmed.set(true);
+    void this.loadSamplePublications(false);
+  }
+  editSampleSearch(): void {
+    this.sampleRequest?.abort();
+    this.sampleBusy.set(false);
+    this.sampleConfirmed.set(false);
+  }
+  openSampleSource(row: ExplorerSamplePublication): void {
+    void this.router.navigate(['/result-explorer'], { queryParams: { batch: row.requestId, scope: 'completed' } });
+  }
   select(id: string): void {
     void this.router.navigate(['/result-explorer'], { queryParams: id ? { batch: id, scope: this.appliedFilters?.scope } : {} });
   }
@@ -211,19 +258,21 @@ export class ResultExplorerPageComponent {
     if (key !== this.activeId) { this.activeId = key; void this.loadDetail(); }
   }
   private clear(): void {
-    this.listRequest?.abort(); this.detailRequest?.abort(); this.historyRequest?.abort();
+    this.listRequest?.abort(); this.sampleRequest?.abort(); this.detailRequest?.abort(); this.historyRequest?.abort();
     this.closePublication();
     this.activeId = '';
     this.appliedFilters = null;
-    this.confirmed.set(false); this.step.set(1);
-    this.chosen.set(['dates']); this.scope.set('completed'); this.filters.set(defaultFilters());
+    this.appliedSampleFilters = null;
+    this.confirmed.set(false); this.sampleConfirmed.set(false); this.step.set(1);
+    this.chosen.set(['dates']); this.scope.set('completed'); this.filters.set(defaultFilters()); this.sampleQuery.set('');
     this.historyPages.clear();
-    this.batches.set([]); this.detail.set(null); this.historyItems.set([]);
-    this.listScan.set(null);
-    this.listCursor.set(null); this.historyCursor.set(null); this.historyOwner.set('');
-    this.listWarnings.set([]); this.historyWarnings.set([]); this.partial.set(false); this.historyPartial.set(false);
-    this.listBusy.set(false); this.detailBusy.set(false); this.historyBusy.set(false);
-    this.listError.set(''); this.detailError.set(''); this.historyError.set('');
+    this.batches.set([]); this.samplePublications.set([]); this.detail.set(null); this.historyItems.set([]);
+    this.listScan.set(null); this.sampleScan.set(null);
+    this.listCursor.set(null); this.sampleCursor.set(null); this.historyCursor.set(null); this.historyOwner.set('');
+    this.listWarnings.set([]); this.sampleWarnings.set([]); this.historyWarnings.set([]);
+    this.partial.set(false); this.samplePartial.set(false); this.historyPartial.set(false);
+    this.listBusy.set(false); this.sampleBusy.set(false); this.detailBusy.set(false); this.historyBusy.set(false);
+    this.listError.set(''); this.sampleError.set(''); this.detailError.set(''); this.historyError.set('');
   }
   private errorMessage(error: unknown): string {
     if (error instanceof ExplorerApiError && [401, 403].includes(error.status)) {
@@ -258,6 +307,41 @@ export class ResultExplorerPageComponent {
       this.listCursor.set(page.nextCursor); this.partial.set(page.completeness === 'partial'); this.listWarnings.set(page.warnings);
     } catch (error) { if (!request.signal.aborted) this.listError.set(this.errorMessage(error)); }
     finally { if (!request.signal.aborted) this.listBusy.set(false); }
+  }
+  async loadSamplePublications(more: boolean): Promise<void> {
+    const filters = this.appliedSampleFilters;
+    if (!filters || !this.sampleConfirmed() || !this.allowed() || (more && (!this.sampleCursor() || this.sampleBusy()))) return;
+    const cursor = more ? this.sampleCursor() : null;
+    this.sampleRequest?.abort();
+    const request = this.sampleRequest = new AbortController();
+    if (!more) {
+      this.samplePublications.set([]);
+      this.sampleCursor.set(null);
+      this.sampleScan.set(null);
+      this.samplePartial.set(false);
+      this.sampleWarnings.set([]);
+    }
+    this.sampleBusy.set(true);
+    this.sampleError.set('');
+    try {
+      const page = await this.api.samplePublications(filters, cursor, request.signal);
+      if (request.signal.aborted || !this.allowed()) return;
+      this.samplePublications.update(items => {
+        const unique = new Map(items.map(item => [item.rowKey, item]));
+        for (const item of page.items) if (!unique.has(item.rowKey)) unique.set(item.rowKey, item);
+        return [...unique.values()];
+      });
+      this.sampleScan.set(page.scan ?? null);
+      this.sampleCursor.set(page.nextCursor);
+      this.samplePartial.set(page.completeness === 'partial');
+      this.sampleWarnings.update(warnings => [...new Map([
+        ...warnings.filter(warning => warning.code !== 'READ_BUDGET'), ...page.warnings,
+      ].map(warning => [warning.code, warning])).values()]);
+    } catch (error) {
+      if (!request.signal.aborted) this.sampleError.set(this.errorMessage(error));
+    } finally {
+      if (!request.signal.aborted) this.sampleBusy.set(false);
+    }
   }
   async loadDetail(): Promise<void> {
     this.detailRequest?.abort(); this.historyRequest?.abort();

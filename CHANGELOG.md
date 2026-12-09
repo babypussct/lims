@@ -2,7 +2,29 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.09-b01
+## Phiên bản hiện tại: v26.12.09-b02
+
+### v26.12.09-b02
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Tìm phiếu kết quả đã công bố theo mã số mẫu chính xác trong khoảng ngày đã chọn.
+- Mở PDF nguồn hoặc xem mẻ phân tích và lịch sử công bố ngay từ danh sách tra cứu.
+- Tăng cường bảo vệ quyền truy cập Google Drive khi đăng xuất, đặc biệt trên máy dùng chung.
+
+#### ✨ Tính Năng Mới
+
+- Trong Tra cứu kết quả, chọn Theo mẫu đã công bố, nhập mã mẫu và khoảng ngày tối đa 90 ngày để tìm các phiếu công bố hiện hành.
+- Hiển thị riêng từng mẻ và lần chạy lại, phiên bản phiếu, SOP, ngày công bố và trạng thái cần cập nhật.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Hiển thị phạm vi ngày đã kiểm tra và cho phép tải thêm kết quả khi phạm vi tra cứu chưa hoàn tất.
+- Đồng nhất khoảng cách nội dung trên màn hình Thống kê và tính toán SOP ở thiết bị di động.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Chờ xác nhận kết quả thu hồi quyền truy cập Google Drive khi đăng xuất và cảnh báo rõ nếu chưa thể xác nhận.
 
 ### v26.12.09-b01
 

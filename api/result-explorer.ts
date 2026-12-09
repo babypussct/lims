@@ -4,8 +4,8 @@ import { initializeFirebaseAdminIfNeeded } from './_lib/firebase-admin.js';
 import { configuredBackupAppId } from './_lib/backup-contract.js';
 import type { VercelRequest, VercelResponse } from './_lib/vercel-types.js';
 import { batchItem, canViewResults, cursorBinding, decodeCursor, effectiveDate, eligible, encodeCursor,
-  masterMembers, matchesMetadata, matchesGroups, metadataGroups, type MetadataGroup, MAX_CURSOR_LENGTH, object, publication, reportableSamples, samePublication, string, strings, validDate, validId, verifiedMasterScope,
-  type ExplorerPublication, type RecordData } from './_lib/result-explorer.js';
+  hasExactSample, masterMembers, matchesMetadata, matchesGroups, metadataGroups, normalizeSampleCode, type MetadataGroup, MAX_CURSOR_LENGTH, object, publication, reportableSamples, samePublication, samplePublicationRow, string, strings, validDate, validId, verifiedMasterScope,
+  type ExplorerPublication, type ExplorerSamplePublication, type RecordData } from './_lib/result-explorer.js';
 import { getSafeGoogleUrl } from './_lib/report-url.js';
 import { readPublishedValues } from './_lib/published-report-values.js';
 
@@ -21,6 +21,7 @@ const DATE_FIELDS = ['analysisDate', 'approvedAt', 'timestamp'] as const;
 const BATCH_FIELDS = ['status', '_isDeleted', ...DATE_FIELDS, 'inputs.batchCode', 'sopId', 'sopName', 'user', 'sampleList'];
 const SNAPSHOT_WARNING = { code: 'SNAPSHOT_UNVERIFIED', message: 'Phiên bản này chưa có số liệu đã xác minh để hiển thị. Hãy mở PDF đã phát hành nếu có.' };
 const SCOPE_WARNING = { code: 'SCOPE_UNVERIFIED', message: 'Một số phiếu hoặc liên hệ mẻ tổng hợp chưa có đủ bằng chứng phạm vi. Liên kết liên quan đã được ẩn.' };
+const UNCOVERED_SAMPLE_WARNING = { code: 'UNCOVERED_MATCHING_BATCH', message: 'Có mẻ hoàn thành chứa mã mẫu này nhưng chưa có phiếu công bố xác minh phạm vi cho mẫu.' };
 type Warning = { code: string; message: string };
 type ReadUsage = { queries: number; emptyQueries: number; returned: number; documents: number; permission: number; revalidation: number };
 type Session = { db: Firestore; namespace: string; uid: string; secret: string; usage?: ReadUsage; showPublishedValues?: boolean };
@@ -135,14 +136,18 @@ function batchScope(req: VercelRequest): 'completed' | 'approved' {
   throw new ExplorerError(400, 'Phạm vi tra cứu không hợp lệ.');
 }
 
+function validateDateRange(from: string, to: string): void {
+  if (!validDate(from) || !validDate(to) || from > to || to > new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10) || Date.parse(to) - Date.parse(from) > 89 * 86400_000) {
+    throw new ExplorerError(400, 'Chọn khoảng ngày hợp lệ, tối đa 90 ngày và không sau hôm nay.');
+  }
+}
+
 function batchFilters(req: VercelRequest) {
   const from = param(req, 'from', 10);
   const to = param(req, 'to', 10);
   const search = param(req, 'search', 120).trim().toLocaleLowerCase('vi');
   const limit = pageLimit(req, 25);
-  if (!validDate(from) || !validDate(to) || from > to || to > new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10) || Date.parse(to) - Date.parse(from) > 89 * 86400_000) {
-    throw new ExplorerError(400, 'Chọn khoảng ngày hợp lệ, tối đa 90 ngày và không sau hôm nay.');
-  }
+  validateDateRange(from, to);
   const groups = {} as Record<MetadataGroup, string[]>;
   for (const group of metadataGroups) {
     const codes = param(req, group, 360).split(/[,\n]+/).map(code => code.trim().toLocaleLowerCase('vi')).filter(Boolean);
@@ -150,6 +155,39 @@ function batchFilters(req: VercelRequest) {
     groups[group] = [...new Set(codes)].sort();
   }
   return { from, to, search, limit, groups, status: batchScope(req) };
+}
+
+function samplePublicationFilters(req: VercelRequest) {
+  const sample = param(req, 'sample', 120).trim();
+  const normalizedSample = normalizeSampleCode(sample);
+  if (!normalizedSample || /[,\r\n]/.test(sample)) {
+    throw new ExplorerError(400, 'Nhập một mã số mẫu chính xác.');
+  }
+  const from = param(req, 'from', 10);
+  const to = param(req, 'to', 10);
+  validateDateRange(from, to);
+  const limit = pageLimit(req, 25);
+  return { sample, normalizedSample, from, to, limit };
+}
+
+function computeScanBounds(streams: DateStream[], from: string, to: string) {
+  let remainingTo = streams.reduce<string | null>((latest, stream) => {
+    if (stream.done) return latest;
+    const day = stream.after?.day ?? to;
+    return latest === null || day > latest ? day : latest;
+  }, null);
+  if (remainingTo !== null && !validDate(remainingTo)) {
+    const bound = remainingTo;
+    let day = new Date(to).getTime();
+    do {
+      day -= 86400_000;
+      remainingTo = new Date(day).toISOString().slice(0, 10);
+    } while (remainingTo > bound);
+  }
+  const hasMore = remainingTo !== null;
+  const checkedFrom = remainingTo === null ? from : remainingTo === to ? null :
+    new Date(Date.parse(remainingTo) + 86400_000).toISOString().slice(0, 10);
+  return { hasMore, scan: { from, to, checkedFrom, remainingTo } };
 }
 
 export async function listBatches(req: VercelRequest, session: Session) {
@@ -210,30 +248,267 @@ export async function listBatches(req: VercelRequest, session: Session) {
         items.push(batchItem(doc.id, data));
       }
     }
-    // Every unfinished stream resumes at its saved position. The newest of
-    // those positions is an inclusive upper bound for the remaining dates.
-    let remainingTo = streams.reduce<string | null>((latest, stream) => {
-      if (stream.done) return latest;
-      const day = stream.after?.day ?? to;
-      return latest === null || day > latest ? day : latest;
-    }, null);
-    if (remainingTo !== null && !validDate(remainingTo)) {
-      // A legacy analysisDate prefix may sort between two valid dates.
-      const bound = remainingTo;
-      let day = new Date(to).getTime();
-      do {
-        day -= 86400_000;
-        remainingTo = new Date(day).toISOString().slice(0, 10);
-      } while (remainingTo > bound);
-    }
-    const hasMore = remainingTo !== null;
-    const checkedFrom = remainingTo === null ? from : remainingTo === to ? null :
-      new Date(Date.parse(remainingTo) + 86400_000).toISOString().slice(0, 10);
+    const { hasMore, scan } = computeScanBounds(streams, from, to);
     const partial = hasMore && remaining <= 0 && items.length < limit;
-    return { items, hasMore, scan: { from, to, checkedFrom, remainingTo }, completeness: partial ? 'partial' : 'complete',
+    return { items, hasMore, scan, completeness: partial ? 'partial' : 'complete',
       nextCursor: hasMore ? encodeCursor(session.secret, binding, { streams: streams.map(({ after, done }) => ({ after, done })) }) : null,
       warnings: partial ? [{ code: 'READ_BUDGET', message: 'Lượt này đã chạm giới hạn đọc.' }] : [] };
   }, { readOnly: true });
+}
+
+async function revalidateWatched(session: Session, watched: DocumentSnapshot[]): Promise<void> {
+  if (!watched.length) return;
+  if (session.usage) session.usage.revalidation += watched.length;
+  const current = await session.db.getAll(...watched.map(doc => doc.ref), { fieldMask: ['status', '_isDeleted'] });
+  for (let i = 0; i < current.length; i++) {
+    const before = watched[i];
+    const after = current[i];
+    if (before.exists !== after.exists || !after.exists || !eligible(object(after.data())) ||
+      (before.updateTime && (!after.updateTime || !before.updateTime.isEqual(after.updateTime)))) {
+      throw new ExplorerError(409, 'Dữ liệu mẻ đã thay đổi. Hãy tải lại.');
+    }
+  }
+}
+
+export async function listSamplePublications(req: VercelRequest, session: Session) {
+  const { sample, normalizedSample, from, to, limit } = samplePublicationFilters(req);
+  const binding = cursorBinding(session.uid, session.namespace, ['sample-publications-v2', normalizedSample, from, to, limit]);
+  const position = cursorPosition(req, session, binding);
+  const saved = position?.['streams'];
+  if (position && (!Array.isArray(saved) || saved.length !== DATE_FIELDS.length)) {
+    throw new ExplorerError(400, 'Trang tra cứu không hợp lệ.');
+  }
+  const streams = DATE_FIELDS.map((_, index) => dateStream(Array.isArray(saved) ? saved[index] : { after: null, done: false }, index, from, to));
+  const start = new Date(from + 'T00:00:00+07:00');
+  const end = new Date(new Date(to + 'T00:00:00+07:00').getTime() + 86400_000);
+  const fields = [...new Set([...BATCH_FIELDS, ...SCOPE_FIELDS, ...REPORT_FIELDS])];
+
+  const { items, watchedList, hasMore, scan, partial, nextCursor, warnings } = await session.db.runTransaction(async tx => {
+    let remaining = LIST_READ_BUDGET;
+    const items: ExplorerSamplePublication[] = [];
+    let matchedBatches = 0;
+    const watched = new Map<string, DocumentSnapshot>();
+    const warnings: Warning[] = [];
+    let budgetStopped = false;
+    let progressed = false;
+
+    const addWatched = (docs: DocumentSnapshot[]): number => {
+      let added = 0;
+      for (const doc of docs) {
+        if (!watched.has(doc.ref.path)) {
+          watched.set(doc.ref.path, doc);
+          added++;
+        }
+      }
+      return added;
+    };
+
+    while (matchedBatches < limit) {
+      let index = -1;
+      let latest = '';
+      for (let i = 0; i < streams.length; i++) {
+        const stream = streams[i];
+        if (stream.done) continue;
+        const head = stream.buffer[0];
+        const day = head ? dateKey(head, DATE_FIELDS[i]).day : stream.after?.day ?? to;
+        if (day > latest) { index = i; latest = day; }
+      }
+      if (index < 0) break;
+      const stream = streams[index];
+      const field = DATE_FIELDS[index];
+      const head = stream.buffer[0];
+      if (!head) {
+        if (remaining <= 0) { budgetStopped = true; break; }
+        // Until a cursor advances, reserve 20 related reads and 21 revalidations
+        // across all streams that still need a head (empty queries cost one read).
+        const unbufferedCount = streams.filter(candidate => !candidate.done && !candidate.buffer.length).length;
+        const probeLimit = progressed ? DATE_QUERY_LIMIT :
+          Math.max(1, Math.floor((remaining - (MAX_CHILDREN * 2 + 1)) / unbufferedCount));
+        const scanSize = Math.min(remaining, probeLimit, DATE_QUERY_LIMIT);
+        let query = requests(session).where('status', '==', 'completed').where(field, '>=', field === 'analysisDate' ? from : start)
+          .where(field, field === 'analysisDate' ? '<=' : '<', field === 'analysisDate' ? to : end)
+          .orderBy(field, 'desc').orderBy(FieldPath.documentId(), 'desc');
+        if (stream.after) {
+          const after = stream.after;
+          const value = field === 'analysisDate' ? after.value : new Timestamp(after.seconds!, after.nanoseconds!);
+          query = query.startAfter(value, after.id);
+        }
+        const result = await tx.get(query.select(...fields).limit(scanSize));
+        remaining -= countQuery(session, result.size);
+        stream.buffer = result.docs;
+        stream.readToEnd = result.size < scanSize;
+        stream.done = result.empty;
+        continue;
+      }
+
+      const data = object(head.data());
+      const effective = effectiveDate(data);
+      const isCandidate = eligible(data, 'completed') && effective?.source === field && hasExactSample(data, normalizedSample);
+      if (!isCandidate) {
+        stream.buffer.shift();
+        stream.after = dateKey(head, field);
+        progressed = true;
+        if (stream.readToEnd && stream.buffer.length === 0) stream.done = true;
+        continue;
+      }
+
+      const parentId = string(data['parentMasterId']);
+      const hasChildren = data['childRequestIds'] !== undefined &&
+        (!Array.isArray(data['childRequestIds']) || data['childRequestIds'].length > 0);
+      const isMasterDoc = data['isVirtualMaster'] === true || hasChildren;
+      const estimatedExtra = isMasterDoc
+        ? ((masterMembers(head.id, data, MAX_CHILDREN)?.length ?? 0) * 2 + 1)
+        : 1;
+
+      if (remaining < estimatedExtra) {
+        budgetStopped = true;
+        break;
+      }
+
+      let pubs: ExplorerPublication[] = [];
+      let batchWatched: DocumentSnapshot[] = [];
+      let extraReads = 0;
+      let delegatedToMaster = false;
+      const batchWarnings: Warning[] = [];
+
+      if (isMasterDoc) {
+        const members = masterMembers(head.id, data, MAX_CHILDREN);
+        if (!members) {
+          batchWarnings.push(SCOPE_WARNING);
+        } else {
+          const childDocs = await readRequests(session, tx, members, SCOPE_FIELDS);
+          extraReads += members.length;
+          const scope = verifiedMasterScope(head.id, data, members, new Map(childDocs.filter(child => child.exists)
+            .map(child => [child.id, object(child.data())])));
+          if (!scope) {
+            batchWarnings.push(SCOPE_WARNING);
+          } else {
+            const context: BatchContext = { root: head, owners: [{ doc: head, allowed: scope }], watched: [head, ...childDocs], warnings: [] };
+            pubs = currentPublications(context);
+            batchWatched = context.watched;
+            batchWarnings.push(...context.warnings);
+          }
+        }
+      } else if (parentId) {
+        if (!validId(parentId) || parentId === head.id) {
+          batchWarnings.push(SCOPE_WARNING);
+        } else {
+          const [parent] = await readRequests(session, tx, [parentId], fields);
+          extraReads += 1;
+          const parentData = object(parent.data());
+          const members = masterMembers(parentId, parentData, MAX_CHILDREN);
+          if (!parent.exists || !eligible(parentData) || !members?.includes(head.id)) {
+            batchWarnings.push(SCOPE_WARNING);
+          } else {
+            const parentEff = effectiveDate(parentData);
+            if (parentEff && parentEff.date >= from && parentEff.date <= to && hasExactSample(parentData, normalizedSample)) {
+              // The parent master falls inside [from, to] and will emit the authoritative publication once.
+              delegatedToMaster = true;
+            } else {
+              const siblingIds = members.filter(member => member !== head.id);
+              // Reserve all related reads plus the worst-case revalidation
+              // before advancing the cursor or fetching any sibling.
+              if (remaining < extraReads + siblingIds.length + members.length + 1) {
+                remaining -= extraReads;
+                budgetStopped = true;
+                break;
+              }
+              const siblings = await readRequests(session, tx, siblingIds, [...SCOPE_FIELDS, ...DATE_FIELDS]);
+              extraReads += siblingIds.length;
+              const childData = new Map([head, ...siblings].filter(child => child.exists)
+                .map(child => [child.id, object(child.data())]));
+              const parentScope = verifiedMasterScope(parentId, parentData, members, childData);
+              if (!parentScope) {
+                batchWarnings.push(SCOPE_WARNING);
+              } else {
+                const ownScope = new Set(reportableSamples(data));
+                const allowed = new Set([...ownScope].filter(itemSample => parentScope.has(itemSample)));
+                const context: BatchContext = {
+                  root: head,
+                  owners: [{ doc: head, allowed: ownScope }, { doc: parent, allowed }],
+                  watched: [head, parent, ...siblings],
+                  warnings: [],
+                };
+                pubs = currentPublications(context);
+                // Choose one in-range child capable of proving each publication's
+                // full scope. Member order is stable across pages of the scan.
+                const earlierChildren = members.slice(0, members.indexOf(head.id))
+                  .map(member => childData.get(member)!)
+                  .filter(child => {
+                    const date = effectiveDate(child);
+                    return date && date.date >= from && date.date <= to && hasExactSample(child, normalizedSample);
+                  }).map(child => new Set(reportableSamples(child)));
+                pubs = pubs.filter(pub => {
+                  const duplicate = pub.samples.some(sample => normalizeSampleCode(sample) === normalizedSample) &&
+                    earlierChildren.some(scope => pub.samples.every(sample => scope.has(sample)));
+                  if (duplicate) delegatedToMaster = true;
+                  return !duplicate;
+                });
+                batchWatched = context.watched;
+                batchWarnings.push(...context.warnings);
+              }
+            }
+          }
+        }
+      } else {
+        const ownScope = new Set(reportableSamples(data));
+        const context: BatchContext = { root: head, owners: [{ doc: head, allowed: ownScope }], watched: [head], warnings: [] };
+        pubs = currentPublications(context);
+        batchWatched = context.watched;
+        batchWarnings.push(...context.warnings);
+      }
+
+      stream.buffer.shift();
+      stream.after = dateKey(head, field);
+      progressed = true;
+      if (stream.readToEnd && stream.buffer.length === 0) stream.done = true;
+
+      const batch = batchItem(head.id, data);
+      const matchedRows = pubs
+        .map(pub => samplePublicationRow(batch, pub, normalizedSample, isMasterDoc))
+        .filter((row): row is ExplorerSamplePublication => row !== null);
+
+      if (matchedRows.length > 0) {
+        items.push(...matchedRows);
+        matchedBatches++;
+        remaining -= extraReads + addWatched(batchWatched);
+      } else {
+        remaining -= extraReads;
+        if (!delegatedToMaster && !batchWarnings.length) {
+          warnings.push(UNCOVERED_SAMPLE_WARNING);
+        }
+      }
+      warnings.push(...batchWarnings);
+      if (remaining <= 0) {
+        budgetStopped = true;
+        break;
+      }
+    }
+
+    const { hasMore, scan } = computeScanBounds(streams, from, to);
+    const partial = hasMore && (budgetStopped || remaining <= 0) && matchedBatches < limit;
+    if (partial) warnings.push({ code: 'READ_BUDGET', message: 'Lượt này đã chạm giới hạn đọc. Tải thêm để tiếp tục quét khoảng ngày còn lại.' });
+    return {
+      items,
+      watchedList: [...watched.values()],
+      hasMore,
+      scan,
+      partial,
+      nextCursor: hasMore ? encodeCursor(session.secret, binding, { streams: streams.map(({ after, done }) => ({ after, done })) }) : null,
+      warnings: distinctWarnings(warnings),
+    };
+  }, { readOnly: true });
+
+  await revalidateWatched(session, watchedList);
+  return {
+    sample,
+    items,
+    hasMore,
+    scan,
+    completeness: partial ? 'partial' as const : 'complete' as const,
+    nextCursor,
+    warnings,
+  };
 }
 
 interface Owner {
@@ -550,17 +825,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       throw new ExplorerError(503, 'Tra cứu kết quả chưa được bật cho môi trường này.');
     }
     const op = param(req, 'op', 24);
-    if (op !== 'batches' && op !== 'batch' && op !== 'history' && op !== 'publication') throw new ExplorerError(400, 'Thao tác tra cứu không hợp lệ.');
+    if (op !== 'batches' && op !== 'batch' && op !== 'history' && op !== 'publication' && op !== 'sample-publications') {
+      throw new ExplorerError(400, 'Thao tác tra cứu không hợp lệ.');
+    }
     operation = op;
-    const id = op === 'batches' ? '' : param(req, 'requestId');
+    const id = op === 'batches' || op === 'sample-publications' ? '' : param(req, 'requestId');
     if (op === 'batches') batchFilters(req);
+    else if (op === 'sample-publications') samplePublicationFilters(req);
     else if (!validId(id)) throw new ExplorerError(400, 'Mã mẻ không hợp lệ.');
     const statusFilter = op === 'batch' ? batchScope(req) : 'completed';
     if (op === 'history') historyOptions(req, id);
     if (op === 'publication') publicationOptions(req, id);
-    if (op === 'batches' || op === 'history') param(req, 'cursor', MAX_CURSOR_LENGTH);
+    if (op === 'batches' || op === 'history' || op === 'sample-publications') param(req, 'cursor', MAX_CURSOR_LENGTH);
     const session = await authorize(req, secret, usage);
     if (op === 'batches') { res.status(200).json(await listBatches(req, session)); return; }
+    if (op === 'sample-publications') { res.status(200).json(await listSamplePublications(req, session)); return; }
     if (op === 'batch') { res.status(200).json(await batchDetail(session, id, statusFilter)); return; }
     res.status(200).json(op === 'history' ? await history(req, session, id) : await historicalPublication(req, session, id));
   } catch (error) {

@@ -186,7 +186,8 @@ const ROUTE_FIXTURES = [
   { path: '/requests', family: 'fullwidth', expectedHash: '#/requests', expectedTitle: 'Quản lý yêu cầu', requiredHooks: ['icon', 'title', 'subtitle'], scrollOwner: '.app-content-scroll', expectedAppShell: true },
   { path: '/documents', family: 'fullwidth', expectedHash: '#/documents', expectedTitle: 'Phiếu giao nhận mẫu', requiredHooks: ['icon', 'title', 'subtitle'], scrollOwner: '.app-content-scroll', expectedAppShell: true },
   { path: '/daily-checklist', family: 'fullwidth', expectedHash: '#/daily-checklist', expectedTitle: 'Bảng theo dõi mẫu ngày', requiredHooks: ['icon', 'title', 'subtitle'], scrollOwner: '.app-content-scroll', expectedAppShell: true },
-  { path: '/recipes', family: 'fullwidth', expectedHash: '#/recipes', expectedTitle: 'Thư viện công thức', requiredHooks: ['icon', 'title', 'subtitle'], scrollOwner: '.app-content-scroll', expectedAppShell: true },
+  // Recipes uses the admin Settings shell without the master-data sub-navigation.
+  { path: '/recipes', family: 'settings-admin', expectedHash: '#/settings/recipes', expectedTitle: 'Thư viện công thức', requiredHooks: ['icon', 'title', 'subtitle'], scrollOwner: '.app-content-scroll', expectedAppShell: true },
   { path: '/settings/data/master/target-groups', family: 'settings-master', expectedHash: '#/settings/data/master/target-groups', expectedTitle: 'Quản lý nhóm chỉ tiêu', requiredHooks: ['icon', 'title', 'subtitle'], scrollOwner: '.app-content-scroll', expectedAppShell: true },
   { path: '/settings/data/master/analytes', family: 'settings-master', expectedHash: '#/settings/data/master/analytes', expectedTitle: 'Thư viện chỉ tiêu gốc', requiredHooks: ['icon', 'title', 'subtitle'], scrollOwner: '.app-content-scroll', expectedAppShell: true },
   { path: '/stats', family: 'fullwidth', expectedHash: '#/stats', expectedTitle: 'Báo cáo quản trị', requiredHooks: ['icon', 'title', 'subtitle'], scrollOwner: '.app-content-scroll', expectedAppShell: true },
@@ -199,7 +200,7 @@ const ROUTE_FIXTURES = [
 
   // Family 3: Public Standalone (Signed-out canvas)
   { path: '/privacy-policy', family: 'public', expectedHash: '#/privacy-policy', expectedTitle: 'Chính sách bảo mật và quyền riêng tư', requiredHooks: ['icon', 'title', 'subtitle'], scrollOwner: '[data-public-scroll-owner]', isPublic: true, expectedAppShell: false },
-  { path: '/terms-of-service', family: 'public', expectedHash: '#/terms-of-service', expectedTitle: 'Điều khoản dịch vụ', requiredHooks: ['icon', 'title', 'subtitle'], scrollOwner: '[data-public-scroll-owner]', isPublic: true, expectedAppShell: false },
+  { path: '/terms-of-service', family: 'public', expectedHash: '#/terms-of-service', expectedTitle: 'Điều khoản sử dụng', requiredHooks: ['icon', 'title', 'subtitle'], scrollOwner: '[data-public-scroll-owner]', isPublic: true, expectedAppShell: false },
   { path: '/changelog', family: 'public', expectedHash: '#/changelog', expectedTitle: 'Nhật ký cập nhật', requiredHooks: ['icon', 'title', 'subtitle'], scrollOwner: '[data-public-scroll-owner]', isPublic: true, expectedAppShell: false },
 
   // Standalone Topology
@@ -211,7 +212,7 @@ const MOBILE_DASHBOARD_FIXTURE = {
   family: 'mobile-dashboard',
   expectedHash: '#/dashboard',
   expectedTitlePattern: /^Xin chào, .+!$/,
-  expectedSubtitle: 'Hệ thống quản lý thông tin phòng thí nghiệm (LIMS) đã sẵn sàng.',
+  expectedSubtitle: 'Bàn làm việc cá nhân · Bắt đầu nhanh hoặc tiếp tục công việc đang thực hiện.',
   requiredHooks: ['title', 'subtitle'],
   forbiddenHooks: ['icon'],
   scrollOwner: '.app-content-scroll',
@@ -735,7 +736,7 @@ async function run() {
     await client.eval(`window.location.hash = '/inventory';`);
     await sleep(600);
     const collapsedWidth = await setSidebarState('collapsed');
-    console.log(`  [Sidebar] Confirmed collapsed width: ${collapsedWidth}px (<= 57px)`);
+    console.log(`  [Sidebar] Confirmed collapsed width: ${collapsedWidth}px (<= 65px)`);
 
     const state3Results = new Map();
     for (const fixture of authFixtures) {
@@ -886,7 +887,7 @@ async function run() {
     const touchTargetResults = {};
     for (const routeFixture of [
       { path: '/results', expectedTitle: 'Tra cứu và quản lý kết quả mẻ chạy', expectedCount: 4 },
-      { path: '/requests', expectedTitle: 'Quản lý yêu cầu', expectedCount: 3 }
+      { path: '/requests', expectedTitle: 'Quản lý yêu cầu', expectedCount: 2 }
     ]) {
       await client.eval(`window.location.hash = '${routeFixture.path}';`);
       let routeNavigated = false;
@@ -1199,96 +1200,159 @@ async function run() {
     if (!openedModal) throw new Error('[PRINT MODAL FAILED] Could not click In bảng button');
     await sleep(400);
 
-    // Click "Xác Nhận In" in modal
-    const confirmedPrint = await client.eval(`
+    // Open the shared A4 preview from the checklist print settings.
+    const openedPreview = await client.eval(`
       (() => {
-        const confirmBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Xác Nhận In'));
-        if (!confirmBtn) return false;
-        confirmBtn.click();
+        const modal = document.querySelector('[data-testid="daily-print-settings"]')?.closest('app-modal-shell');
+        const button = Array.from(modal?.querySelectorAll('button') || []).find(b => b.textContent.trim() === 'Xem trước');
+        if (!button || button.disabled) return false;
+        button.click();
         return true;
       })()
     `);
-    if (!confirmedPrint) throw new Error('[PRINT CONFIRM FAILED] Could not click Xác Nhận In button');
-    await sleep(600);
+    if (!openedPreview) throw new Error('[PRINT PREVIEW FAILED] Could not click Xem trước in print settings');
 
-    // Emulate media print
+    let previewVerification;
+    for (let i = 0; i < 100; i++) {
+      previewVerification = await client.eval(`
+        (() => {
+          const preview = document.querySelector('app-a4-document-preview');
+          const root = preview?.querySelector('.a4-html-root');
+          const button = preview?.querySelector('.print-primary button');
+          const status = preview?.querySelector('[role="status"]')?.textContent.trim();
+          return { ready: status === 'Bản in đã sẵn sàng' && !!root && !!button && !button.disabled,
+            failed: status === 'Bản in chưa sẵn sàng', pageCount: root?.querySelectorAll('.print-page').length || 0 };
+        })()
+      `);
+      if (previewVerification.ready || previewVerification.failed) break;
+      await sleep(200);
+    }
+    if (!previewVerification?.ready || !previewVerification.pageCount) {
+      throw new Error(`[PRINT PREVIEW FAILED] A4 preview not ready: ${JSON.stringify(previewVerification)}`);
+    }
+
+    const prepared = await client.eval(`
+      (() => {
+        const root = document.querySelector('app-a4-document-preview .a4-html-root');
+        const pages = Array.from(root.querySelectorAll('.print-page'));
+        const orientation = root.classList.contains('a4-landscape') ? 'landscape' : root.classList.contains('a4-portrait') ? 'portrait' : null;
+        const groups = root.querySelectorAll('.cl-print-assignment-row, .cl-print-compact-group');
+        const sourceSelector = root.querySelector('.cl-print-table') ? '.cl-print-list-layout .cl-print-assignment-row' : '.cl-print-compact-layout .cl-print-compact-group';
+        const sourceCount = document.querySelector('.cl-print-document')?.querySelectorAll(sourceSelector).length || 0;
+        const pageStructureValid = pages.every((page, index) =>
+          !!page.querySelector('.a4-html-header') && !!page.querySelector('.a4-html-body') &&
+          page.querySelector('.a4-html-footer')?.lastElementChild?.textContent === 'Trang ' + (index + 1) + '/' + pages.length);
+        window.__auditPreparedPages = pages.map(page => page.innerHTML);
+        window.__auditOriginalPrintNodes = Array.from(document.querySelector('#print-container').childNodes);
+        window.__auditOriginalPrintStyles = Array.from(document.head.querySelectorAll('style'));
+        if (buttonDisabled()) return { orientation, groupCount: groups.length, sourceCount, pageStructureValid, clicked: false };
+        function buttonDisabled() { return document.querySelector('app-a4-document-preview .print-primary button')?.disabled !== false; }
+        document.querySelector('app-a4-document-preview .print-primary button').click();
+        return { orientation, groupCount: groups.length, sourceCount, pageStructureValid, clicked: true };
+      })()
+    `);
+    if (!prepared.orientation || !prepared.groupCount || prepared.groupCount !== prepared.sourceCount || !prepared.pageStructureValid || !prepared.clicked) {
+      throw new Error(`[PRINT PREVIEW ASSERTION FAILED] ${JSON.stringify(prepared)}`);
+    }
+
+    let printStarted = false;
+    for (let i = 0; i < 100; i++) {
+      printStarted = await client.eval(`window.__printCallCount === 1 && document.body.classList.contains('lims-slip-printing') && !!document.querySelector('#print-container .a4-html-root .print-page')`);
+      if (printStarted) break;
+      await sleep(200);
+    }
+    if (!printStarted) throw new Error('[PRINT INVOCATION FAILED] Prepared A4 content did not reach window.print');
+
+    // Emulate print media while the stubbed print session is active.
     await client.send('Emulation.setEmulatedMedia', { media: 'print' });
     await sleep(400);
 
     const printVerification = await client.eval(`
       (() => {
-        const bodyPrinting = document.body.classList.contains('daily-checklist-printing');
-        const container = document.querySelector('#print-container .cl-page-shell');
-        const screenOnly = document.querySelector('#print-container .cl-screen-only');
-        const printOnly = document.querySelector('#print-container .cl-print-only');
-        const orientStyle = document.querySelector('#print-orientation-style');
-        const callCount = window.__printCallCount;
-
-        const screenDisplay = screenOnly ? window.getComputedStyle(screenOnly).display : null;
-        const printDisplay = printOnly ? window.getComputedStyle(printOnly).display : null;
-
+        const container = document.querySelector('#print-container');
+        const root = container?.querySelector('.a4-html-root');
+        const pages = Array.from(root?.querySelectorAll('.print-page') || []);
+        const landscape = root?.classList.contains('a4-landscape');
+        const orientation = landscape ? 'landscape' : 'portrait';
+        const expectedWidth = (landscape ? 297 : 210) * 96 / 25.4;
+        const expectedHeight = (landscape ? 210 : 297) * 96 / 25.4;
+        const addedStyles = Array.from(document.head.querySelectorAll('style')).filter(style => !window.__auditOriginalPrintStyles.includes(style));
+        const orientStyle = addedStyles.find(style => style.textContent.includes('@page { size:A4 ' + orientation + '; margin:0; }') && style.textContent.includes('width:' + (landscape ? 297 : 210) + 'mm'));
+        window.__auditOrientationStyle = orientStyle;
+        const pageChecks = pages.map((page, index) => {
+          const body = page.querySelector('.a4-html-body');
+          const rect = page.getBoundingClientRect();
+          const bodyFits = !!body && body.scrollWidth <= body.clientWidth + 1 && body.scrollHeight <= body.clientHeight + 1;
+          return { width: rect.width, height: rect.height,
+            dimensionsFit: Math.abs(rect.width - expectedWidth) <= 1 && Math.abs(rect.height - expectedHeight) <= 1,
+            pageFits: page.scrollWidth <= page.clientWidth + 1 && page.scrollHeight <= page.clientHeight + 1,
+            bodyFits, matchesPreview: page.innerHTML === window.__auditPreparedPages[index],
+            visible: getComputedStyle(page).display !== 'none' && getComputedStyle(page).visibility === 'visible',
+            pageBreak: getComputedStyle(page).breakAfter };
+        });
         const docScrollW = document.documentElement.scrollWidth;
         const docClientW = document.documentElement.clientWidth;
-        const printScrollW = container ? container.scrollWidth : 0;
-        const printClientW = container ? container.clientWidth : 0;
-
-        const documentFits = docScrollW <= docClientW + 1;
-        const printRootFits = container ? (printScrollW <= printClientW + 1) : false;
-
+        const printScrollW = container?.scrollWidth || 0;
+        const printClientW = container?.clientWidth || 0;
         return {
-          bodyPrinting,
-          hasClonedShell: !!container,
-          screenHidden: screenDisplay === 'none',
-          printVisible: printDisplay !== 'none',
-          hasOrientStyle: !!orientStyle,
-          callCount,
-          documentFits,
-          printRootFits,
-          docScrollW,
-          docClientW,
-          printScrollW,
-          printClientW
+          bodyPrinting: document.body.classList.contains('lims-slip-printing'),
+          screenHidden: getComputedStyle(document.querySelector('app-root')).display === 'none',
+          printVisible: !!root && getComputedStyle(container).display !== 'none' && container.getBoundingClientRect().width > 0,
+          hasOrientStyle: !!orientStyle, orientation, callCount: window.__printCallCount,
+          pageCount: pages.length, pageChecks,
+          documentFits: docScrollW <= docClientW + 1,
+          printRootFits: printClientW > 0 && printScrollW <= printClientW + 1 && Math.abs(printClientW - expectedWidth) <= 1,
+          docScrollW, docClientW, printScrollW, printClientW
         };
       })()
     `);
 
-    if (!printVerification.bodyPrinting || !printVerification.hasClonedShell || !printVerification.screenHidden || !printVerification.printVisible || !printVerification.hasOrientStyle || printVerification.callCount !== 1) {
-      throw new Error(`[PRINT ASSERTION FAILED] Print state invalid: ${JSON.stringify(printVerification)}`);
+    const pagesValid = printVerification.pageChecks.every((page, index) => page.dimensionsFit && page.pageFits && page.bodyFits && page.matchesPreview && page.visible && page.pageBreak === (index === printVerification.pageCount - 1 ? 'auto' : 'page'));
+    if (!printVerification.bodyPrinting || !printVerification.screenHidden || !printVerification.printVisible || !printVerification.hasOrientStyle || printVerification.callCount !== 1 || printVerification.orientation !== prepared.orientation || printVerification.pageCount !== previewVerification.pageCount || !pagesValid) {
+      throw new Error(`[PRINT ASSERTION FAILED] Prepared A4 print state invalid: ${JSON.stringify(printVerification)}`);
     }
-
     if (!printVerification.documentFits || !printVerification.printRootFits) {
-      throw new Error(`[PRINT OVERFLOW FAILED] Horizontal overflow detected: docScrollW=${printVerification.docScrollW} vs docClientW=${printVerification.docClientW}, printScrollW=${printVerification.printScrollW} vs printClientW=${printVerification.printClientW}`);
+      throw new Error(`[PRINT OVERFLOW FAILED] ${JSON.stringify(printVerification)}`);
     }
+    console.log(`  └─> Shared A4 preview and print: ${printVerification.pageCount} pages (${printVerification.orientation}), ${prepared.groupCount} groups, identical prepared pages, no overflow (PASS)`);
 
-    console.log(`  └─> Print pipeline active: body class, cloned shell, screen-only hidden, print-only visible, orient style, window.print called (PASS)`);
-    console.log(`  └─> Print overflow check: doc (${printVerification.docScrollW}px <= ${printVerification.docClientW}px), printRoot (${printVerification.printScrollW}px <= ${printVerification.printClientW}px) (PASS)`);
-
-    // Dispatch afterprint and assert cleanup
+    // Assert cleanup restores the pre-print DOM before returning to screen media.
     await client.eval(`window.dispatchEvent(new Event('afterprint'));`);
     await sleep(400);
-
     const cleanupVerification = await client.eval(`
-      (() => ({
-        bodyNotPrinting: !document.body.classList.contains('daily-checklist-printing'),
-        containerEmpty: (document.querySelector('#print-container')?.children.length || 0) === 0,
-        noOrientStyle: !document.querySelector('#print-orientation-style')
-      }))()
+      (() => {
+        const current = Array.from(document.querySelector('#print-container').childNodes);
+        return {
+          bodyNotPrinting: !document.body.classList.contains('lims-slip-printing'),
+          containerRestored: current.length === window.__auditOriginalPrintNodes.length && current.every((node, index) => node === window.__auditOriginalPrintNodes[index]),
+          noOrientStyle: !!window.__auditOrientationStyle && !window.__auditOrientationStyle.isConnected,
+          previewReady: document.querySelector('app-a4-document-preview .print-primary button')?.disabled === false
+        };
+      })()
     `);
-
-    if (!cleanupVerification.bodyNotPrinting || !cleanupVerification.containerEmpty || !cleanupVerification.noOrientStyle) {
-      throw new Error(`[PRINT CLEANUP FAILED] Afterprint cleanup invalid: ${JSON.stringify(cleanupVerification)}`);
+    if (!Object.values(cleanupVerification).every(Boolean)) {
+      throw new Error(`[PRINT CLEANUP FAILED] ${JSON.stringify(cleanupVerification)}`);
     }
-    console.log('  └─> Afterprint cleanup: body class removed, container cleared, orientation style removed (PASS)');
-
-    // Print media emulation is a CDP session setting and survives SPA/document
-    // navigation. Restore screen media before any subsequent layout measurement.
     await client.send('Emulation.setEmulatedMedia', { media: 'screen' });
     await sleep(250);
+    const closedPreview = await client.eval(`
+      (() => {
+        const close = document.querySelector('app-a4-document-preview button[aria-label="Đóng"]');
+        if (!close || close.disabled) return false;
+        close.click();
+        return true;
+      })()
+    `);
+    await sleep(250);
+    if (!closedPreview || await client.eval(`!!document.querySelector('app-a4-document-preview')`)) throw new Error('[PRINT CLEANUP FAILED] Preview could not be closed');
+    console.log('  └─> Afterprint cleanup: body class removed, container restored, orientation style removed, preview closed (PASS)');
 
     auditReportData.states.state6_print = {
       viewport: { width: vp6.innerWidth, height: vp6.innerHeight },
       selectedPrintDate,
       callCount: printVerification.callCount,
+      pageCount: printVerification.pageCount,
+      orientation: printVerification.orientation,
       overflow: {
         docScrollWidth: printVerification.docScrollW,
         docClientWidth: printVerification.docClientW,
