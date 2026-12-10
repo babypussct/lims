@@ -15,7 +15,7 @@ test('keeps the Excel presentation route dev-only and exercises the real viewer 
   const previewModal = read('src/app/features/documents/document-preview-modal.component.ts');
   const metadata = read('src/app/features/documents/excel-univer-metadata.ts');
   const angularConfig = JSON.parse(read('angular.json')) as {
-    projects: Record<string, { architect?: { build?: { options?: { styles?: string[] } } } }>;
+    projects: Record<string, { architect?: { build?: { options?: { styles?: (string | { input?: string; bundleName?: string; inject?: boolean })[] } } } }>;
   };
   const globalStyles = angularConfig.projects['lims-cloud-pro']?.architect?.build?.options?.styles ?? [];
   const univerStyles = [
@@ -175,7 +175,12 @@ test('keeps the Excel presentation route dev-only and exercises the real viewer 
   assert.doesNotMatch(viewer, /UniverSheetsTablePreset/);
   assert.match(viewer, /excel-univer-host > div:first-child/);
   for (const stylePath of univerStyles) {
-    assert.ok(globalStyles.includes(stylePath), `Univer CSS must be loaded globally: ${stylePath}`);
+    assert.equal(globalStyles.includes(stylePath), false, `Univer CSS must stay lazy and excluded from initial styles: ${stylePath}`);
+    assert.ok(
+      globalStyles.some(entry => typeof entry === 'object' && entry.input === stylePath && entry.bundleName === 'univer-sheets' && entry.inject === false),
+      `Univer CSS must be configured as a lazy bundle with inject: false: ${stylePath}`,
+    );
     assert.doesNotMatch(viewer, new RegExp(`import ['"]${stylePath.replaceAll('/', '\\/')}['"];`));
   }
+  assert.match(viewer, /ensureUniverStyles\(\)[\s\S]*new Univer\(/);
 });

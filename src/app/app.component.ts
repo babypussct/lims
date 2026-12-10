@@ -137,7 +137,7 @@ import { claimServiceWorkerRecoveryReload } from './core/utils/service-worker-re
       }
 
       <app-toast-host></app-toast-host>
-      @if (auth.isPasswordSetupOpen()) {
+      @defer (when auth.isPasswordSetupOpen()) {
         <app-password-setup></app-password-setup>
       }
       @defer (when auth.forgotPasswordRequested(); prefetch on idle) {

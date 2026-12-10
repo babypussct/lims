@@ -58,6 +58,7 @@ import {
   type ExcelUnsupportedFeatureSummary,
   type ExcelWorkbookMetadata,
 } from './excel-univer-metadata';
+import { ensureUniverStyles } from '../../shared/utils/external-script-loader';
 import {
   buildExcelPreviewContextMenu,
   buildExcelPreviewFilterCriteria,
@@ -3564,7 +3565,7 @@ export class ExcelDocumentViewerComponent implements AfterViewInit, OnChanges, O
         maxFileSize: LARGE_SPREADSHEET_MAX_FILE_SIZE,
         maxFileSizeLabel: '50 MB'
       });
-      const xlsx = await import('xlsx');
+      const [, xlsx] = await Promise.all([ensureUniverStyles(), import('xlsx')]);
       const buffer = await this.blob.arrayBuffer();
       if (token !== this.loadToken) return;
 

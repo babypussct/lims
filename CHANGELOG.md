@@ -2,7 +2,28 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.09-b03
+## Phiên bản hiện tại: v26.12.10-b01
+
+### v26.12.10-b01
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Mở ứng dụng nhẹ và nhanh hơn ngay từ màn hình đầu tiên vì hệ thống chỉ tải phần trình xem bảng tính khi bạn mở tài liệu Excel.
+- Mở file Excel trong mục Tài liệu ổn định hơn và tự phục hồi tốt hơn khi kết nối mạng chập chờn.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Giảm thời gian chờ lúc mở ứng dụng bằng cách chỉ tải phần hiển thị bảng tính khi người dùng mở tài liệu Excel.
+- Chỉ tải hộp thoại thiết lập mật khẩu khi người dùng mở chức năng này, giúp màn hình làm việc sẵn sàng nhanh hơn.
+- Tránh tải trùng lặp và tự động cho phép thử lại sạch sẽ nếu việc tải trình xem bảng tính bị gián đoạn do mạng.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Không có thay đổi trong nhóm này.
 
 ### v26.12.09-b03
 
