@@ -1,5 +1,22 @@
 [
   {
+    "version": "v26.12.10-b01",
+    "date": "10/12/2026",
+    "title": "Mở ứng dụng nhanh hơn và tối ưu trình xem tài liệu Excel",
+    "highlights": [
+      "Mở ứng dụng nhẹ và nhanh hơn ngay từ màn hình đầu tiên vì hệ thống chỉ tải phần trình xem bảng tính khi bạn mở tài liệu Excel.",
+      "Mở file Excel trong mục Tài liệu ổn định hơn và tự phục hồi tốt hơn khi kết nối mạng chập chờn."
+    ],
+    "features": [],
+    "improvements": [
+      "Giảm thời gian chờ lúc mở ứng dụng bằng cách chỉ tải phần hiển thị bảng tính khi người dùng mở tài liệu Excel.",
+      "Chỉ tải hộp thoại thiết lập mật khẩu khi người dùng mở chức năng này, giúp màn hình làm việc sẵn sàng nhanh hơn.",
+      "Tránh tải trùng lặp và tự động cho phép thử lại sạch sẽ nếu việc tải trình xem bảng tính bị gián đoạn do mạng."
+    ],
+    "fixes": [],
+    "releaseOrder": 26121000001
+  },
+  {
     "version": "v26.12.09-b03",
     "date": "9/12/2026",
     "title": "Tìm kiếm chất chuẩn và mở lại mẻ phân tích chính xác hơn",

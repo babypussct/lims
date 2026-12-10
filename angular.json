@@ -57,9 +57,21 @@
               "node_modules/@fontsource/open-sans/800.css",
               "node_modules/@fortawesome/fontawesome-free/css/all.min.css",
               "src/styles.css",
-              "node_modules/@univerjs/preset-sheets-core/lib/index.css",
-              "node_modules/@univerjs/preset-sheets-filter/lib/index.css",
-              "node_modules/@univerjs/preset-sheets-find-replace/lib/index.css"
+              {
+                "input": "node_modules/@univerjs/preset-sheets-core/lib/index.css",
+                "bundleName": "univer-sheets",
+                "inject": false
+              },
+              {
+                "input": "node_modules/@univerjs/preset-sheets-filter/lib/index.css",
+                "bundleName": "univer-sheets",
+                "inject": false
+              },
+              {
+                "input": "node_modules/@univerjs/preset-sheets-find-replace/lib/index.css",
+                "bundleName": "univer-sheets",
+                "inject": false
+              }
             ],
             "scripts": [],
             "allowedCommonJsDependencies": [

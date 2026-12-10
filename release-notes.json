@@ -1,21 +1,14 @@
 {
-  "title": "Tìm kiếm chất chuẩn và mở lại mẻ phân tích chính xác hơn",
+  "title": "Mở ứng dụng nhanh hơn và tối ưu trình xem tài liệu Excel",
   "highlights": [
-    "Tìm chất chuẩn theo tên, mã lô, mã sản phẩm và CAS, đồng thời hạn chế việc tải dữ liệu không cần thiết.",
-    "Hiển thị đúng các mẻ đang thực hiện của người dùng trên Trang chủ.",
-    "Cải thiện độ tin cậy của dữ liệu khi mất mạng và kết nối trở lại."
+    "Mở ứng dụng nhẹ và nhanh hơn ngay từ màn hình đầu tiên vì hệ thống chỉ tải phần trình xem bảng tính khi bạn mở tài liệu Excel.",
+    "Mở file Excel trong mục Tài liệu ổn định hơn và tự phục hồi tốt hơn khi kết nối mạng chập chờn."
   ],
-  "features": [
-    "Chọn phạm vi Chất chuẩn trong tìm kiếm chung hoặc bấm Tìm thêm trong Chất chuẩn khi cần."
-  ],
+  "features": [],
   "improvements": [
-    "Tự làm mới các cảnh báo chất chuẩn sắp hết hạn và mẻ đang thực hiện khi quay lại Trang chủ hoặc sang ngày mới.",
-    "Giảm các lần tải lại dữ liệu không cần thiết khi tìm kiếm và chuyển màn hình."
+    "Giảm thời gian chờ lúc mở ứng dụng bằng cách chỉ tải phần hiển thị bảng tính khi người dùng mở tài liệu Excel.",
+    "Chỉ tải hộp thoại thiết lập mật khẩu khi người dùng mở chức năng này, giúp màn hình làm việc sẵn sàng nhanh hơn.",
+    "Tránh tải trùng lặp và tự động cho phép thử lại sạch sẽ nếu việc tải trình xem bảng tính bị gián đoạn do mạng."
   ],
-  "fixes": [
-    "Khắc phục tình trạng bỏ sót chất chuẩn khi dữ liệu chưa tải đầy đủ hoặc kết nối mạng bị gián đoạn.",
-    "Yêu cầu chọn đúng lô khi mã QR có nhiều kết quả phù hợp, tránh tự chọn nhầm.",
-    "Khắc phục trường hợp mẻ đang thực hiện không xuất hiện trên Trang chủ và đồng nhất quyền truy cập.",
-    "Ngăn kết quả truy vấn cũ hiển thị sai sau khi chuyển tài khoản."
-  ]
+  "fixes": []
 }
