@@ -19,6 +19,7 @@ test('classifies runtime and infrastructure files but ignores docs, workflow and
   assert.equal(isProductionRelevantPath('docs/plan.md'), false);
   assert.equal(isProductionRelevantPath('.github/workflows/release-gate.yml'), false);
   assert.equal(isProductionRelevantPath('scripts/release-gate.js'), false);
+  assert.equal(isProductionRelevantPath('scripts/ui-zero-jump-audit.js'), false);
 });
 
 test('blocks production changes without a new version and release notes', () => {

@@ -39,7 +39,7 @@ function isProductionRelevantPath(file) {
   if (RELEASE_METADATA_PATHS.has(value)) return true;
   if (/^(src|api|gas|public)\//.test(value)) return true;
   if (/^(angular\.json|capacitor\.config\.ts|firebase\.json|firestore\.(rules|indexes\.json)|index\.(html|tsx)|netlify\.toml|tailwind\.config\.js|tsconfig(\.[^.]+)?\.json|vercel\.json)$/.test(value)) return true;
-  if (/^scripts\//.test(value) && !/^scripts\/(release-|sync-version|validate-release-notes|verify-runtime|vercel-ignore-build)/.test(value)) return true;
+  if (/^scripts\//.test(value) && !/^scripts\/(release-|sync-version|validate-release-notes|verify-runtime|vercel-ignore-build|ui-zero-jump-audit\.js$)/.test(value)) return true;
   return false;
 }
 
