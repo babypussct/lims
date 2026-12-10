@@ -1,16 +1,10 @@
     <div class="soft-ui-dashboard-page pb-4 fade-in font-sans">
 
-        <!-- Single dashboard greeting shared by desktop and mobile -->
+        <!-- Lab overview page header -->
         <app-page-header
             class="mb-4 block"
-            [title]="'Xin chào, ' + (auth.currentUser()?.displayName || 'bạn') + '!'"
-            subtitle="Hệ thống quản lý thông tin phòng thí nghiệm (LIMS) đã sẵn sàng.">
-            <div pageHeaderActions class="contents">
-                <app-button size="sm" (click)="qrService.startScan()">
-                    <i class="fa-solid fa-qrcode" aria-hidden="true"></i>
-                    <span>Quét mã</span>
-                </app-button>
-            </div>
+            title="Tổng quan phòng thí nghiệm"
+            subtitle="KPI tổng hợp, hiệu suất phân tích, hoạt động gần đây và lịch trực toàn phòng.">
         </app-page-header>
 
 

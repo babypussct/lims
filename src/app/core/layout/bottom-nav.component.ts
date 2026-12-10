@@ -339,7 +339,6 @@ export class BottomNavComponent implements OnInit, OnDestroy {
         title: 'Hệ thống và tiện ích',
         accentClass: this.accentClass('system'),
         items: [
-          { id: 'scan', name: 'Quét QR', icon: 'fa-qrcode', action: () => this.startScan(), isLocked: false },
           { id: 'dark-mode', name: 'Giao Diện', icon: this.state.darkMode() ? 'fa-sun' : 'fa-moon', action: () => this.toggleDarkMode(), isLocked: false },
           { id: 'changelog', name: 'Nhật ký cập nhật', icon: 'fa-circle-info', action: () => this.openChangelog(), isLocked: false },
           { id: 'install-pwa', name: 'Cài Ứng Dụng', icon: 'fa-download', kind: 'install' as const, isLocked: false },

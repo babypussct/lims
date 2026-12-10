@@ -12,19 +12,21 @@ describe('dashboard shared UI primitive integration', () => {
     const template = read('./dashboard.component.html');
     const header = read('../../core/layout/app-header.component.ts');
 
-    assert.match(component, /AppButtonComponent/);
+    assert.doesNotMatch(component, /AppButtonComponent/);
+    assert.doesNotMatch(component, /QrGlobalService/);
     assert.match(component, /AppEmptyStateComponent/);
     assert.match(component, /AppPageHeaderComponent/);
     assert.match(template, /<app-page-header\b/);
     assert.doesNotMatch(template, /<app-toolbar\b/);
-    assert.match(template, /<app-button\b/);
+    assert.doesNotMatch(template, /<app-button\b/);
     assert.match(template, /<app-empty-state\b/);
     assert.match(template, /<app-skeleton\b/);
-    assert.match(template, /'Xin chào, '/);
+    assert.match(template, /title="Tổng quan phòng thí nghiệm"/);
+    assert.doesNotMatch(template, /'Xin chào, '/);
     assert.doesNotMatch(template, />Nhật ký \{\{state\.systemVersion\(\)\}\}<\/span>/);
     assert.match(header, /openChangelog\(\)/);
     assert.match(header, /aria-label="Thông tin hệ thống"/);
-    assert.match(template, /Quét mã/);
+    assert.doesNotMatch(template, /Quét mã/);
     assert.match(template, /aria-label="Tìm kiếm hoạt động"/);
     assert.match(template, /\[attr\.aria-pressed\]/);
     assert.match(template, /flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2/);

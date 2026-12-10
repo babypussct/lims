@@ -1154,7 +1154,7 @@ const MOBILE_DASHBOARD_FIXTURE = {
   family: 'mobile-dashboard',
   expectedHash: '#/dashboard',
   expectedTitlePattern: /^Xin chào, .+!$/,
-  expectedSubtitle: 'Bàn làm việc cá nhân · Bắt đầu nhanh hoặc tiếp tục công việc đang thực hiện.',
+  expectedSubtitle: 'Bàn làm việc cá nhân · Xử lý việc ưu tiên hoặc tiếp tục công việc đang thực hiện.',
   requiredHooks: ['title', 'subtitle'],
   forbiddenHooks: ['icon'],
   scrollOwner: '.app-content-scroll',

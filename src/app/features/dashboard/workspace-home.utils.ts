@@ -1,7 +1,12 @@
 import { InventoryItem } from '../../core/models/inventory.model';
 import { Request } from '../../core/models/request.model';
 import { StandardRequest } from '../../core/models/standard.model';
-import { NavigationAccessContext, canAccessRouteSegment } from '../../core/layout/navigation.config';
+import {
+  NavigationAccessContext,
+  NavigationItem,
+  canAccessNavigationTarget,
+  canAccessRouteSegment
+} from '../../core/layout/navigation.config';
 import { PERMISSIONS } from '../../core/auth/permission-catalog';
 import {
   StandardExpiryAlertSummary,
@@ -9,6 +14,119 @@ import {
   startOfLocalDay
 } from '../../shared/utils/standard-fefo';
 import { timestampToDate, timestampToMillis } from '../../shared/utils/timestamp';
+import type { WorkspaceLauncherKind } from './workspace-launcher.utils';
+
+export const WORKSPACE_SHORTCUT_LAUNCHER_MAP: Readonly<Record<string, WorkspaceLauncherKind>> = {
+  'smart-batch': 'smart-batch',
+  'prep': 'prep',
+  'standards': 'standards',
+  'traceability': 'traceability'
+};
+
+export type WorkspaceShortcutAction =
+  | { allowed: false; kind: 'denied' }
+  | { allowed: true; kind: 'launcher'; launcherKind: WorkspaceLauncherKind }
+  | { allowed: true; kind: 'route'; path: string };
+
+export interface WorkspaceShortcutMeta {
+  description: string;
+  accentClass: string;
+  usesLauncher: boolean;
+}
+
+const SHORTCUT_META_MAP: Readonly<Record<string, { description: string; accentClass: string }>> = {
+  'smart-batch': {
+    description: 'Chọn SOP và lập mẻ mới',
+    accentClass: 'bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-300'
+  },
+  'prep': {
+    description: 'Chọn chế độ tính pha chế',
+    accentClass: 'bg-teal-50 text-teal-600 dark:bg-teal-950/60 dark:text-teal-300'
+  },
+  'standards': {
+    description: 'Tìm hoặc quét QR lô chuẩn',
+    accentClass: 'bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-300'
+  },
+  'traceability': {
+    description: 'Quét QR hoặc tra mã hồ sơ',
+    accentClass: 'bg-sky-50 text-sky-600 dark:bg-sky-950/60 dark:text-sky-300'
+  },
+  'results': {
+    description: 'Mở danh sách mẻ & nhập kết quả',
+    accentClass: 'bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-300'
+  },
+  'inventory': {
+    description: 'Tồn kho & định mức hóa chất',
+    accentClass: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-300'
+  },
+  'documents': {
+    description: 'Mở phiếu giao nhận trên Drive',
+    accentClass: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'
+  },
+  'standard-requests': {
+    description: 'Quản lý yêu cầu mượn & trả chuẩn',
+    accentClass: 'bg-orange-50 text-orange-600 dark:bg-orange-950/60 dark:text-orange-300'
+  },
+  'requests': {
+    description: 'Duyệt và theo dõi yêu cầu SOP',
+    accentClass: 'bg-violet-50 text-violet-600 dark:bg-violet-950/60 dark:text-violet-300'
+  },
+  'result-explorer': {
+    description: 'Tra cứu kết quả đã công bố',
+    accentClass: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-300'
+  },
+  'overview': {
+    description: 'KPI, biểu đồ & tình trạng phòng',
+    accentClass: 'bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-300'
+  },
+  'stats': {
+    description: 'Báo cáo tổng hợp & xuất dữ liệu',
+    accentClass: 'bg-cyan-50 text-cyan-600 dark:bg-cyan-950/60 dark:text-cyan-300'
+  },
+  'duty-stats': {
+    description: 'Theo dõi lịch trực phòng lab',
+    accentClass: 'bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-300'
+  },
+  'standard-usage': {
+    description: 'Lịch sử sử dụng chất chuẩn',
+    accentClass: 'bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-300'
+  },
+  'editor': {
+    description: 'Soạn thảo & cập nhật SOP',
+    accentClass: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'
+  }
+};
+
+export function getWorkspaceShortcutMeta(itemId: string): WorkspaceShortcutMeta {
+  const entry = SHORTCUT_META_MAP[itemId];
+  return {
+    description: entry?.description || 'Mở nhanh chức năng',
+    accentClass: entry?.accentClass || 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+    usesLauncher: Object.prototype.hasOwnProperty.call(WORKSPACE_SHORTCUT_LAUNCHER_MAP, itemId)
+  };
+}
+
+export function resolveWorkspaceShortcutAction(
+  item: Pick<NavigationItem, 'id' | 'path' | 'access' | 'denyStandardAuditMode'>,
+  context: NavigationAccessContext
+): WorkspaceShortcutAction {
+  const allowedByItem = canAccessNavigationTarget(item.access, item.denyStandardAuditMode, context);
+  const allowedByRoute = canAccessRouteSegment(item.path, context);
+  if (!allowedByItem || !allowedByRoute) {
+    return { allowed: false, kind: 'denied' };
+  }
+
+  const launcherKind = WORKSPACE_SHORTCUT_LAUNCHER_MAP[item.id];
+  if (launcherKind) {
+    return { allowed: true, kind: 'launcher', launcherKind };
+  }
+
+  return {
+    allowed: true,
+    kind: 'route',
+    path: item.path.startsWith('/') ? item.path : `/${item.path}`
+  };
+}
 
 export interface WorkspaceActionItem {
   id: string;

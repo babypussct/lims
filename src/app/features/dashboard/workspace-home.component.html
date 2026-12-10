@@ -4,12 +4,8 @@
   <app-page-header
     class="block"
     [title]="'Xin chào, ' + userDisplayName() + '!'"
-    subtitle="Bàn làm việc cá nhân · Bắt đầu nhanh hoặc tiếp tục công việc đang thực hiện.">
+    subtitle="Bàn làm việc cá nhân · Xử lý việc ưu tiên hoặc tiếp tục công việc đang thực hiện.">
     <div pageHeaderActions class="flex flex-wrap items-center gap-2">
-      <app-button variant="secondary" size="sm" (click)="openOverview()">
-        <i class="fa-solid fa-gauge-high" aria-hidden="true"></i>
-        <span>Tổng Quan</span>
-      </app-button>
       <button
         type="button"
         (click)="qrService.startScan()"
@@ -27,35 +23,10 @@
     </div>
   }
 
-  <!-- ZONE 1: TÌM KIẾM THỐNG NHẤT & QUÉT MÃ -->
-  <section aria-label="Tìm kiếm thống nhất" class="soft-ui-panel p-3 sm:p-4">
-    <div class="flex items-center gap-2.5">
-      <button
-        type="button"
-        (click)="openSearch()"
-        aria-label="Tìm chức năng, SOP, hóa chất, chất chuẩn hoặc mã truy xuất"
-        class="soft-ui-control flex min-h-11 flex-1 items-center gap-3 rounded-xl px-3.5 py-2 text-left text-slate-500 transition hover:border-indigo-300 dark:text-slate-300 dark:hover:border-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
-        <i class="fa-solid fa-magnifying-glass text-indigo-500 text-sm shrink-0" aria-hidden="true"></i>
-        <span class="min-w-0 flex-1 truncate text-sm font-medium">Tìm chức năng, SOP, hóa chất, chất chuẩn hoặc nhập mã truy xuất...</span>
-        <kbd class="hidden sm:inline-flex items-center rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-bold text-slate-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-500">
-          Ctrl+K
-        </kbd>
-      </button>
-      <button
-        type="button"
-        (click)="qrService.startScan()"
-        aria-label="Mở máy quét mã QR hoặc Barcode"
-        class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-indigo-600 shadow-xs transition hover:border-indigo-300 hover:bg-indigo-50 dark:border-slate-700 dark:bg-slate-800 dark:text-indigo-400 dark:hover:bg-indigo-950/50 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-        title="Quét mã QR / Barcode">
-        <i class="fa-solid fa-qrcode text-base" aria-hidden="true"></i>
-      </button>
-    </div>
-  </section>
-
-  <!-- ZONE 2 & ZONE 3: VIỆC CẦN XỬ LÝ & TIẾP TỤC CÔNG VIỆC -->
+  <!-- WORK-FIRST: VIỆC CẦN XỬ LÝ & TIẾP TỤC CÔNG VIỆC -->
   <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
 
-    <!-- ZONE 2: VIỆC CẦN XỬ LÝ -->
+    <!-- VIỆC CẦN XỬ LÝ -->
     <section aria-label="Việc cần xử lý" class="soft-ui-panel flex flex-col p-4 sm:p-5">
       <div class="mb-3 flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
@@ -149,7 +120,7 @@
       }
     </section>
 
-    <!-- ZONE 3: TIẾP TỤC CÔNG VIỆC -->
+    <!-- TIẾP TỤC CÔNG VIỆC -->
     <section aria-label="Tiếp tục công việc" class="soft-ui-panel flex flex-col p-4 sm:p-5">
       <div class="mb-3 flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
@@ -237,163 +208,174 @@
       } @else {
         <div class="flex flex-1 items-center gap-3 rounded-xl border border-dashed border-slate-200 px-4 py-5 text-xs text-slate-500 dark:border-slate-700/80 dark:text-slate-400">
           <i class="fa-solid fa-clock-rotate-left text-base text-slate-400 shrink-0" aria-hidden="true"></i>
-          <span>Chưa có mẻ đang xử lý hoặc lịch sử truy cập gần đây. Chọn một tác vụ bên dưới để bắt đầu.</span>
+          <span>Chưa có mẻ đang xử lý hoặc lịch sử truy cập gần đây. Chọn một lối tắt bên dưới để bắt đầu.</span>
         </div>
       }
     </section>
   </div>
 
-  <!-- ZONE 4: BẮT ĐẦU NHANH (TỐI ĐA 6 THẺ) -->
-  @if (quickStartCards().length > 0) {
-    <section aria-label="Bắt đầu nhanh">
-      <div class="mb-2.5 flex items-center justify-between px-0.5">
-        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Bắt đầu nhanh</h2>
+  <!-- LỐI TẮT TÙY CHỈNH (GỘP BẮT ĐẦU NHANH + GHIM CỦA TÔI) -->
+  <section aria-label="Lối tắt" class="soft-ui-panel p-4 sm:p-5">
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-300">
+          <i class="fa-solid fa-bolt text-xs" aria-hidden="true"></i>
+        </span>
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5">
+            <h2 class="truncate text-sm font-bold text-slate-800 dark:text-white">Lối tắt</h2>
+            <span class="text-[11px] text-slate-400 dark:text-slate-500">({{ shortcutItems().length }}/6)</span>
+          </div>
+          <p class="truncate text-[11px] text-slate-400 dark:text-slate-500">Bắt đầu nhanh các nghiệp vụ thường dùng của bạn</p>
+        </div>
       </div>
+      <button
+        type="button"
+        (click)="openCustomizer()"
+        class="inline-flex min-h-9 sm:min-h-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-indigo-700 dark:hover:text-indigo-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+        <i class="fa-solid fa-sliders text-[11px]" aria-hidden="true"></i>
+        <span>Tùy chỉnh</span>
+      </button>
+    </div>
+
+    @if (shortcutItems().length === 0) {
+      <div class="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-slate-200 px-4 py-6 text-center dark:border-slate-700">
+        <p class="text-xs text-slate-500 dark:text-slate-400">
+          Bạn chưa chọn lối tắt nào. Nhấn <strong>Tùy chỉnh</strong> để thêm các chức năng thường dùng lên Trang Chủ.
+        </p>
+        <div class="flex flex-wrap items-center justify-center gap-2">
+          <app-button variant="primary" size="sm" (click)="openCustomizer()">
+            <i class="fa-solid fa-plus" aria-hidden="true"></i>
+            <span>Tùy chỉnh lối tắt</span>
+          </app-button>
+          @if (workspacePrefs.hasCustomPins()) {
+            <app-button variant="secondary" size="sm" (click)="resetShortcuts()">
+              <span>Khôi phục mặc định</span>
+            </app-button>
+          }
+        </div>
+      </div>
+    } @else {
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        @for (card of quickStartCards(); track card.id) {
+        @for (item of shortcutItems(); track item.id) {
           <button
             type="button"
-            (click)="handleQuickStart(card)"
-            class="soft-ui-panel group flex min-h-20 items-center gap-3.5 p-4 text-left transition hover:-translate-y-0.5 hover:ring-1 hover:ring-indigo-300 dark:hover:ring-indigo-700 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
-            <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-base {{ card.accentClass }}">
-              <i class="fa-solid {{ card.icon }}" aria-hidden="true"></i>
+            (click)="handleShortcutClick(item)"
+            class="group flex min-h-20 items-center gap-3.5 rounded-xl border border-slate-100 bg-slate-50/70 p-3.5 text-left transition hover:-translate-y-0.5 hover:border-indigo-200 hover:bg-white hover:shadow-xs dark:border-slate-800 dark:bg-slate-900/40 dark:hover:border-indigo-800/60 dark:hover:bg-slate-800/80 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+            <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-base {{ item.accentClass }}">
+              <i class="fa-solid {{ item.icon }}" aria-hidden="true"></i>
             </span>
             <div class="min-w-0 flex-1">
               <div class="truncate text-sm font-bold text-slate-800 group-hover:text-indigo-600 dark:text-white dark:group-hover:text-indigo-300">
-                {{ card.title }}
+                {{ item.name }}
               </div>
-              <div class="mt-0.5 line-clamp-2 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
-                {{ card.description }}
+              <div class="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                {{ item.description }}
               </div>
             </div>
-            <i class="fa-solid fa-arrow-right text-xs text-slate-300 transition-transform group-hover:translate-x-0.5 group-hover:text-indigo-500 dark:text-slate-600" aria-hidden="true"></i>
+            <i
+              class="fa-solid text-xs text-slate-300 transition-transform group-hover:translate-x-0.5 group-hover:text-indigo-500 dark:text-slate-600"
+              [ngClass]="item.usesLauncher ? 'fa-wand-magic-sparkles' : 'fa-arrow-right'"
+              aria-hidden="true"></i>
           </button>
-        }
-      </div>
-    </section>
-  }
-
-  <!-- ZONE 5: GHIM CỦA TÔI -->
-  <section aria-label="Ghim của tôi" class="soft-ui-panel p-4 sm:p-5">
-    <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-      <div class="flex items-center gap-2">
-        <i class="fa-solid fa-thumbtack text-xs text-indigo-500" aria-hidden="true"></i>
-        <h2 class="text-sm font-bold text-slate-800 dark:text-white">Ghim của tôi</h2>
-        <span class="text-[11px] text-slate-400 dark:text-slate-500">({{ pinnedItems().length }}/6)</span>
-      </div>
-      <div class="flex items-center gap-2">
-        @if (editingPins() && workspacePrefs.hasCustomPins()) {
-          <button
-            type="button"
-            (click)="resetPins()"
-            class="text-xs font-semibold text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200">
-            Mặc định
-          </button>
-        }
-        <button
-          type="button"
-          (click)="editingPins.set(!editingPins())"
-          class="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 transition hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
-          {{ editingPins() ? 'Xong' : 'Tùy chỉnh' }}
-        </button>
-      </div>
-    </div>
-
-    @if (pinnedItems().length === 0) {
-      <div class="rounded-xl border border-dashed border-slate-200 px-4 py-4 text-center text-xs text-slate-400 dark:border-slate-700">
-        Chưa có chức năng nào được ghim. Mở "Tất cả chức năng" bên dưới để ghim lối tắt thường dùng.
-      </div>
-    } @else {
-      <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
-        @for (item of pinnedItems(); track item.id; let idx = $index; let last = $last) {
-          <div class="relative flex flex-col rounded-xl border border-slate-100 bg-slate-50/70 transition hover:border-indigo-200 hover:bg-white dark:border-slate-800 dark:bg-slate-900/40 dark:hover:border-indigo-800/60 dark:hover:bg-slate-800">
-            <button
-              type="button"
-              (click)="navigateTo(item.path)"
-              class="flex min-h-20 w-full flex-col items-center justify-center gap-2 p-3 text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-xl">
-              <span class="flex h-9 w-9 items-center justify-center rounded-lg bg-white text-indigo-600 shadow-xs dark:bg-slate-800 dark:text-indigo-300">
-                <i class="fa-solid {{ item.icon }} text-sm" aria-hidden="true"></i>
-              </span>
-              <span class="line-clamp-2 text-xs font-semibold leading-tight text-slate-700 dark:text-slate-200">
-                {{ item.name }}
-              </span>
-            </button>
-
-            @if (editingPins()) {
-              <div class="flex items-center justify-between border-t border-slate-100 px-2 py-1 dark:border-slate-800">
-                <div class="flex items-center gap-1">
-                  <button
-                    type="button"
-                    [disabled]="idx === 0"
-                    (click)="movePin($event, item.id, -1)"
-                    aria-label="Chuyển sang trái"
-                    class="flex h-6 w-6 items-center justify-center rounded text-[10px] text-slate-500 hover:bg-slate-200/70 disabled:opacity-30 dark:hover:bg-slate-700">
-                    <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
-                  </button>
-                  <button
-                    type="button"
-                    [disabled]="last"
-                    (click)="movePin($event, item.id, 1)"
-                    aria-label="Chuyển sang phải"
-                    class="flex h-6 w-6 items-center justify-center rounded text-[10px] text-slate-500 hover:bg-slate-200/70 disabled:opacity-30 dark:hover:bg-slate-700">
-                    <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  (click)="togglePin($event, item)"
-                  aria-label="Bỏ ghim"
-                  class="flex h-6 w-6 items-center justify-center rounded text-[10px] text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50">
-                  <i class="fa-solid fa-xmark" aria-hidden="true"></i>
-                </button>
-              </div>
-            }
-          </div>
         }
       </div>
     }
   </section>
 
-  <!-- ZONE 6: TẤT CẢ CHỨC NĂNG (THU GỌN MẶC ĐỊNH) -->
-  <section aria-label="Tất cả chức năng" class="soft-ui-panel overflow-hidden">
-    <button
-      type="button"
-      (click)="showAllModules.set(!showAllModules())"
-      [attr.aria-expanded]="showAllModules()"
-      aria-controls="workspace-all-modules"
-      class="flex min-h-12 w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-slate-50/70 dark:hover:bg-slate-800/40 sm:px-5">
-      <div class="flex items-center gap-2.5">
-        <i class="fa-solid fa-grip text-xs text-slate-400" aria-hidden="true"></i>
-        <span class="text-sm font-bold text-slate-800 dark:text-white">Tất cả chức năng</span>
-        <span class="text-xs text-slate-400 dark:text-slate-500">Theo nhóm & quyền truy cập</span>
-      </div>
-      <span class="flex items-center gap-1.5 text-xs font-semibold text-indigo-600 dark:text-indigo-400">
-        <span>{{ showAllModules() ? 'Thu gọn' : 'Mở rộng' }}</span>
-        <i
-          class="fa-solid fa-chevron-down text-[10px] transition-transform duration-200"
-          [class.rotate-180]="showAllModules()"
-          aria-hidden="true"></i>
-      </span>
-    </button>
+  <!-- MODAL: TÙY CHỈNH LỐI TẮT -->
+  @if (customizerOpen()) {
+    <app-modal-shell
+      title="Tùy chỉnh lối tắt"
+      description="Chọn tối đa 6 chức năng thường dùng và sắp xếp thứ tự hiển thị trên Trang Chủ."
+      size="lg"
+      [closeOnBackdrop]="true"
+      (closed)="closeCustomizer()">
 
-    @if (showAllModules()) {
-      <div id="workspace-all-modules" class="border-t border-slate-100 p-4 sm:p-5 space-y-5 dark:border-slate-800">
-        @for (group of directoryGroups(); track group.id) {
-          <div>
-            <h3 class="mb-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-              {{ group.title }}
+      <div modalBody class="space-y-5">
+        <!-- Đang hiển thị -->
+        <div>
+          <div class="mb-2 flex items-center justify-between gap-2">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Đang hiển thị ({{ shortcutItems().length }}/6)
             </h3>
-            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              @for (item of group.items; track item.id) {
-                <div
-                  class="flex items-center gap-2 rounded-xl border border-slate-100 bg-slate-50/60 p-2 transition dark:border-slate-800 dark:bg-slate-900/40"
-                  [class.opacity-55]="item.isLocked">
+            @if (workspacePrefs.hasCustomPins()) {
+              <button
+                type="button"
+                (click)="resetShortcuts()"
+                class="text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400">
+                Khôi phục mặc định
+              </button>
+            }
+          </div>
+
+          @if (shortcutItems().length === 0) {
+            <div class="rounded-xl border border-dashed border-slate-200 px-4 py-4 text-center text-xs text-slate-400 dark:border-slate-700">
+              Chưa chọn lối tắt nào. Bấm vào các chức năng bên dưới để thêm.
+            </div>
+          } @else {
+            <div class="space-y-1.5">
+              @for (item of shortcutItems(); track item.id; let idx = $index; let last = $last) {
+                <div class="flex items-center gap-2.5 rounded-xl border border-indigo-100 bg-indigo-50/40 px-3 py-2 dark:border-indigo-900/50 dark:bg-indigo-950/20">
+                  <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xs {{ item.accentClass }}">
+                    <i class="fa-solid {{ item.icon }}" aria-hidden="true"></i>
+                  </span>
+                  <div class="min-w-0 flex-1">
+                    <div class="truncate text-xs font-bold text-slate-800 dark:text-slate-100">{{ item.name }}</div>
+                    <div class="truncate text-[11px] text-slate-500 dark:text-slate-400">{{ item.description }}</div>
+                  </div>
+                  <div class="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      [disabled]="idx === 0"
+                      (click)="moveShortcutPin($event, item.id, -1)"
+                      [attr.aria-label]="'Đưa ' + item.name + ' lên trước'"
+                      class="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-xs text-slate-500 transition hover:border-indigo-300 hover:text-indigo-600 disabled:opacity-35 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                      <i class="fa-solid fa-chevron-up" aria-hidden="true"></i>
+                    </button>
+                    <button
+                      type="button"
+                      [disabled]="last"
+                      (click)="moveShortcutPin($event, item.id, 1)"
+                      [attr.aria-label]="'Đưa ' + item.name + ' xuống sau'"
+                      class="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-xs text-slate-500 transition hover:border-indigo-300 hover:text-indigo-600 disabled:opacity-35 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                      <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+                    </button>
+                    <button
+                      type="button"
+                      (click)="toggleShortcutPin($event, item)"
+                      [attr.aria-label]="'Bỏ ghim ' + item.name"
+                      class="flex h-8 w-8 items-center justify-center rounded-lg border border-rose-200 bg-white text-xs text-rose-500 transition hover:bg-rose-50 dark:border-rose-900/60 dark:bg-slate-800 dark:hover:bg-rose-950/50">
+                      <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                    </button>
+                  </div>
+                </div>
+              }
+            </div>
+          }
+        </div>
+
+        <!-- Danh mục chọn thêm -->
+        <div class="border-t border-slate-100 pt-4 space-y-4 dark:border-slate-800">
+          @for (group of customizerGroups(); track group.id) {
+            <div>
+              <h3 class="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                {{ group.title }}
+              </h3>
+              <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                @for (item of group.items; track item.id) {
+                  @let pinned = workspacePrefs.isPinned(item.id);
                   <button
                     type="button"
-                    (click)="item.isLocked ? handleLockedDirectoryClick(item) : navigateTo(item.path)"
+                    (click)="item.isLocked ? handleLockedShortcutClick(item) : toggleShortcutPin($event, item)"
+                    [attr.aria-pressed]="!item.isLocked ? pinned : null"
                     [attr.aria-disabled]="item.isLocked ? 'true' : null"
-                    class="flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1.5 py-1 text-left transition hover:text-indigo-600 dark:hover:text-indigo-300"
-                    [class.cursor-not-allowed]="item.isLocked">
+                    class="flex min-h-11 items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                    [ngClass]="item.isLocked
+                      ? 'border-slate-100 bg-slate-50/40 opacity-55 cursor-not-allowed dark:border-slate-800 dark:bg-slate-900/30'
+                      : (pinned
+                        ? 'border-indigo-300 bg-indigo-50/60 dark:border-indigo-700 dark:bg-indigo-950/40'
+                        : 'border-slate-100 bg-slate-50/70 hover:border-indigo-200 hover:bg-white dark:border-slate-800 dark:bg-slate-900/40 dark:hover:bg-slate-800')">
                     <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-slate-600 shadow-xs dark:bg-slate-800 dark:text-slate-300">
                       <i class="fa-solid {{ item.icon }} text-xs" aria-hidden="true"></i>
                     </span>
@@ -402,29 +384,34 @@
                     </span>
                     @if (item.isLocked) {
                       <i class="fa-solid fa-lock text-[10px] text-amber-500 shrink-0" aria-hidden="true"></i>
+                    } @else if (pinned) {
+                      <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-[10px] text-white">
+                        <i class="fa-solid fa-check" aria-hidden="true"></i>
+                      </span>
+                    } @else {
+                      <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-[10px] text-slate-400 dark:border-slate-700 dark:bg-slate-800">
+                        <i class="fa-solid fa-plus" aria-hidden="true"></i>
+                      </span>
                     }
                   </button>
-                  @if (!item.isLocked) {
-                    <button
-                      type="button"
-                      (click)="togglePin($event, item)"
-                      [attr.aria-label]="workspacePrefs.isPinned(item.id) ? 'Bỏ ghim ' + item.name : 'Ghim ' + item.name"
-                      [title]="workspacePrefs.isPinned(item.id) ? 'Bỏ ghim' : 'Ghim lên Trang Chủ'"
-                      class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xs transition"
-                      [ngClass]="workspacePrefs.isPinned(item.id)
-                        ? 'bg-indigo-100 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-300'
-                        : 'text-slate-400 hover:bg-slate-200/70 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200'">
-                      <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
-                    </button>
-                  }
-                </div>
-              }
+                }
+              </div>
             </div>
-          </div>
-        }
+          }
+        </div>
       </div>
-    }
-  </section>
+
+      <div modalFooter class="flex flex-wrap items-center justify-between gap-2 w-full">
+        <div>
+          @if (workspacePrefs.hasCustomPins()) {
+            <app-button variant="ghost" size="sm" (click)="resetShortcuts()">Khôi phục mặc định</app-button>
+          }
+        </div>
+        <app-button variant="primary" size="sm" (click)="closeCustomizer()">Xong</app-button>
+      </div>
+
+    </app-modal-shell>
+  }
 
   @if (activeLauncher()) {
     <app-workspace-launcher-modal

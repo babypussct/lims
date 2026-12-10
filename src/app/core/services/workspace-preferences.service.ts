@@ -5,39 +5,28 @@ import { filter } from 'rxjs/operators';
 import { AuthService } from './auth.service';
 import { StateService } from './state.service';
 import {
-  NAVIGATION_GROUPS,
   NavigationAccessContext,
   NavigationItem,
   ROUTE_ICONS,
   ROUTE_TITLES,
-  canAccessNavigationTarget,
   canAccessRouteSegment
 } from '../layout/navigation.config';
+import {
+  MAX_RECENT_ITEMS,
+  ResolvedShortcutCatalogGroup,
+  StoredWorkspacePrefs,
+  VisitedPage,
+  WORKSPACE_PREFS_STORAGE_PREFIX,
+  buildShortcutCustomizerGroups,
+  getAccessibleShortcutMap,
+  movePinnedShortcutId,
+  parseStoredWorkspacePrefs,
+  resolvePinnedShortcuts,
+  togglePinnedShortcutId
+} from './workspace-preferences.utils';
 
-export interface VisitedPage {
-  name: string;
-  path: string;
-  icon: string;
-}
+export type { VisitedPage, ResolvedShortcutCatalogGroup } from './workspace-preferences.utils';
 
-interface StoredWorkspacePrefs {
-  recent: VisitedPage[];
-  pinnedIds: string[] | null;
-}
-
-const STORAGE_PREFIX = 'lims_workspace_prefs_v1:';
-const MAX_RECENT_ITEMS = 6;
-const MAX_PINNED_ITEMS = 6;
-const DEFAULT_PIN_PRIORITY = [
-  'smart-batch',
-  'prep',
-  'results',
-  'standards',
-  'inventory',
-  'documents',
-  'overview',
-  'result-explorer'
-];
 const IGNORED_RECENT_SEGMENTS = new Set([
   '',
   'dashboard',
@@ -66,41 +55,21 @@ export class WorkspacePreferencesService implements OnDestroy {
     hasPermission: (permission: string) => this.auth.hasPermission(permission)
   }));
 
-  private readonly allNavigationItems = NAVIGATION_GROUPS.flatMap(group => group.items);
-
   /** Accessible recently visited pages for the current user (max 6). */
   readonly recentlyVisited = computed<VisitedPage[]>(() => {
     const context = this.accessContext();
     return this.rawRecent().filter(page => canAccessRouteSegment(page.path, context));
   });
 
-  /** Resolved pinned shortcuts for the current user (custom or permission-aware defaults). */
-  readonly pinnedItems = computed<NavigationItem[]>(() => {
-    const context = this.accessContext();
-    const accessibleById = new Map<string, NavigationItem>();
-    for (const item of this.allNavigationItems) {
-      if (item.id === 'dashboard' || item.menuHidden) continue;
-      if (canAccessNavigationTarget(item.access, item.denyStandardAuditMode, context)) {
-        accessibleById.set(item.id, item);
-      }
-    }
+  /** Resolved shortcut items for the current user (custom or permission/mode-aware defaults). */
+  readonly pinnedItems = computed<NavigationItem[]>(() =>
+    resolvePinnedShortcuts(this.rawPinnedIds(), this.accessContext())
+  );
 
-    const customIds = this.rawPinnedIds();
-    if (customIds !== null) {
-      return customIds
-        .map(id => accessibleById.get(id))
-        .filter((item): item is NavigationItem => !!item)
-        .slice(0, MAX_PINNED_ITEMS);
-    }
-
-    const defaults: NavigationItem[] = [];
-    for (const id of DEFAULT_PIN_PRIORITY) {
-      const item = accessibleById.get(id);
-      if (item) defaults.push(item);
-      if (defaults.length >= MAX_PINNED_ITEMS) break;
-    }
-    return defaults;
-  });
+  /** Grouped catalog of shortcuts available in the Tùy chỉnh lối tắt modal. */
+  readonly shortcutCatalogGroups = computed<ResolvedShortcutCatalogGroup[]>(() =>
+    buildShortcutCustomizerGroups(this.accessContext(), this.state.showLockedFeatures())
+  );
 
   readonly hasCustomPins = computed(() => this.rawPinnedIds() !== null);
 
@@ -130,33 +99,25 @@ export class WorkspacePreferencesService implements OnDestroy {
     return this.pinnedItems().some(item => item.id === itemId);
   }
 
-  togglePin(itemId: string): { changed: boolean; reason?: 'limit' } {
+  togglePin(itemId: string): { changed: boolean; reason?: 'limit' | 'forbidden' } {
     if (!this.activeUid) return { changed: false };
-    const current = this.pinnedItems().map(item => item.id);
-    if (current.includes(itemId)) {
-      const next = current.filter(id => id !== itemId);
-      this.rawPinnedIds.set(next);
-      this.persistForUid(this.activeUid);
-      return { changed: true };
+    const accessibleIds = new Set(getAccessibleShortcutMap(this.accessContext()).keys());
+    const visibleIds = this.pinnedItems().map(item => item.id);
+    const result = togglePinnedShortcutId(this.rawPinnedIds(), visibleIds, itemId, accessibleIds);
+    if (!result.changed) {
+      return { changed: false, reason: result.reason };
     }
-    if (current.length >= MAX_PINNED_ITEMS) {
-      return { changed: false, reason: 'limit' };
-    }
-    const next = [...current, itemId];
-    this.rawPinnedIds.set(next);
+    this.rawPinnedIds.set(result.nextIds);
     this.persistForUid(this.activeUid);
     return { changed: true };
   }
 
   movePin(itemId: string, delta: -1 | 1): void {
     if (!this.activeUid) return;
-    const current = this.pinnedItems().map(item => item.id);
-    const index = current.indexOf(itemId);
-    const target = index + delta;
-    if (index < 0 || target < 0 || target >= current.length) return;
-    const next = [...current];
-    [next[index], next[target]] = [next[target], next[index]];
-    this.rawPinnedIds.set(next);
+    const visibleIds = this.pinnedItems().map(item => item.id);
+    const result = movePinnedShortcutId(this.rawPinnedIds(), visibleIds, itemId, delta);
+    if (!result.changed) return;
+    this.rawPinnedIds.set(result.nextIds);
     this.persistForUid(this.activeUid);
   }
 
@@ -192,34 +153,14 @@ export class WorkspacePreferencesService implements OnDestroy {
   }
 
   private getStorageKey(uid: string): string {
-    return `${STORAGE_PREFIX}${uid}`;
+    return `${WORKSPACE_PREFS_STORAGE_PREFIX}${uid}`;
   }
 
   private loadForUid(uid: string): void {
     try {
-      const raw = localStorage.getItem(this.getStorageKey(uid));
-      if (!raw) {
-        this.rawRecent.set([]);
-        this.rawPinnedIds.set(null);
-        return;
-      }
-      const parsed = JSON.parse(raw) as Partial<StoredWorkspacePrefs>;
-      const validRecent = Array.isArray(parsed.recent)
-        ? parsed.recent
-            .filter((page): page is VisitedPage =>
-              !!page &&
-              typeof page.name === 'string' &&
-              typeof page.path === 'string' &&
-              typeof page.icon === 'string'
-            )
-            .slice(0, MAX_RECENT_ITEMS)
-        : [];
-      const validPins = Array.isArray(parsed.pinnedIds)
-        ? parsed.pinnedIds.filter((id): id is string => typeof id === 'string').slice(0, MAX_PINNED_ITEMS)
-        : null;
-
-      this.rawRecent.set(validRecent);
-      this.rawPinnedIds.set(validPins);
+      const parsed = parseStoredWorkspacePrefs(localStorage.getItem(this.getStorageKey(uid)));
+      this.rawRecent.set(parsed.recent);
+      this.rawPinnedIds.set(parsed.pinnedIds);
     } catch {
       this.rawRecent.set([]);
       this.rawPinnedIds.set(null);

@@ -8,11 +8,10 @@ import { StatsService, MonthlyStatsDoc } from '../../core/services/stats.service
 import { InventoryService } from '../inventory/inventory.service';
 import { StandardService } from '../standards/standard.service'; 
 import { ReferenceStandard } from '../../core/models/standard.model';
-import { QrGlobalService } from '../../core/services/qr-global.service'; // Import Global Service
 import { formatNum, getAvatarUrl } from '../../shared/utils/utils';
 import { SkeletonComponent } from '../../shared/components/skeleton/skeleton.component';
 import { DateRangeFilterComponent } from '../../shared/components/date-range-filter/date-range-filter.component';
-import { AppButtonComponent, AppEmptyStateComponent, AppPageHeaderComponent } from '../../shared/components/ui';
+import { AppEmptyStateComponent, AppPageHeaderComponent } from '../../shared/components/ui';
 import { HorizontalActiveScrollDirective } from '../../shared/directives/horizontal-active-scroll.directive';
 import { timestampToDate, timestampToLocalDateKey } from '../../shared/utils/timestamp';
 import { ActivityFeedService } from '../../core/services/activity-feed.service';
@@ -56,7 +55,6 @@ import { ChangelogService } from '../../core/services/changelog.service';
     DateRangeFilterComponent,
     DailyChecklistComponent,
     DutyDashboardComponent,
-    AppButtonComponent,
     AppEmptyStateComponent,
     AppPageHeaderComponent,
     HorizontalActiveScrollDirective,
@@ -70,7 +68,6 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
   stdService = inject(StandardService);
   auth = inject(AuthService); 
   router: Router = inject(Router);
-  qrService = inject(QrGlobalService);
   changelogService = inject(ChangelogService);
   statsService = inject(StatsService);
   activityFeed = inject(ActivityFeedService);

@@ -2,14 +2,14 @@
   "$schema": "./node_modules/@angular/service-worker/config/schema.json",
   "index": "/index.html",
   "appData": {
-    "version": "v26.12.10-b02",
-    "title": "Cảnh báo chất chuẩn sắp hết hạn theo phạm vi sử dụng của từng kiểm nghiệm viên",
+    "version": "v26.12.10-b03",
+    "title": "Trang chủ ưu tiên công việc và tùy chỉnh lối tắt",
     "features": [
-      "Trên Trang chủ, kiểm nghiệm viên chỉ thấy cảnh báo hết hạn của các lô chất chuẩn mình từng mượn hoặc sử dụng và vẫn còn đang quản lý.",
-      "Tự động ẩn cảnh báo khi lô chất chuẩn cũ đã dùng hết, thanh lý hoặc xóa, không nhầm sang lô mới nhập thay thế.",
-      "Mở lại Trang chủ nhanh và nhẹ hơn nhờ hạn chế tải lặp lại dữ liệu cảnh báo chất chuẩn.",
-      "Phân tách rõ cảnh báo chất chuẩn sắp hết hạn trên Trang chủ giữa người quản lý chất chuẩn (theo dõi toàn bộ danh mục chất chuẩn) và kiểm nghiệm viên (chỉ theo dõi các lô mình từng sử dụng).",
-      "Hạn chế tải lại dữ liệu lịch sử mượn chất chuẩn khi chuyển qua lại giữa các màn hình và Trang chủ, đồng thời tự làm mới ngay khi có thay đổi cấp phát hoặc trạng thái chất chuẩn."
+      "Trang chủ ưu tiên việc cần xử lý và công việc đang thực hiện, sau đó là lối tắt cá nhân.",
+      "Tùy chỉnh tối đa 6 lối tắt hiển thị theo nhu cầu công việc và quyền truy cập.",
+      "Thêm hộp thoại tùy chỉnh lối tắt với chức năng ghim, bỏ ghim, sắp xếp và khôi phục mặc định.",
+      "Mở nhanh Lập mẻ phân tích, Chuẩn bị dung dịch, Chất chuẩn đối chiếu và Truy xuất nguồn gốc qua hộp thoại chuyên biệt.",
+      "Điều hướng trực tiếp đến Kết quả phân tích, Kho hóa chất, Phiếu giao nhận mẫu và Yêu cầu chất chuẩn."
     ]
   },
   "assetGroups": [

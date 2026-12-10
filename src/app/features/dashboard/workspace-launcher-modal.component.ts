@@ -16,33 +16,21 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
-import { GoogleDriveService } from '../../core/services/google-drive.service';
 import { QrGlobalService } from '../../core/services/qr-global.service';
 import { StateService } from '../../core/services/state.service';
 import { StandardService } from '../standards/standard.service';
 import { ReferenceStandard } from '../../core/models/standard.model';
 import { NavigationAccessContext, canAccessRouteSegment, normalizeVietnameseSearchText } from '../../core/layout/navigation.config';
-import {
-  DOCUMENTS_ROOT_FOLDER_ID,
-  DOCUMENTS_ROOT_FOLDER_NAME,
-  DocumentBreadcrumb,
-  DriveItem
-} from '../documents/document-viewer.models';
 import { AppButtonComponent, AppModalShellComponent } from '../../shared/components/ui';
 import { SkeletonComponent } from '../../shared/components/skeleton/skeleton.component';
 import {
-  LauncherDriveEntry,
-  LauncherResultBatchOption,
   LauncherSopOption,
   LauncherTraceBatchMatch,
   PREP_LAUNCHER_MODES,
   PrepLauncherModeOption,
   WorkspaceLauncherKind,
   analyzeTraceabilityLauncherInput,
-  buildDocumentsLaunchRoute,
-  buildLauncherResultBatches,
   evaluateStandardLauncherActions,
-  filterLauncherDriveItems,
   filterLauncherSops,
   matchSampleBatchesForTraceability,
   matchStandardsForLauncher,
@@ -61,7 +49,6 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
   private readonly auth = inject(AuthService);
   private readonly state = inject(StateService);
   private readonly stdService = inject(StandardService);
-  private readonly driveService = inject(GoogleDriveService);
   private readonly qrService = inject(QrGlobalService);
   private readonly router = inject(Router);
 
@@ -100,39 +87,17 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
   private readonly remoteStandardMatches = signal<ReferenceStandard[]>([]);
   readonly prepModes: readonly PrepLauncherModeOption[] = PREP_LAUNCHER_MODES;
 
-  // Phase 4: Documents (Phiếu giao nhận mẫu) lazy folder browser state
-  readonly docFolderStack = signal<DocumentBreadcrumb[]>([
-    { id: DOCUMENTS_ROOT_FOLDER_ID, name: DOCUMENTS_ROOT_FOLDER_NAME }
-  ]);
-  readonly currentDocFolder = computed(() => {
-    const stack = this.docFolderStack();
-    return stack[stack.length - 1] ?? { id: DOCUMENTS_ROOT_FOLDER_ID, name: DOCUMENTS_ROOT_FOLDER_NAME };
-  });
-  readonly docItems = signal<DriveItem[]>([]);
-  readonly docLoadState = signal<'idle' | 'loading' | 'ready' | 'error'>('idle');
-  readonly docErrorMessage = signal('');
-
   private activeUid: string | null = this.auth.currentUser()?.uid || null;
   private launcherSessionId = 0;
   private qrCaptureDispose: (() => void) | null = null;
   private pendingQrCode: string | null = null;
   private standardsDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-  private docAbortController: AbortController | null = null;
 
   private readonly accessContext = computed<NavigationAccessContext>(() => ({
     isAdmin: this.state.isAdmin(),
     isStandardAuditMode: this.auth.isStandardAuditMode(),
     hasPermission: (permission: string) => this.auth.hasPermission(permission)
   }));
-
-  private readonly editCapability = computed(() => {
-    const user = this.auth.currentUser();
-    return {
-      isManager: this.auth.isManager(),
-      canRunBatch: this.auth.canRunBatch(),
-      permissions: user?.permissions || []
-    };
-  });
 
   /**
    * Warm local standards synced with StandardCacheService merged with any bounded
@@ -179,35 +144,7 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
     return evaluateStandardLauncherActions(std, this.state.standardRequests(), this.accessContext());
   });
 
-  readonly filteredResultBatches = computed<LauncherResultBatchOption[]>(() => {
-    const user = this.auth.currentUser();
-    return buildLauncherResultBatches({
-      approvedRequests: this.state.approvedRequests(),
-      rawQuery: this.query(),
-      uid: user?.uid,
-      displayName: user?.displayName,
-      userEmail: user?.email,
-      editCapability: this.editCapability(),
-      localDraftIds: this.readLocalDraftRequestIds(user?.email)
-    });
-  });
-
-  readonly resultSopFilterOptions = computed<LauncherSopOption[]>(() => {
-    if (this._kind() !== 'results') return [];
-    return filterLauncherSops(this.state.sops(), this.query(), 6);
-  });
-
-  readonly resultsHydrating = computed(() =>
-    this._kind() === 'results' &&
-    !!this.auth.currentUser()?.uid &&
-    !this.state.approvedRequestsReady()
-  );
-
-  readonly filteredDriveEntries = computed<LauncherDriveEntry[]>(() =>
-    filterLauncherDriveItems(this.docItems(), this.query())
-  );
-
-  // Phase 4: Traceability launcher signals
+  // Traceability launcher signals
   readonly isAuditMode = computed(() => this.auth.isStandardAuditMode());
   readonly canSearchSampleBatches = computed(() =>
     !this.isAuditMode() && canAccessRouteSegment('results', this.accessContext())
@@ -249,33 +186,13 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
           directPath: '/prep',
           searchPlaceholder: ''
         };
-      case 'standards': {
-        const directPath = canAccessRouteSegment('standard-requests', context)
-          ? '/standard-requests'
-          : '/standards';
+      case 'standards':
         return {
-          title: canAccessRouteSegment('standard-requests', context) ? 'Sử dụng chất chuẩn' : 'Tra cứu chất chuẩn',
-          description: 'Quét mã QR hoặc tìm tên, mã nội bộ, số lô để mở đúng thao tác.',
-          directLabel: directPath === '/standard-requests' ? 'Mở thẳng Yêu cầu chuẩn' : 'Mở danh mục chuẩn',
-          directPath,
+          title: 'Chất chuẩn đối chiếu',
+          description: 'Quét mã QR hoặc tìm tên, mã nội bộ, số lô để xem chi tiết hoặc thao tác nhanh.',
+          directLabel: 'Mở danh mục chất chuẩn',
+          directPath: '/standards',
           searchPlaceholder: 'Tìm tên chuẩn, mã nội bộ, số lô, CAS hoặc quét QR...'
-        };
-      }
-      case 'results':
-        return {
-          title: 'Nhập & xem kết quả',
-          description: 'Chọn mẻ cần thao tác hoặc lọc nhanh danh sách kết quả theo SOP.',
-          directLabel: 'Mở thẳng Danh sách kết quả',
-          directPath: '/results',
-          searchPlaceholder: 'Tìm theo tên SOP, mã mẻ, mã mẫu hoặc KTV...'
-        };
-      case 'documents':
-        return {
-          title: 'Phiếu giao nhận mẫu',
-          description: 'Chọn thư mục hoặc tệp phiếu trên Google Drive để mở đúng vị trí và lọc sẵn.',
-          directLabel: 'Mở thẳng Phiếu giao nhận mẫu',
-          directPath: '/documents',
-          searchPlaceholder: 'Lọc theo tên thư mục hoặc tệp trong thư mục hiện tại...'
         };
       case 'traceability':
         return {
@@ -319,15 +236,6 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
     if (kind === 'standards' && canAccessRouteSegment('standards', context)) {
       this.remoteStandardMatches.set([]);
       this.standardsLoadState.set(this.stdService.isOperationalStandardsCacheReady() ? 'ready' : 'idle');
-    }
-    if (kind === 'results' && canAccessRouteSegment('results', context)) {
-      this.state.ensureApprovedRequestsListener();
-    }
-    if (kind === 'documents' && canAccessRouteSegment('documents', context)) {
-      this.docFolderStack.set([{ id: DOCUMENTS_ROOT_FOLDER_ID, name: DOCUMENTS_ROOT_FOLDER_NAME }]);
-      this.docItems.set([]);
-      this.docErrorMessage.set('');
-      void this.loadDriveFolder(DOCUMENTS_ROOT_FOLDER_ID, sessionId, false);
     }
     if (kind === 'traceability' && this.canSearchSampleBatches()) {
       this.state.ensureApprovedRequestsListener();
@@ -417,92 +325,6 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
     if (normalizeVietnameseSearchText(this.query()).length >= 2) {
       void this.runBoundedStandardsSearch(this.query(), sessionId, expectedUid, true);
     }
-  }
-
-  private async loadDriveFolder(folderId: string, sessionId: number, forceRefresh: boolean): Promise<void> {
-    this.abortDocRequest();
-
-    if (!forceRefresh) {
-      const cached = this.driveService.getCachedFolder(folderId);
-      if (cached) {
-        this.docItems.set(cached as DriveItem[]);
-        this.docLoadState.set('ready');
-        this.docErrorMessage.set('');
-        return;
-      }
-    }
-
-    const controller = new AbortController();
-    this.docAbortController = controller;
-    this.docLoadState.set('loading');
-    this.docErrorMessage.set('');
-
-    try {
-      const items = await this.driveService.getFolderContents(folderId, controller.signal);
-      if (controller.signal.aborted || sessionId !== this.launcherSessionId || this._kind() !== 'documents') return;
-      this.driveService.setCachedFolder(folderId, items);
-      this.docItems.set(items as DriveItem[]);
-      this.docLoadState.set('ready');
-    } catch (error: unknown) {
-      if (controller.signal.aborted || sessionId !== this.launcherSessionId || this._kind() !== 'documents') return;
-      this.docLoadState.set('error');
-      const message = error instanceof Error && error.message
-        ? error.message
-        : 'Không thể tải danh sách thư mục lúc này.';
-      this.docErrorMessage.set(message);
-    } finally {
-      if (this.docAbortController === controller) {
-        this.docAbortController = null;
-      }
-    }
-  }
-
-  enterDocFolder(entry: LauncherDriveEntry) {
-    if (!entry.isFolder) return;
-    this.docFolderStack.update(stack => [...stack, { id: entry.id, name: entry.name }]);
-    this.query.set('');
-    this.activeIndex.set(0);
-    this.docItems.set([]);
-    void this.loadDriveFolder(entry.id, this.launcherSessionId, false);
-  }
-
-  goBackDocFolder() {
-    const stack = this.docFolderStack();
-    if (stack.length <= 1) return;
-    const nextStack = stack.slice(0, -1);
-    const parent = nextStack[nextStack.length - 1];
-    this.docFolderStack.set(nextStack);
-    this.query.set('');
-    this.activeIndex.set(0);
-    this.docItems.set([]);
-    void this.loadDriveFolder(parent.id, this.launcherSessionId, false);
-  }
-
-  retryLoadDocFolder() {
-    const folder = this.currentDocFolder();
-    void this.loadDriveFolder(folder.id, this.launcherSessionId, true);
-  }
-
-  launchDocFolder(folderId: string, folderName: string) {
-    const route = buildDocumentsLaunchRoute([...this.docFolderStack(), { id: folderId, name: folderName }]);
-    this.close();
-    void this.router.navigate(route.commands, route.queryParams ? { queryParams: route.queryParams } : undefined);
-  }
-
-  launchDocFile(entry: LauncherDriveEntry) {
-    const route = buildDocumentsLaunchRoute(
-      this.docFolderStack(),
-      entry.name,
-      entry.isPdf ? entry.id : undefined
-    );
-    this.close();
-    void this.router.navigate(route.commands, route.queryParams ? { queryParams: route.queryParams } : undefined);
-  }
-
-  launchDocCurrentFolderWithQuery() {
-    const route = buildDocumentsLaunchRoute(this.docFolderStack(), this.query());
-    this.close();
-    void this.router.navigate(route.commands, route.queryParams ? { queryParams: route.queryParams } : undefined);
   }
 
   startQrScan() {
@@ -679,8 +501,6 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
       case 'smart-batch': return this.filteredSops().length;
       case 'prep': return this.prepModes.length;
       case 'standards': return this.selectedStandard() ? 0 : this.standardMatchResult().matches.length;
-      case 'results': return this.filteredResultBatches().length;
-      case 'documents': return this.filteredDriveEntries().length;
       case 'traceability':
         return (this.traceInput().preferredRecord ? 1 : 0) + this.traceSampleMatches().length;
       default: return 0;
@@ -698,17 +518,6 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
     } else if (kind === 'standards') {
       const std = this.standardMatchResult().matches[index];
       if (std) this.selectStandard(std);
-    } else if (kind === 'results') {
-      const batch = this.filteredResultBatches()[index];
-      if (batch) this.launchResultBatch(batch);
-    } else if (kind === 'documents') {
-      const entry = this.filteredDriveEntries()[index];
-      if (!entry) return;
-      if (entry.isFolder) {
-        this.enterDocFolder(entry);
-      } else {
-        this.launchDocFile(entry);
-      }
     } else if (kind === 'traceability') {
       const input = this.traceInput();
       if (input.preferredRecord && input.recordCode) {
@@ -748,16 +557,6 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
   launchStandardAction(commands: string[], queryParams?: Record<string, string>) {
     this.close();
     void this.router.navigate(commands, queryParams ? { queryParams } : undefined);
-  }
-
-  launchResultBatch(batch: LauncherResultBatchOption) {
-    this.close();
-    void this.router.navigate(batch.commands);
-  }
-
-  launchResultsBySop(sopId: string) {
-    this.close();
-    void this.router.navigate(['/results'], { queryParams: { sopId } });
   }
 
   launchTraceRecord(code: string) {
@@ -803,7 +602,6 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
     this.remoteStandardMatches.set([]);
     this.launcherSessionId++;
     this.disposeQrCapture();
-    this.abortDocRequest();
   }
 
   private clearStandardsDebounce() {
@@ -819,30 +617,5 @@ export class WorkspaceLauncherModalComponent implements OnDestroy {
       this.qrCaptureDispose = null;
       dispose();
     }
-  }
-
-  private abortDocRequest() {
-    if (this.docAbortController) {
-      this.docAbortController.abort();
-      this.docAbortController = null;
-    }
-  }
-
-  private readLocalDraftRequestIds(email: string | undefined): Set<string> {
-    const ids = new Set<string>();
-    if (!email) return ids;
-    const prefix = `backup_draft_${email}_`;
-    try {
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (key && key.startsWith(prefix)) {
-          const requestId = key.slice(prefix.length).trim();
-          if (requestId) ids.add(requestId);
-        }
-      }
-    } catch {
-      // Ignore storage access errors in restricted contexts.
-    }
-    return ids;
   }
 }

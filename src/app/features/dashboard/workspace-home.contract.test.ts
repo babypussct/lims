@@ -15,8 +15,17 @@ import {
   buildWorkspaceActionItems,
   buildWorkspaceContinueItems,
   evaluateStandardExpirySummaryAlert,
-  isRequestOwnedByUser
+  isRequestOwnedByUser,
+  resolveWorkspaceShortcutAction
 } from './workspace-home.utils';
+import {
+  WORKSPACE_PREFS_STORAGE_PREFIX,
+  buildShortcutCustomizerGroups,
+  movePinnedShortcutId,
+  parseStoredWorkspacePrefs,
+  resolvePinnedShortcuts,
+  togglePinnedShortcutId
+} from '../../core/services/workspace-preferences.utils';
 import type { InventoryItem } from '../../core/models/inventory.model';
 import type { Request } from '../../core/models/request.model';
 import type { ReferenceStandard, StandardRequest, UsageLog } from '../../core/models/standard.model';
@@ -94,13 +103,26 @@ describe('My Workspace Home & Overview split contract', () => {
     assert.match(inventoryHtml, /threshold \?\? 5/);
 
     assert.match(template, /<app-page-header\b/);
-    assert.match(template, /aria-label="Tìm kiếm thống nhất"/);
     assert.match(template, /aria-label="Việc cần xử lý"/);
     assert.match(template, /aria-label="Tiếp tục công việc"/);
-    assert.match(template, /aria-label="Bắt đầu nhanh"/);
-    assert.match(template, /aria-label="Ghim của tôi"/);
-    assert.match(template, /aria-label="Tất cả chức năng"/);
+    assert.match(template, /aria-label="Lối tắt"/);
+    assert.match(template, /title="Tùy chỉnh lối tắt"/);
+    assert.doesNotMatch(template, /aria-label="Tìm kiếm thống nhất"/);
+    assert.doesNotMatch(template, /aria-label="Bắt đầu nhanh"/);
+    assert.doesNotMatch(template, /aria-label="Ghim của tôi"/);
+    assert.doesNotMatch(template, /aria-label="Tất cả chức năng"/);
+    assert.doesNotMatch(template, /openOverview\(\)/);
+    assert.equal((template.match(/qrService\.startScan\(\)/g) || []).length, 1);
     assert.match(template, /bg-indigo-600/);
+
+    // Work-first ordering: Action & Continue panels come before Shortcuts
+    assert.ok(template.indexOf('aria-label="Việc cần xử lý"') < template.indexOf('aria-label="Lối tắt"'));
+    assert.ok(template.indexOf('aria-label="Tiếp tục công việc"') < template.indexOf('aria-label="Lối tắt"'));
+
+    // Mobile drawer keeps one primary QR CTA and removes duplicate QR tile in system group
+    const bottomNav = read('../../core/layout/bottom-nav.component.ts');
+    assert.match(bottomNav, /Quét Mã/);
+    assert.doesNotMatch(bottomNav, /id:\s*'scan'[\s\S]*?name:\s*'Quét QR'/);
   });
 
   it('unifies navigation access evaluation including results-view and Standard Audit Mode restrictions', () => {
@@ -148,13 +170,179 @@ describe('My Workspace Home & Overview split contract', () => {
 
   it('uses UID-scoped storage for workspace preferences and supports QR one-shot capture', () => {
     const prefs = read('../../core/services/workspace-preferences.service.ts');
+    const prefsUtils = read('../../core/services/workspace-preferences.utils.ts');
     const qr = read('../../core/services/qr-global.service.ts');
 
-    assert.match(prefs, /lims_workspace_prefs_v1:/);
+    assert.equal(WORKSPACE_PREFS_STORAGE_PREFIX, 'lims_workspace_prefs_v1:');
+    assert.match(prefsUtils, /lims_workspace_prefs_v1:/);
+    assert.match(prefs, /WORKSPACE_PREFS_STORAGE_PREFIX/);
     assert.match(prefs, /NavigationEnd/);
     assert.match(prefs, /this\.activeUid = uid/);
     assert.match(qr, /startScanForCapture\(/);
     assert.match(qr, /this\.activeCaptureSession = null/);
+  });
+
+  it('preserves legacy custom pins (including empty []), prioritizes traceability for Audit Mode, and enforces shortcut permissions', () => {
+    const fullTechContext = {
+      isAdmin: false,
+      isStandardAuditMode: false,
+      hasPermission: (perm: string) =>
+        [
+          PERMISSIONS.BATCH_RUN,
+          PERMISSIONS.SOP_VIEW,
+          PERMISSIONS.STANDARD_VIEW,
+          PERMISSIONS.STANDARD_REQUEST,
+          PERMISSIONS.INVENTORY_VIEW,
+          PERMISSIONS.RESULT_VIEW
+        ].includes(perm as any)
+    };
+
+    // 1. Default shortcuts for technician: 6 operational items in Work-first order
+    const defaultTech = resolvePinnedShortcuts(null, fullTechContext);
+    assert.deepEqual(
+      defaultTech.map(i => i.id),
+      ['smart-batch', 'prep', 'standards', 'results', 'inventory', 'documents']
+    );
+
+    // 2. Legacy custom pins preserve exact order and filter out revoked/unknown IDs
+    const parsedLegacy = parseStoredWorkspacePrefs(JSON.stringify({
+      recent: [],
+      pinnedIds: ['documents', 'traceability', 'editor', 'standards', 'unknown-id']
+    }));
+    assert.deepEqual(parsedLegacy.pinnedIds, ['documents', 'traceability', 'editor', 'standards', 'unknown-id']);
+    const resolvedLegacy = resolvePinnedShortcuts(parsedLegacy.pinnedIds, fullTechContext);
+    assert.deepEqual(resolvedLegacy.map(i => i.id), ['documents', 'traceability', 'standards']);
+
+    // 3. Explicit empty custom pins [] is preserved (does NOT reset to defaults)
+    const parsedEmpty = parseStoredWorkspacePrefs(JSON.stringify({ recent: [], pinnedIds: [] }));
+    assert.deepEqual(parsedEmpty.pinnedIds, []);
+    assert.deepEqual(resolvePinnedShortcuts(parsedEmpty.pinnedIds, fullTechContext), []);
+
+    // 4. Standard Audit Mode defaults prioritize standards + traceability and hide operational standard-requests
+    const auditContext = {
+      isAdmin: false,
+      isStandardAuditMode: true,
+      hasPermission: (perm: string) =>
+        perm === PERMISSIONS.STANDARD_AUDIT_VIEW || perm === PERMISSIONS.STANDARD_REQUEST
+    };
+    const auditDefaults = resolvePinnedShortcuts(null, auditContext);
+    assert.equal(auditDefaults[0]?.id, 'standards');
+    assert.equal(auditDefaults[1]?.id, 'traceability');
+    assert.equal(auditDefaults.some(i => i.id === 'standard-requests' || i.id === 'standard-usage'), false);
+
+    // 5. Traceability is available in customizer groups while remaining hidden from Sidebar
+    const overviewGroup = NAVIGATION_GROUPS.find(g => g.id === 'overview');
+    const traceNav = overviewGroup?.items.find(i => i.id === 'traceability');
+    assert.equal(traceNav?.menuHidden, true);
+    assert.equal(traceNav?.shortcutEligible, true);
+
+    const customizerGroups = buildShortcutCustomizerGroups(auditContext, false);
+    assert.equal(
+      customizerGroups.some(g => g.items.some(i => i.id === 'traceability')),
+      true
+    );
+    assert.equal(
+      customizerGroups.some(g => g.items.some(i => i.id === 'standard-requests')),
+      false
+    );
+    assert.equal(
+      buildShortcutCustomizerGroups(auditContext, true).some(g =>
+        g.items.some(i => i.id === 'standard-requests' || i.id === 'standard-usage')
+      ),
+      false
+    );
+
+    // 6. Customizer add/remove/reorder enforces permissions and max limit of 6
+    const accessibleIds = new Set(['smart-batch', 'prep', 'standards', 'results', 'inventory', 'documents', 'traceability']);
+    const forbiddenAdd = togglePinnedShortcutId(['smart-batch'], ['smart-batch'], 'editor', accessibleIds);
+    assert.equal(forbiddenAdd.changed, false);
+    assert.equal(forbiddenAdd.reason, 'forbidden');
+
+    const fullSix = ['smart-batch', 'prep', 'standards', 'results', 'inventory', 'documents'];
+    const limitAdd = togglePinnedShortcutId(fullSix, fullSix, 'traceability', accessibleIds);
+    assert.equal(limitAdd.changed, false);
+    assert.equal(limitAdd.reason, 'limit');
+
+    const removedToEmpty = togglePinnedShortcutId(['smart-batch'], ['smart-batch'], 'smart-batch', accessibleIds);
+    assert.equal(removedToEmpty.changed, true);
+    assert.deepEqual(removedToEmpty.nextIds, []);
+
+    const moved = movePinnedShortcutId(['smart-batch', 'prep', 'standards'], ['smart-batch', 'prep', 'standards'], 'standards', -1);
+    assert.equal(moved.changed, true);
+    assert.deepEqual(moved.nextIds, ['smart-batch', 'standards', 'prep']);
+
+    // 7. Hidden-pin preservation across temporary permission loss & Standard Audit Mode
+    const noInventoryContext = {
+      isAdmin: false,
+      isStandardAuditMode: false,
+      hasPermission: (perm: string) =>
+        [
+          PERMISSIONS.BATCH_RUN,
+          PERMISSIONS.SOP_VIEW,
+          PERMISSIONS.STANDARD_VIEW,
+          PERMISSIONS.STANDARD_REQUEST
+        ].includes(perm as any)
+    };
+    const noInventoryAccessible = new Set(['smart-batch', 'prep', 'standards', 'results', 'documents', 'traceability', 'standard-requests', 'overview', 'duty-stats']);
+    const originalPins = ['smart-batch', 'inventory', 'prep', 'results', 'standards', 'documents'];
+
+    // While inventory permission is revoked, user sees 5 visible items
+    const visibleWithoutInv = resolvePinnedShortcuts(originalPins, noInventoryContext).map(i => i.id);
+    assert.deepEqual(visibleWithoutInv, ['smart-batch', 'prep', 'results', 'standards', 'documents']);
+
+    // Reordering visible items keeps hidden 'inventory' untouched in storage
+    const afterReorder = movePinnedShortcutId(originalPins, visibleWithoutInv, 'prep', -1);
+    assert.equal(afterReorder.changed, true);
+    assert.deepEqual(afterReorder.nextIds, ['prep', 'inventory', 'smart-batch', 'results', 'standards', 'documents']);
+
+    // Adding a 6th visible item while 'inventory' is hidden keeps 'inventory' in storage (7 stored, 6 visible)
+    const visibleAfterReorder = resolvePinnedShortcuts(afterReorder.nextIds, noInventoryContext).map(i => i.id);
+    const afterAddTrace = togglePinnedShortcutId(afterReorder.nextIds, visibleAfterReorder, 'traceability', noInventoryAccessible);
+    assert.equal(afterAddTrace.changed, true);
+    assert.deepEqual(afterAddTrace.nextIds, ['prep', 'inventory', 'smart-batch', 'results', 'standards', 'documents', 'traceability']);
+
+    // Persisting and reloading keeps all 7 stored IDs (6 visible + 1 hidden)
+    const roundTripped = parseStoredWorkspacePrefs(JSON.stringify({ recent: [], pinnedIds: afterAddTrace.nextIds }));
+    assert.deepEqual(roundTripped.pinnedIds, afterAddTrace.nextIds);
+    assert.equal(resolvePinnedShortcuts(roundTripped.pinnedIds, noInventoryContext).length, 6);
+
+    // Once inventory permission is restored, 'inventory' reappears automatically in its preserved slot
+    const restoredVisible = resolvePinnedShortcuts(roundTripped.pinnedIds, fullTechContext).map(i => i.id);
+    assert.deepEqual(restoredVisible, ['prep', 'inventory', 'smart-batch', 'results', 'standards', 'documents']);
+
+    // Unpinning all visible items while a hidden pin exists shows 0 visible items (no reset to defaults) and preserves hidden pin
+    const onlyHidden = togglePinnedShortcutId(['inventory', 'prep'], ['prep'], 'prep', noInventoryAccessible);
+    assert.equal(onlyHidden.changed, true);
+    assert.deepEqual(onlyHidden.nextIds, ['inventory']);
+    assert.deepEqual(resolvePinnedShortcuts(onlyHidden.nextIds, noInventoryContext), []);
+    assert.deepEqual(resolvePinnedShortcuts(onlyHidden.nextIds, fullTechContext).map(i => i.id), ['inventory']);
+
+    // Standard Audit Mode reordering preserves operational 'standard-requests' pin
+    const auditMixedPins = ['standards', 'standard-requests', 'traceability'];
+    const auditVisible = resolvePinnedShortcuts(auditMixedPins, auditContext).map(i => i.id);
+    assert.deepEqual(auditVisible, ['standards', 'traceability']);
+    const auditReordered = movePinnedShortcutId(auditMixedPins, auditVisible, 'traceability', -1);
+    assert.deepEqual(auditReordered.nextIds, ['traceability', 'standard-requests', 'standards']);
+    assert.deepEqual(resolvePinnedShortcuts(auditReordered.nextIds, fullTechContext).map(i => i.id), ['traceability', 'standard-requests', 'standards']);
+
+    // 8. Selective Launcher vs Direct Route behavior + access check
+    const allItems = NAVIGATION_GROUPS.flatMap(g => g.items);
+    const byId = (id: string) => allItems.find(i => i.id === id)!;
+
+    assert.deepEqual(resolveWorkspaceShortcutAction(byId('smart-batch'), fullTechContext), { allowed: true, kind: 'launcher', launcherKind: 'smart-batch' });
+    assert.deepEqual(resolveWorkspaceShortcutAction(byId('prep'), fullTechContext), { allowed: true, kind: 'launcher', launcherKind: 'prep' });
+    assert.deepEqual(resolveWorkspaceShortcutAction(byId('standards'), fullTechContext), { allowed: true, kind: 'launcher', launcherKind: 'standards' });
+    assert.deepEqual(resolveWorkspaceShortcutAction(byId('traceability'), fullTechContext), { allowed: true, kind: 'launcher', launcherKind: 'traceability' });
+    assert.deepEqual(resolveWorkspaceShortcutAction(byId('results'), fullTechContext), { allowed: true, kind: 'route', path: '/results' });
+    assert.deepEqual(resolveWorkspaceShortcutAction(byId('inventory'), fullTechContext), { allowed: true, kind: 'route', path: '/inventory' });
+    assert.deepEqual(resolveWorkspaceShortcutAction(byId('documents'), fullTechContext), { allowed: true, kind: 'route', path: '/documents' });
+    assert.deepEqual(resolveWorkspaceShortcutAction(byId('standard-requests'), fullTechContext), { allowed: true, kind: 'route', path: '/standard-requests' });
+
+    // Denied when lacking permission or in Standard Audit Mode
+    assert.deepEqual(resolveWorkspaceShortcutAction(byId('editor'), fullTechContext), { allowed: false, kind: 'denied' });
+    assert.deepEqual(resolveWorkspaceShortcutAction(byId('standard-requests'), auditContext), { allowed: false, kind: 'denied' });
+    assert.deepEqual(resolveWorkspaceShortcutAction(byId('standards'), auditContext), { allowed: true, kind: 'launcher', launcherKind: 'standards' });
+    assert.deepEqual(resolveWorkspaceShortcutAction(byId('traceability'), auditContext), { allowed: true, kind: 'launcher', launcherKind: 'traceability' });
   });
 });
 

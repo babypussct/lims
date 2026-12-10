@@ -1,5 +1,28 @@
 [
   {
+    "version": "v26.12.10-b03",
+    "date": "10/12/2026",
+    "title": "Trang chủ ưu tiên công việc và tùy chỉnh lối tắt",
+    "highlights": [
+      "Trang chủ ưu tiên việc cần xử lý và công việc đang thực hiện, sau đó là lối tắt cá nhân.",
+      "Tùy chỉnh tối đa 6 lối tắt hiển thị theo nhu cầu công việc và quyền truy cập."
+    ],
+    "features": [
+      "Thêm hộp thoại tùy chỉnh lối tắt với chức năng ghim, bỏ ghim, sắp xếp và khôi phục mặc định.",
+      "Mở nhanh Lập mẻ phân tích, Chuẩn bị dung dịch, Chất chuẩn đối chiếu và Truy xuất nguồn gốc qua hộp thoại chuyên biệt."
+    ],
+    "improvements": [
+      "Điều hướng trực tiếp đến Kết quả phân tích, Kho hóa chất, Phiếu giao nhận mẫu và Yêu cầu chất chuẩn.",
+      "Tách trang Tổng quan khỏi Trang chủ, đơn giản hóa menu và nút quét mã trên thiết bị di động.",
+      "Ưu tiên Chất chuẩn đối chiếu và Truy xuất nguồn gốc trong chế độ Standard Audit."
+    ],
+    "fixes": [
+      "Bảo toàn lối tắt đã ghim khi quyền truy cập tạm thay đổi hoặc chuyển chế độ Standard Audit.",
+      "Giữ trạng thái bỏ hết ghim và thứ tự tùy chỉnh sau khi tải lại trang."
+    ],
+    "releaseOrder": 26121000003
+  },
+  {
     "version": "v26.12.10-b02",
     "date": "10/12/2026",
     "title": "Cảnh báo chất chuẩn sắp hết hạn theo phạm vi sử dụng của từng kiểm nghiệm viên",

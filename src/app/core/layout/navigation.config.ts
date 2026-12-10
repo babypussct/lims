@@ -22,6 +22,8 @@ export interface NavigationItem {
   denyStandardAuditMode?: boolean;
   badgeKey?: 'requests';
   menuHidden?: boolean;
+  /** Allows hidden navigation entries (e.g. traceability) to appear in the Workspace Shortcuts customizer without adding them to the Sidebar. */
+  shortcutEligible?: boolean;
 }
 
 export interface NavigationGroup {
@@ -173,6 +175,7 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
       { id: 'overview', name: 'Tổng Quan', icon: 'fa-gauge-high', path: 'overview', activeMatch: ['/overview'] },
       { id: 'stats', name: 'Báo Cáo', icon: 'fa-chart-pie', path: 'stats', activeMatch: ['/stats'], access: PERMISSIONS.REPORT_VIEW, lockPermission: PERMISSIONS.REPORT_VIEW },
       { id: 'result-explorer', name: 'Tra cứu kết quả', icon: 'fa-magnifying-glass', path: 'result-explorer', activeMatch: ['/result-explorer'], access: PERMISSIONS.RESULT_VIEW, lockPermission: PERMISSIONS.RESULT_VIEW },
+      { id: 'traceability', name: 'Truy Xuất Nguồn Gốc', icon: 'fa-route', path: 'traceability', activeMatch: ['/traceability'], menuHidden: true, shortcutEligible: true },
       { id: 'duty-stats', name: 'Lịch Trực', icon: 'fa-user-clock', path: 'duty-stats', activeMatch: ['/duty-stats'] },
       { id: 'documents', name: 'Phiếu Giao Nhận Mẫu', icon: 'fa-file-signature', path: 'documents', activeMatch: ['/documents'] }
     ]

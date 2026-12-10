@@ -2,7 +2,30 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.10-b02
+## Phiên bản hiện tại: v26.12.10-b03
+
+### v26.12.10-b03
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Trang chủ ưu tiên việc cần xử lý và công việc đang thực hiện, sau đó là lối tắt cá nhân.
+- Tùy chỉnh tối đa 6 lối tắt hiển thị theo nhu cầu công việc và quyền truy cập.
+
+#### ✨ Tính Năng Mới
+
+- Thêm hộp thoại tùy chỉnh lối tắt với chức năng ghim, bỏ ghim, sắp xếp và khôi phục mặc định.
+- Mở nhanh Lập mẻ phân tích, Chuẩn bị dung dịch, Chất chuẩn đối chiếu và Truy xuất nguồn gốc qua hộp thoại chuyên biệt.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Điều hướng trực tiếp đến Kết quả phân tích, Kho hóa chất, Phiếu giao nhận mẫu và Yêu cầu chất chuẩn.
+- Tách trang Tổng quan khỏi Trang chủ, đơn giản hóa menu và nút quét mã trên thiết bị di động.
+- Ưu tiên Chất chuẩn đối chiếu và Truy xuất nguồn gốc trong chế độ Standard Audit.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Bảo toàn lối tắt đã ghim khi quyền truy cập tạm thay đổi hoặc chuyển chế độ Standard Audit.
+- Giữ trạng thái bỏ hết ghim và thứ tự tùy chỉnh sau khi tải lại trang.
 
 ### v26.12.10-b02
 

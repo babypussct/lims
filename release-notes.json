@@ -1,17 +1,20 @@
 {
-  "title": "Cảnh báo chất chuẩn sắp hết hạn theo phạm vi sử dụng của từng kiểm nghiệm viên",
+  "title": "Trang chủ ưu tiên công việc và tùy chỉnh lối tắt",
   "highlights": [
-    "Trên Trang chủ, kiểm nghiệm viên chỉ thấy cảnh báo hết hạn của các lô chất chuẩn mình từng mượn hoặc sử dụng và vẫn còn đang quản lý.",
-    "Tự động ẩn cảnh báo khi lô chất chuẩn cũ đã dùng hết, thanh lý hoặc xóa, không nhầm sang lô mới nhập thay thế.",
-    "Mở lại Trang chủ nhanh và nhẹ hơn nhờ hạn chế tải lặp lại dữ liệu cảnh báo chất chuẩn."
+    "Trang chủ ưu tiên việc cần xử lý và công việc đang thực hiện, sau đó là lối tắt cá nhân.",
+    "Tùy chỉnh tối đa 6 lối tắt hiển thị theo nhu cầu công việc và quyền truy cập."
   ],
-  "features": [],
+  "features": [
+    "Thêm hộp thoại tùy chỉnh lối tắt với chức năng ghim, bỏ ghim, sắp xếp và khôi phục mặc định.",
+    "Mở nhanh Lập mẻ phân tích, Chuẩn bị dung dịch, Chất chuẩn đối chiếu và Truy xuất nguồn gốc qua hộp thoại chuyên biệt."
+  ],
   "improvements": [
-    "Phân tách rõ cảnh báo chất chuẩn sắp hết hạn trên Trang chủ giữa người quản lý chất chuẩn (theo dõi toàn bộ danh mục chất chuẩn) và kiểm nghiệm viên (chỉ theo dõi các lô mình từng sử dụng).",
-    "Hạn chế tải lại dữ liệu lịch sử mượn chất chuẩn khi chuyển qua lại giữa các màn hình và Trang chủ, đồng thời tự làm mới ngay khi có thay đổi cấp phát hoặc trạng thái chất chuẩn."
+    "Điều hướng trực tiếp đến Kết quả phân tích, Kho hóa chất, Phiếu giao nhận mẫu và Yêu cầu chất chuẩn.",
+    "Tách trang Tổng quan khỏi Trang chủ, đơn giản hóa menu và nút quét mã trên thiết bị di động.",
+    "Ưu tiên Chất chuẩn đối chiếu và Truy xuất nguồn gốc trong chế độ Standard Audit."
   ],
   "fixes": [
-    "Khắc phục tình trạng kiểm nghiệm viên thấy cảnh báo sắp hết hạn của các lô chất chuẩn không liên quan hoặc hiển thị nhầm cảnh báo khi chuyển đổi tài khoản trên cùng thiết bị.",
-    "Không còn giữ cảnh báo đối với các lô chất chuẩn đã xóa, đã dùng hết hoặc đã kết thúc vòng đời quản lý."
+    "Bảo toàn lối tắt đã ghim khi quyền truy cập tạm thay đổi hoặc chuyển chế độ Standard Audit.",
+    "Giữ trạng thái bỏ hết ghim và thứ tự tùy chỉnh sau khi tải lại trang."
   ]
 }
