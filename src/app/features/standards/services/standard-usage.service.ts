@@ -54,8 +54,10 @@ export class StandardUsageService {
   }
 
   publishUsageChanges(changed: UsageLog[], deletedIds: string[] = []): void {
-    if (!this.deltaSync.getSingletonStatus(this.usageCacheKey)) return;
-    this.deltaSync.mergeSingletonCache<UsageLog>(this.usageCacheKey, changed, deletedIds);
+    if (this.deltaSync.getSingletonStatus(this.usageCacheKey)) {
+      this.deltaSync.mergeSingletonCache<UsageLog>(this.usageCacheKey, changed, deletedIds);
+    }
+    this.cache.invalidateExpiryAlertCache();
   }
 
   // ─── Listen to Global Usage Logs ─────────────────────────────────────────────

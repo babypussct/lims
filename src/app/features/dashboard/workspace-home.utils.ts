@@ -2,6 +2,7 @@ import { InventoryItem } from '../../core/models/inventory.model';
 import { Request } from '../../core/models/request.model';
 import { StandardRequest } from '../../core/models/standard.model';
 import { NavigationAccessContext, canAccessRouteSegment } from '../../core/layout/navigation.config';
+import { PERMISSIONS } from '../../core/auth/permission-catalog';
 import {
   StandardExpiryAlertSummary,
   parseStandardDate,
@@ -246,7 +247,14 @@ export function buildWorkspaceActionItems(input: WorkspaceActionInput): Workspac
   if (canAccessRouteSegment('standards', accessContext)) {
     const stdAlert = evaluateStandardExpirySummaryAlert(expiryAlertSummary, now);
     if (stdAlert) {
-      items.push(stdAlert);
+      const managesStandards = canApproveStandards || accessContext.hasPermission(PERMISSIONS.STANDARD_EDIT);
+      if (managesStandards) {
+        items.push(stdAlert);
+      } else if (expiryAlertSummary?.totalCount) {
+        items.push({ ...stdAlert, title: expiryAlertSummary.expiredCount > 0
+          ? 'Chất chuẩn bạn từng sử dụng đã hết hạn'
+          : 'Chất chuẩn bạn từng sử dụng sắp hết hạn trong 30 ngày' });
+      }
     }
   }
 

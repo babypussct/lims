@@ -137,7 +137,9 @@ export class StandardService {
     return this.cache.getNearestExpiry();
   }
   async getExpiryAlertSummary(windowDays = 30, now?: Date) {
-    return this.cache.getExpiryAlertSummary(windowDays, now);
+    return this.auth.canAssignStandards()
+      ? this.cache.getExpiryAlertSummary(windowDays, now)
+      : this.cache.getPersonalExpiryAlertSummary(windowDays, now);
   }
   getCompleteCatalogueFromMemory(maxAgeMs?: number): ReferenceStandard[] | null {
     return this.cache.getCompleteCatalogueFromMemory(maxAgeMs);

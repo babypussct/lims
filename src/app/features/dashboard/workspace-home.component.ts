@@ -82,6 +82,7 @@ export class WorkspaceHomeComponent implements OnDestroy {
 
   private activeUid: string | null = null;
   private lastExpiryLoadKey: string | null = null;
+  private readonly expiryLoadedScope = signal<string | null>(null);
   private lastContinueLoadKey: string | null = null;
   private lastExpiryLoadedAt = 0;
   private lastContinueLoadedAt = 0;
@@ -247,17 +248,23 @@ export class WorkspaceHomeComponent implements OnDestroy {
 
   private async loadExpiryAlertSummary(): Promise<void> {
     const generation = ++this.standardsLoadGeneration;
+    const scope = this.auth.getDeltaCacheScope();
+    if (this.expiryLoadedScope() !== scope) this.expiryAlertSummary.set(null);
     this.standardsAlertLoading.set(true);
     try {
       const now = new Date();
       const summary = await this.stdService.getExpiryAlertSummary(30, now);
-      if (generation !== this.standardsLoadGeneration) return;
+      if (generation !== this.standardsLoadGeneration || scope !== this.auth.getDeltaCacheScope()) return;
       this.lastExpiryLoadedAt = now.getTime();
       this.lastExpiryDateKey = this.toLocalDateKey(now);
       this.expiryAlertSummary.set(summary);
+      this.expiryLoadedScope.set(scope);
     } catch {
-      if (generation !== this.standardsLoadGeneration) return;
-      this.expiryAlertSummary.set(summarizeStandardExpiryAlerts([], 30, new Date(), true));
+      if (generation !== this.standardsLoadGeneration || scope !== this.auth.getDeltaCacheScope()) return;
+      this.lastExpiryLoadedAt = Date.now();
+      this.expiryAlertSummary.set(this.auth.canAssignStandards()
+        ? summarizeStandardExpiryAlerts([], 30, new Date(), true) : null);
+      this.expiryLoadedScope.set(scope);
     } finally {
       if (generation === this.standardsLoadGeneration) {
         this.standardsAlertLoading.set(false);
@@ -288,7 +295,8 @@ export class WorkspaceHomeComponent implements OnDestroy {
       requests: this.state.requests(),
       standardRequests: this.state.standardRequests(),
       inventory: this.state.inventory(),
-      expiryAlertSummary: this.expiryAlertSummary()
+      expiryAlertSummary: this.expiryLoadedScope() === this.auth.getDeltaCacheScope()
+        ? this.expiryAlertSummary() : null
     });
   });
 

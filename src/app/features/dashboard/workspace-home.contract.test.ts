@@ -10,7 +10,7 @@ import {
   canAccessRouteSegment,
   normalizeVietnameseSearchText
 } from '../../core/layout/navigation.config';
-import { summarizeStandardExpiryAlerts } from '../../shared/utils/standard-fefo';
+import { getPersonallyUsedStandardIds, summarizeStandardExpiryAlerts } from '../../shared/utils/standard-fefo';
 import {
   buildWorkspaceActionItems,
   buildWorkspaceContinueItems,
@@ -19,7 +19,7 @@ import {
 } from './workspace-home.utils';
 import type { InventoryItem } from '../../core/models/inventory.model';
 import type { Request } from '../../core/models/request.model';
-import type { ReferenceStandard, StandardRequest } from '../../core/models/standard.model';
+import type { ReferenceStandard, StandardRequest, UsageLog } from '../../core/models/standard.model';
 
 function read(relativePath: string): string {
   return readFileSync(new URL(relativePath, import.meta.url), 'utf8');
@@ -283,6 +283,43 @@ describe('WorkspaceHome behavioral rules', () => {
     const stdAlert = actions.find(a => a.id === 'expiring-standards');
     assert.equal(stdAlert?.path, '/standards/std-soon');
     assert.equal(stdAlert?.tone, 'amber');
+    assert.equal(stdAlert?.title, 'Chất chuẩn bạn từng sử dụng sắp hết hạn trong 30 ngày');
+  });
+
+  it('scopes personal expiry history to previously issued lots and the stable employee UID', () => {
+    const requests = [
+      { standardId: 'used', requestedBy: 'u1', status: 'COMPLETED' },
+      { standardId: 'used', requestedBy: 'u1', status: 'IN_PROGRESS' },
+      { standardId: 'borrowed', requestedBy: 'u1', status: 'PENDING_RETURN' },
+      { standardId: 'pending', requestedBy: 'u1', status: 'PENDING_APPROVAL' },
+      { standardId: 'rejected', requestedBy: 'u1', status: 'REJECTED' },
+      { standardId: 'other', requestedBy: 'u2', status: 'COMPLETED' },
+      { standardId: 'deleted', requestedBy: 'u1', status: 'COMPLETED', _isDeleted: true },
+      { standardId: 'rolled-back', requestedBy: 'u1', status: 'COMPLETED', rolledBackAt: 1 }
+    ] as StandardRequest[];
+    const logs = [
+      { standardId: 'direct', userId: 'u1' },
+      { standardId: 'other-log', userId: 'u2' },
+      { standardId: 'legacy-name-only', user: 'An' },
+      { standardId: 'deleted-log', userId: 'u1', _isDeleted: true }
+    ] as UsageLog[];
+    assert.deepEqual(getPersonallyUsedStandardIds('u1', requests, logs), ['used', 'borrowed', 'direct']);
+    const facade = read('../standards/standard.service.ts');
+    const cache = read('../standards/services/standard-cache.service.ts');
+    assert.match(facade, /this\.auth\.canAssignStandards\(\)\s*\? this\.cache\.getExpiryAlertSummary\(windowDays, now\)\s*:\s*this\.cache\.getPersonalExpiryAlertSummary/);
+    assert.match(cache, /where\('requestedBy', '==', uid\)/);
+    assert.match(cache, /where\(documentId\(\), 'in', ids\.slice\(offset, offset \+ 30\)\)/);
+  });
+
+  it('does not display a generic incomplete-catalogue alert to a technician', () => {
+    const input = {
+      uid: 'u1', displayName: 'An', canApproveSop: false, canApproveStandards: false,
+      accessContext: { isAdmin: false, isStandardAuditMode: false, hasPermission: (p: string) => p === PERMISSIONS.STANDARD_VIEW },
+      requests: [], standardRequests: [], inventory: [],
+      expiryAlertSummary: summarizeStandardExpiryAlerts([], 30, dec8, true), now: dec8
+    };
+    assert.equal(buildWorkspaceActionItems(input).some(a => a.id === 'expiring-standards'), false);
+    assert.equal(buildWorkspaceActionItems({ ...input, canApproveStandards: true }).some(a => a.id === 'expiring-standards'), true);
   });
 
   it('hides operational standard-request actions in Standard Audit Mode while keeping standard expiry alerts', () => {

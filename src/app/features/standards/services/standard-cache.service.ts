@@ -7,7 +7,8 @@ import {
   Unsubscribe, limit, orderBy, query, startAfter, where,
   Query, QueryDocumentSnapshot, QuerySnapshot
 } from 'firebase/firestore';
-import { ReferenceStandard } from '../../../core/models/standard.model';
+import { ReferenceStandard, StandardRequest, UsageLog } from '../../../core/models/standard.model';
+import { readExportHistory } from '../../../core/services/export-history';
 import {
   buildScopedDeltaKey,
   DeltaSyncDiagnostic,
@@ -16,10 +17,12 @@ import {
 } from '../../../core/services/delta-sync.service';
 import {
   StandardExpiryAlertSummary,
+  getPersonallyUsedStandardIds,
   isFefoCandidate,
   parseStandardDate,
   summarizeStandardExpiryAlerts
 } from '../../../shared/utils/standard-fefo';
+import { normalizeLegacyStandardRequestStatus } from '../../../shared/utils/standard-workflow';
 import {
   ACTIVE_STANDARD_STATUSES,
   StandardCodeMatchClassification,
@@ -104,6 +107,7 @@ export class StandardCacheService {
   private readonly EXPIRY_ALERT_LIMIT = 25;
   private readonly EXPIRY_ALERT_MAX_PAGES = 3;
   private readonly EXPIRY_ALERT_CACHE_TTL_MS = 5 * 60_000;
+  private readonly PERSONAL_REQUEST_DELTA_MAX_CACHE_SIZE = 1000;
   private readonly SEARCH_QUERY_CACHE_TTL_MS = 60_000;
   private readonly SEARCH_QUERY_CACHE_MAX_ENTRIES = 40;
   private readonly CODE_LOOKUP_LIMIT = 25;
@@ -269,6 +273,19 @@ export class StandardCacheService {
     this.codeLookupInFlight?.clear();
     this.expiryAlertSummaryCache?.clear();
     this.expiryAlertInFlight?.clear();
+  }
+
+  /**
+   * Invalidate cached expiry alert summaries (both manager and personal) after
+   * request/usage/lifecycle mutations so Workspace Home refreshes promptly.
+   */
+  invalidateExpiryAlertCache(bumpVersion = true): void {
+    this.expiryAlertCacheGeneration = (this.expiryAlertCacheGeneration ?? 0) + 1;
+    this.expiryAlertSummaryCache?.clear();
+    this.expiryAlertInFlight?.clear();
+    if (bumpVersion) {
+      this.cacheVersion.update(v => v + 1);
+    }
   }
 
 
@@ -1354,6 +1371,136 @@ export class StandardCacheService {
       limit(this.EXPIRY_ALERT_LIMIT)
     );
     return getDocs(alertQuery);
+  }
+
+  /** Personal monitoring reads only the signed-in employee's historical records. */
+  async getPersonalExpiryAlertSummary(windowDays = 30, now: Date = new Date()): Promise<StandardExpiryAlertSummary | null> {
+    const uid = this.auth.currentUser()?.uid;
+    const canViewStandards = this.auth.canViewStandards();
+    const canViewAudit = this.auth.canViewStandardAudit();
+    if (!uid || (!canViewStandards && !canViewAudit)) return null;
+
+    const scope = this.auth.getDeltaCacheScope();
+    const canAssign = this.auth.canAssignStandards();
+    const canViewLogs = this.auth.canViewStandardLogs() || this.auth.hasPermission('standard_log_delete');
+    const permissionScope = `${canViewStandards ? 1 : 0}${canViewAudit ? 1 : 0}${canAssign ? 1 : 0}${canViewLogs ? 1 : 0}`;
+    const todayKey = this.toLocalDateKey(now);
+    const summaryCacheKey = `personal|${uid}|${scope}|${permissionScope}|${todayKey}|${windowDays}`;
+
+    this.expiryAlertSummaryCache ??= new Map();
+    this.expiryAlertInFlight ??= new Map();
+
+    const cachedEntry = this.expiryAlertSummaryCache.get(summaryCacheKey);
+    if (cachedEntry && cachedEntry.expiresAt > now.getTime()) {
+      return { ...cachedEntry.summary };
+    }
+
+    const inFlight = this.expiryAlertInFlight.get(summaryCacheKey);
+    if (inFlight) {
+      return inFlight;
+    }
+
+    const capturedGen = this.expiryAlertCacheGeneration ?? 0;
+    const load = (async (): Promise<StandardExpiryAlertSummary | null> => {
+      const requests = await this.loadPersonalStandardRequests(uid, scope);
+      if (requests === null || scope !== this.auth.getDeltaCacheScope() || uid !== this.auth.currentUser()?.uid) {
+        return null;
+      }
+
+      // Global journals are restricted by existing Firestore permissions. Ordinary
+      // borrowers' usage is represented by their own loan/return history.
+      const logs = canViewLogs ? await this.loadPersonalUsageLogs(uid) : [];
+      if (scope !== this.auth.getDeltaCacheScope() || uid !== this.auth.currentUser()?.uid) {
+        return null;
+      }
+
+      const ids = getPersonallyUsedStandardIds(uid, requests, logs);
+      const standards = ids.length > 0 ? await this.loadStandardsByIds(ids, scope) : [];
+      if (standards === null || scope !== this.auth.getDeltaCacheScope() || uid !== this.auth.currentUser()?.uid) {
+        return null;
+      }
+
+      const summary = summarizeStandardExpiryAlerts(standards, windowDays, now);
+      if (
+        !summary.truncated &&
+        capturedGen === (this.expiryAlertCacheGeneration ?? 0) &&
+        scope === this.auth.getDeltaCacheScope() &&
+        uid === this.auth.currentUser()?.uid
+      ) {
+        this.expiryAlertSummaryCache.set(summaryCacheKey, {
+          summary,
+          expiresAt: now.getTime() + (this.EXPIRY_ALERT_CACHE_TTL_MS ?? 5 * 60_000)
+        });
+      }
+      return { ...summary };
+    })();
+
+    this.expiryAlertInFlight.set(summaryCacheKey, load);
+    try {
+      return await load;
+    } finally {
+      if (this.expiryAlertInFlight.get(summaryCacheKey) === load) {
+        this.expiryAlertInFlight.delete(summaryCacheKey);
+      }
+    }
+  }
+
+  protected async loadPersonalStandardRequests(uid: string, scope: string): Promise<StandardRequest[] | null> {
+    const reqCacheKey = buildScopedDeltaKey(`lims_std_req_cache_user_${this.fb.APP_ID}`, scope);
+    if (
+      this.deltaSync?.getSingletonStatus?.(reqCacheKey) &&
+      !this.deltaSync.getResourceLimitState?.(reqCacheKey) &&
+      await this.deltaSync.waitForSingletonReady?.(reqCacheKey)
+    ) {
+      if (scope !== this.auth.getDeltaCacheScope() || uid !== this.auth.currentUser()?.uid) return null;
+      const cached = this.deltaSync.getMemCache<StandardRequest>(reqCacheKey);
+      if (
+        cached !== null &&
+        cached.length < this.PERSONAL_REQUEST_DELTA_MAX_CACHE_SIZE &&
+        cached.every(request => !request.requestedBy || request.requestedBy === uid)
+      ) {
+        return cached.map(request => ({
+          ...request,
+          status: normalizeLegacyStandardRequestStatus(request.status)
+        }));
+      }
+    }
+
+    if (scope !== this.auth.getDeltaCacheScope() || uid !== this.auth.currentUser()?.uid) return null;
+    const requestsPath = `artifacts/${this.fb.APP_ID}/standard_requests`;
+    const requests = await readExportHistory<StandardRequest>(
+      this.fb.db,
+      requestsPath,
+      [where('requestedBy', '==', uid)],
+      size => this.readMonitor?.record?.('getDocs', requestsPath, size)
+    );
+    return requests.map(request => ({
+      ...request,
+      status: normalizeLegacyStandardRequestStatus(request.status)
+    }));
+  }
+
+  protected async loadPersonalUsageLogs(uid: string): Promise<UsageLog[]> {
+    const usagePath = `artifacts/${this.fb.APP_ID}/standard_usages`;
+    return readExportHistory<UsageLog>(
+      this.fb.db,
+      usagePath,
+      [where('userId', '==', uid)],
+      size => this.readMonitor?.record?.('getDocs', usagePath, size)
+    );
+  }
+
+  protected async loadStandardsByIds(ids: string[], scope: string): Promise<ReferenceStandard[] | null> {
+    const standards: ReferenceStandard[] = [];
+    const standardsPath = `artifacts/${this.fb.APP_ID}/reference_standards`;
+    for (let offset = 0; offset < ids.length; offset += 30) {
+      const snap = await getDocsFromServer(query(collection(this.fb.db, standardsPath),
+        where(documentId(), 'in', ids.slice(offset, offset + 30))));
+      if (scope !== this.auth.getDeltaCacheScope()) return null;
+      this.readMonitor?.record?.('getDocs', standardsPath, snap.size);
+      standards.push(...snap.docs.map(d => ({ ...d.data(), id: d.id } as ReferenceStandard)));
+    }
+    return standards;
   }
 
   private toLocalDateKey(date: Date): string {

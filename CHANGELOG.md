@@ -2,7 +2,29 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.10-b01
+## Phiên bản hiện tại: v26.12.10-b02
+
+### v26.12.10-b02
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Trên Trang chủ, kiểm nghiệm viên chỉ thấy cảnh báo hết hạn của các lô chất chuẩn mình từng mượn hoặc sử dụng và vẫn còn đang quản lý.
+- Tự động ẩn cảnh báo khi lô chất chuẩn cũ đã dùng hết, thanh lý hoặc xóa, không nhầm sang lô mới nhập thay thế.
+- Mở lại Trang chủ nhanh và nhẹ hơn nhờ hạn chế tải lặp lại dữ liệu cảnh báo chất chuẩn.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Phân tách rõ cảnh báo chất chuẩn sắp hết hạn trên Trang chủ giữa người quản lý chất chuẩn (theo dõi toàn bộ danh mục chất chuẩn) và kiểm nghiệm viên (chỉ theo dõi các lô mình từng sử dụng).
+- Hạn chế tải lại dữ liệu lịch sử mượn chất chuẩn khi chuyển qua lại giữa các màn hình và Trang chủ, đồng thời tự làm mới ngay khi có thay đổi cấp phát hoặc trạng thái chất chuẩn.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Khắc phục tình trạng kiểm nghiệm viên thấy cảnh báo sắp hết hạn của các lô chất chuẩn không liên quan hoặc hiển thị nhầm cảnh báo khi chuyển đổi tài khoản trên cùng thiết bị.
+- Không còn giữ cảnh báo đối với các lô chất chuẩn đã xóa, đã dùng hết hoặc đã kết thúc vòng đời quản lý.
 
 ### v26.12.10-b01
 

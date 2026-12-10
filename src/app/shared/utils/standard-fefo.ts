@@ -1,4 +1,4 @@
-import { ReferenceStandard } from '../../core/models/standard.model';
+import { ReferenceStandard, StandardRequest, UsageLog } from '../../core/models/standard.model';
 import { isActiveStandardStatus } from './standard-query';
 import {
   isCurrentStandardLifecycle,
@@ -229,6 +229,25 @@ export interface StandardExpiryAlertSummary {
   expiringSoonCount: number;
   totalCount: number;
   truncated: boolean;
+}
+
+/** Match physical lot IDs by stable employee UID, including completed loans. */
+export function getPersonallyUsedStandardIds(
+  uid: string,
+  requests: readonly StandardRequest[],
+  logs: readonly UsageLog[] = []
+): string[] {
+  const ids = new Set<string>();
+  for (const request of requests) {
+    if (request.requestedBy !== uid || request._isDeleted || request.rolledBackAt) continue;
+    if (!['IN_PROGRESS', 'PENDING_RETURN', 'PENDING_DEPLETION', 'COMPLETED'].includes(request.status)) continue;
+    if (request.standardId) ids.add(request.standardId);
+  }
+  for (const log of logs) {
+    if (log.userId !== uid || log._isDeleted || log.rolledBackAt) continue;
+    if (log.standardId) ids.add(log.standardId);
+  }
+  return [...ids];
 }
 
 /**

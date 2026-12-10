@@ -95,6 +95,7 @@ export class StandardRequestService {
       visibleChanges,
       deletedIds
     );
+    this.cache.invalidateExpiryAlertCache();
   }
 
   private publishUsageChanges(changed: UsageLog[], deletedIds: string[] = []): void {
@@ -102,8 +103,10 @@ export class StandardRequestService {
       `lims_usage_cache_${this.fb.APP_ID}`,
       this.auth.getDeltaCacheScope()
     );
-    if (!this.deltaSync.getSingletonStatus(cacheKey)) return;
-    this.deltaSync.mergeSingletonCache<UsageLog>(cacheKey, changed, deletedIds);
+    if (this.deltaSync.getSingletonStatus(cacheKey)) {
+      this.deltaSync.mergeSingletonCache<UsageLog>(cacheKey, changed, deletedIds);
+    }
+    this.cache.invalidateExpiryAlertCache();
   }
 
   private buildStandardCacheProjection(
@@ -134,6 +137,7 @@ export class StandardRequestService {
     const isApprover = this.auth.canAssignStandards();
     const uid = this.auth.currentUser()?.uid;
     const roleKey = this._getRoleKey();
+    let prevPersonalSignature: string | null = null;
 
     return this.deltaSync.startSingletonListener<StandardRequest>({
       cacheKey: this._getCacheKey(roleKey),
@@ -143,10 +147,23 @@ export class StandardRequestService {
       orderByField: 'createdAt',
       orderDirection: 'desc',
       queryConstraints: (!isApprover && uid) ? [where('requestedBy', '==', uid)] : []
-    }, data => callback(data
-      .filter(request => !request._isDeleted)
-      .map(request => ({ ...request, status: normalizeLegacyStandardRequestStatus(request.status) }))
-    ));
+    }, data => {
+      const normalized = data
+        .filter(request => !request._isDeleted)
+        .map(request => ({ ...request, status: normalizeLegacyStandardRequestStatus(request.status) }));
+      if (!isApprover && uid) {
+        const nextSignature = normalized
+          .filter(request => request.requestedBy === uid && !request.rolledBackAt)
+          .map(request => `${request.id}:${request.standardId}:${request.status}`)
+          .sort()
+          .join('|');
+        if (prevPersonalSignature !== null && prevPersonalSignature !== nextSignature) {
+          this.cache.invalidateExpiryAlertCache();
+        }
+        prevPersonalSignature = nextSignature;
+      }
+      callback(normalized);
+    });
   }
 
   /**
