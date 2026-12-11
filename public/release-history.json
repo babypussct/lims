@@ -1,5 +1,19 @@
 [
   {
+    "version": "v26.12.11-b01",
+    "date": "11/12/2026",
+    "title": "Giảm lượt đọc khi để mở Trang chủ",
+    "highlights": [
+      "Trang chủ ngừng làm mới định kỳ mẻ đang thực hiện và cảnh báo chất chuẩn khi người dùng không thao tác."
+    ],
+    "features": [],
+    "improvements": [
+      "Khi quay lại hoặc tương tác với Trang chủ, ứng dụng kiểm tra độ mới của dữ liệu trước khi tải lại."
+    ],
+    "fixes": [],
+    "releaseOrder": 26121100001
+  },
+  {
     "version": "v26.12.10-b03",
     "date": "10/12/2026",
     "title": "Trang chủ ưu tiên công việc và tùy chỉnh lối tắt",

@@ -2,7 +2,25 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.10-b03
+## Phiên bản hiện tại: v26.12.11-b01
+
+### v26.12.11-b01
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Trang chủ ngừng làm mới định kỳ mẻ đang thực hiện và cảnh báo chất chuẩn khi người dùng không thao tác.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Khi quay lại hoặc tương tác với Trang chủ, ứng dụng kiểm tra độ mới của dữ liệu trước khi tải lại.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Không có thay đổi trong nhóm này.
 
 ### v26.12.10-b03
 

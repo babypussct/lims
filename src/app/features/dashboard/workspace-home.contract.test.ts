@@ -66,7 +66,11 @@ describe('My Workspace Home & Overview split contract', () => {
     assert.match(component, /document\.addEventListener\('visibilitychange', this\.handleControlledRefresh\)/);
     assert.match(component, /window\.addEventListener\('focus', this\.handleControlledRefresh\)/);
     assert.match(component, /document\.removeEventListener\('visibilitychange', this\.handleControlledRefresh\)/);
-    assert.match(component, /clearInterval\(this\.refreshCheckTimer\)/);
+    assert.doesNotMatch(component, /setInterval\s*\(/);
+    for (const event of ['pointerdown', 'keydown', 'wheel']) {
+      assert.ok(component.includes(`document.addEventListener('${event}', this.handleControlledRefresh`));
+      assert.ok(component.includes(`document.removeEventListener('${event}', this.handleControlledRefresh, true)`));
+    }
     assert.match(component, /userEmail: user\?\.email/);
     assert.match(cache, /canViewStandards\(\) && !this\.auth\.canViewStandardAudit\(\)/);
     assert.match(cache, /where\('expiry_date', '>', ''\)/);

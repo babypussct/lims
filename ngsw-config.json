@@ -2,14 +2,11 @@
   "$schema": "./node_modules/@angular/service-worker/config/schema.json",
   "index": "/index.html",
   "appData": {
-    "version": "v26.12.10-b03",
-    "title": "Trang chủ ưu tiên công việc và tùy chỉnh lối tắt",
+    "version": "v26.12.11-b01",
+    "title": "Giảm lượt đọc khi để mở Trang chủ",
     "features": [
-      "Trang chủ ưu tiên việc cần xử lý và công việc đang thực hiện, sau đó là lối tắt cá nhân.",
-      "Tùy chỉnh tối đa 6 lối tắt hiển thị theo nhu cầu công việc và quyền truy cập.",
-      "Thêm hộp thoại tùy chỉnh lối tắt với chức năng ghim, bỏ ghim, sắp xếp và khôi phục mặc định.",
-      "Mở nhanh Lập mẻ phân tích, Chuẩn bị dung dịch, Chất chuẩn đối chiếu và Truy xuất nguồn gốc qua hộp thoại chuyên biệt.",
-      "Điều hướng trực tiếp đến Kết quả phân tích, Kho hóa chất, Phiếu giao nhận mẫu và Yêu cầu chất chuẩn."
+      "Trang chủ ngừng làm mới định kỳ mẻ đang thực hiện và cảnh báo chất chuẩn khi người dùng không thao tác.",
+      "Khi quay lại hoặc tương tác với Trang chủ, ứng dụng kiểm tra độ mới của dữ liệu trước khi tải lại."
     ]
   },
   "assetGroups": [

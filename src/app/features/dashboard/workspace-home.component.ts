@@ -56,7 +56,6 @@ export class WorkspaceHomeComponent implements OnDestroy {
 
   private readonly EXPIRY_REFRESH_TTL_MS = 5 * 60_000;
   private readonly CONTINUE_REFRESH_TTL_MS = 3 * 60_000;
-  private readonly REFRESH_CHECK_INTERVAL_MS = 60_000;
 
   readonly customizerOpen = signal(false);
   readonly activeLauncher = signal<WorkspaceLauncherKind | null>(null);
@@ -74,7 +73,6 @@ export class WorkspaceHomeComponent implements OnDestroy {
   private lastExpiryLoadedAt = 0;
   private lastContinueLoadedAt = 0;
   private lastExpiryDateKey = this.toLocalDateKey(new Date());
-  private refreshCheckTimer: ReturnType<typeof setInterval> | null = null;
   private standardsLoadGeneration = 0;
   private continueLoadGeneration = 0;
 
@@ -193,7 +191,9 @@ export class WorkspaceHomeComponent implements OnDestroy {
     if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this.handleControlledRefresh);
       window.addEventListener('focus', this.handleControlledRefresh);
-      this.refreshCheckTimer = setInterval(this.handleControlledRefresh, this.REFRESH_CHECK_INTERVAL_MS);
+      document.addEventListener('pointerdown', this.handleControlledRefresh, true);
+      document.addEventListener('keydown', this.handleControlledRefresh, true);
+      document.addEventListener('wheel', this.handleControlledRefresh, { capture: true, passive: true });
     }
   }
 
@@ -201,10 +201,9 @@ export class WorkspaceHomeComponent implements OnDestroy {
     if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.handleControlledRefresh);
       window.removeEventListener('focus', this.handleControlledRefresh);
-    }
-    if (this.refreshCheckTimer !== null) {
-      clearInterval(this.refreshCheckTimer);
-      this.refreshCheckTimer = null;
+      document.removeEventListener('pointerdown', this.handleControlledRefresh, true);
+      document.removeEventListener('keydown', this.handleControlledRefresh, true);
+      document.removeEventListener('wheel', this.handleControlledRefresh, true);
     }
     this.standardsLoadGeneration++;
     this.continueLoadGeneration++;
