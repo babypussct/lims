@@ -1,5 +1,21 @@
 [
   {
+    "version": "v26.12.12-b02",
+    "date": "12/12/2026",
+    "title": "Tối ưu bố cục thanh tìm kiếm Tra cứu kết quả trên màn hình laptop",
+    "highlights": [
+      "Ô nhập từ khóa và nút Tìm kiếm trong Tra cứu kết quả luôn rộng rãi, dễ thao tác ngay cả khi mở rộng thanh điều hướng trên màn hình laptop."
+    ],
+    "features": [],
+    "improvements": [
+      "Tách hàng chọn khoảng ngày hiệu lực ra dòng riêng dưới ô tìm kiếm chính để các nút không bị chèn ép hay xuống dòng ở màn hình kích thước vừa."
+    ],
+    "fixes": [
+      "Khắc phục tình trạng ô tìm kiếm bị thu hẹp và nút Tìm kiếm bị ngắt 2 dòng trên màn hình laptop khi mở thanh menu bên trái."
+    ],
+    "releaseOrder": 26121200002
+  },
+  {
     "version": "v26.12.12-b01",
     "date": "12/12/2026",
     "title": "Nâng cấp giao diện Tra cứu kết quả và siết chặt phân quyền",

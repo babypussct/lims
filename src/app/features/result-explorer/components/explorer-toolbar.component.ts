@@ -69,10 +69,10 @@ function normalizeSearch(value: string): string {
       (ngSubmit)="submitCurrentMode()"
       class="relative z-20 rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
 
-      <!-- Row 1: Unified Search & Date Toolbar -->
-      <app-toolbar class="block">
+      <!-- Row 1: Primary Search Input + Advanced Toggle + Submit (never squishes on 1024px laptop widths) -->
+      <app-toolbar class="block !mb-0">
         <!-- Search Input -->
-        <div toolbarSearch class="relative">
+        <div toolbarSearch class="relative min-w-0">
           <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
             <i class="fa-solid text-xs" [ngClass]="facade.mode() === 'sample' ? 'fa-vial' : 'fa-magnifying-glass'" aria-hidden="true"></i>
           </span>
@@ -85,7 +85,7 @@ function normalizeSearch(value: string): string {
               (ngModelChange)="facade.updateBatchSearch($event)"
               placeholder="Từ khóa chung: mã mẻ, mã mẫu, SOP, chỉ tiêu, kiểm nghiệm viên…"
               aria-label="Tìm kiếm mẻ phân tích theo từ khóa"
-              class="h-10 w-full rounded-xl border border-slate-200/80 bg-slate-50 py-2 pl-9 pr-16 text-xs font-semibold text-slate-800 transition placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-950/40 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-900"
+              class="h-10 w-full min-w-0 rounded-xl border border-slate-200/80 bg-slate-50 py-2 pl-9 pr-12 text-xs font-semibold text-slate-800 transition placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-950/40 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-900"
               [class.border-rose-400]="!!facade.batchValidation().fieldErrors.search"
               [class.dark:border-rose-500]="!!facade.batchValidation().fieldErrors.search" />
             @if (facade.batchDraft().search) {
@@ -108,7 +108,7 @@ function normalizeSearch(value: string): string {
               (ngModelChange)="facade.updateSampleQuery($event)"
               placeholder="Nhập chính xác 1 mã số mẫu (VD: L2207 hoặc 26-0451)…"
               aria-label="Mã số mẫu khớp chính xác"
-              class="h-10 w-full rounded-xl border border-slate-200/80 bg-slate-50 py-2 pl-9 pr-16 text-xs font-semibold text-slate-800 transition placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-950/40 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-900"
+              class="h-10 w-full min-w-0 rounded-xl border border-slate-200/80 bg-slate-50 py-2 pl-9 pr-12 text-xs font-semibold text-slate-800 transition placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-950/40 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-900"
               [class.border-rose-400]="!!facade.sampleValidation().fieldErrors.sample && facade.sampleDraft().sample.length > 0"
               [class.dark:border-rose-500]="!!facade.sampleValidation().fieldErrors.sample && facade.sampleDraft().sample.length > 0" />
             @if (facade.sampleDraft().sample) {
@@ -125,8 +125,47 @@ function normalizeSearch(value: string): string {
           }
         </div>
 
-        <!-- Date Range & Advanced Toggle -->
-        <div toolbarFilters class="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+        <!-- Advanced Toggle -->
+        <div toolbarFilters class="flex shrink-0 items-center gap-2">
+          @if (facade.mode() === 'batches') {
+            <button
+              type="button"
+              (click)="facade.toggleAdvanced()"
+              [attr.aria-expanded]="facade.advancedOpen()"
+              class="relative inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-bold shadow-sm transition sm:h-9"
+              [ngClass]="facade.advancedOpen() || facade.batchActiveAdvancedCount() > 0
+                ? 'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-300'
+                : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'">
+              <i class="fa-solid fa-sliders text-[11px]" aria-hidden="true"></i>
+              <span>Bộ lọc nâng cao</span>
+              @if (facade.batchActiveAdvancedCount() > 0) {
+                <span class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-indigo-600 px-1 text-[10px] font-black text-white tabular-nums">
+                  {{ facade.batchActiveAdvancedCount() }}
+                </span>
+              }
+              <i class="fa-solid fa-chevron-down text-[9px] transition-transform" [class.rotate-180]="facade.advancedOpen()" aria-hidden="true"></i>
+            </button>
+          }
+        </div>
+
+        <!-- Primary Submit -->
+        <div toolbarActions class="flex w-full shrink-0 items-center gap-2 sm:w-auto">
+          <app-button
+            type="submit"
+            size="sm"
+            class="w-full shrink-0 sm:w-auto"
+            [fullWidth]="true"
+            [disabled]="!canSubmitCurrentMode()"
+            [loading]="isPrimaryLoading()">
+            <i class="fa-solid fa-magnifying-glass shrink-0 text-[11px]" aria-hidden="true"></i>
+            <span class="whitespace-nowrap">{{ facade.mode() === 'sample' ? 'Tìm phiếu' : 'Tìm kiếm' }}</span>
+          </app-button>
+        </div>
+      </app-toolbar>
+
+      <!-- Row 2: Effective Date Range Bar (dedicated row so search & CTA never collide on 1024px laptops) -->
+      <div class="flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-100 bg-slate-50/50 px-3 py-2.5 sm:px-5 dark:border-slate-800/80 dark:bg-slate-950/20">
+        <div class="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <!-- Preset Dropdown -->
           <div class="relative shrink-0" #presetMenuHost>
             <button
@@ -135,7 +174,7 @@ function normalizeSearch(value: string): string {
               [attr.aria-expanded]="presetMenuOpen()"
               aria-haspopup="menu"
               title="Khoảng ngày hiệu lực của mẻ (ưu tiên Ngày phân tích → Ngày duyệt → Ngày tạo, UTC+7)"
-              class="inline-flex h-10 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-slate-700 transition hover:bg-slate-100 sm:h-9 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-800">
+              class="inline-flex h-10 items-center justify-between gap-2 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 transition hover:bg-slate-50 sm:h-9 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800">
               <span class="flex items-center gap-1.5">
                 <i class="fa-solid fa-calendar-day text-indigo-500" aria-hidden="true"></i>
                 <span>{{ currentDatePresetLabel() }}</span>
@@ -168,7 +207,7 @@ function normalizeSearch(value: string): string {
           </div>
 
           <!-- From / To Date Pickers (stacked on mobile so dd/MM/yyyy never truncates) -->
-          <div class="flex w-full min-w-0 flex-col items-stretch gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-1.5 sm:w-auto sm:flex-row sm:items-center sm:gap-1 sm:p-1 dark:border-slate-700 dark:bg-slate-900/60">
+          <div class="flex w-full min-w-0 flex-col items-stretch gap-1.5 rounded-xl border border-slate-200 bg-white p-1.5 sm:w-auto sm:flex-row sm:items-center sm:gap-1 sm:p-1 dark:border-slate-700 dark:bg-slate-900">
             <div class="w-full min-w-0 sm:w-36 sm:flex-none">
               <app-date-picker
                 size="sm"
@@ -193,58 +232,22 @@ function normalizeSearch(value: string): string {
                 (valueChange)="updateToDate($event)" />
             </div>
           </div>
+        </div>
 
-          <!-- Advanced Filters Button (Batches mode) -->
-          @if (facade.mode() === 'batches') {
-            <button
-              type="button"
-              (click)="facade.toggleAdvanced()"
-              [attr.aria-expanded]="facade.advancedOpen()"
-              class="relative inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold shadow-sm transition sm:h-9"
-              [ngClass]="facade.advancedOpen() || facade.batchActiveAdvancedCount() > 0
-                ? 'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-300'
-                : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'">
-              <i class="fa-solid fa-sliders text-[11px]" aria-hidden="true"></i>
-              <span>Bộ lọc nâng cao</span>
-              @if (facade.batchActiveAdvancedCount() > 0) {
-                <span class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-indigo-600 px-1 text-[10px] font-black text-white tabular-nums">
-                  {{ facade.batchActiveAdvancedCount() }}
-                </span>
-              }
-              <i class="fa-solid fa-chevron-down text-[9px] transition-transform" [class.rotate-180]="facade.advancedOpen()" aria-hidden="true"></i>
-            </button>
+        <div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+          <span class="inline-flex items-center gap-1.5">
+            <i class="fa-solid fa-circle-info text-[10px] text-slate-400" aria-hidden="true"></i>
+            <span>Theo <strong>ngày hiệu lực của mẻ</strong> (Ngày PT → Ngày duyệt → Ngày tạo, UTC+7 · ≤ 90 ngày).</span>
+          </span>
+          @if (facade.mode() === 'batches' && facade.batchDraft().search.trim().length > 80) {
+            <span
+              class="font-mono text-[11px] font-semibold tabular-nums"
+              [class.text-rose-600]="facade.batchDraft().search.trim().length > maxSearchLength"
+              [class.dark:text-rose-400]="facade.batchDraft().search.trim().length > maxSearchLength">
+              Từ khóa: {{ facade.batchDraft().search.trim().length }}/{{ maxSearchLength }}
+            </span>
           }
         </div>
-
-        <!-- Primary Submit -->
-        <div toolbarActions class="flex w-full items-center gap-2 sm:w-auto">
-          <app-button
-            type="submit"
-            size="sm"
-            class="w-full sm:w-auto"
-            [fullWidth]="true"
-            [disabled]="!canSubmitCurrentMode()"
-            [loading]="isPrimaryLoading()">
-            <i class="fa-solid fa-magnifying-glass text-[11px]" aria-hidden="true"></i>
-            <span>{{ facade.mode() === 'sample' ? 'Tìm phiếu' : 'Tìm kiếm' }}</span>
-          </app-button>
-        </div>
-      </app-toolbar>
-
-      <!-- Sub-caption: Effective Date Clarification & Search Char Quota -->
-      <div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-3 py-1.5 text-[11px] text-slate-500 sm:px-5 dark:border-slate-800/80 dark:text-slate-400">
-        <span class="inline-flex items-center gap-1.5">
-          <i class="fa-solid fa-circle-info text-[10px] text-slate-400" aria-hidden="true"></i>
-          <span>Lọc theo <strong>ngày hiệu lực của mẻ</strong> (Ngày phân tích → Ngày duyệt → Ngày tạo, UTC+7), tối đa 90 ngày.</span>
-        </span>
-        @if (facade.mode() === 'batches' && facade.batchDraft().search.trim().length > 80) {
-          <span
-            class="font-mono text-[11px] font-semibold tabular-nums"
-            [class.text-rose-600]="facade.batchDraft().search.trim().length > maxSearchLength"
-            [class.dark:text-rose-400]="facade.batchDraft().search.trim().length > maxSearchLength">
-            Từ khóa: {{ facade.batchDraft().search.trim().length }}/{{ maxSearchLength }}
-          </span>
-        }
       </div>
 
       <!-- Contextual Banners: Validation Errors, Smart Client Hints, Dirty Notice -->

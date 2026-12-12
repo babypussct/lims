@@ -2,7 +2,25 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.12-b01
+## Phiên bản hiện tại: v26.12.12-b02
+
+### v26.12.12-b02
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Ô nhập từ khóa và nút Tìm kiếm trong Tra cứu kết quả luôn rộng rãi, dễ thao tác ngay cả khi mở rộng thanh điều hướng trên màn hình laptop.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Tách hàng chọn khoảng ngày hiệu lực ra dòng riêng dưới ô tìm kiếm chính để các nút không bị chèn ép hay xuống dòng ở màn hình kích thước vừa.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Khắc phục tình trạng ô tìm kiếm bị thu hẹp và nút Tìm kiếm bị ngắt 2 dòng trên màn hình laptop khi mở thanh menu bên trái.
 
 ### v26.12.12-b01
 
