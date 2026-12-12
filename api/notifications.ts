@@ -122,30 +122,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const profile = profileSnap.data() || {};
     if (profile['accountAnonymizedAt'] != null) return res.status(403).json({ error: 'Tài khoản đã bị vô hiệu hóa.' });
     const isManager = profile['role'] === 'manager';
-    const directPermissions = [
-      ...(Array.isArray(profile['permissions']) ? profile['permissions'] : []),
-      ...(Array.isArray(profile['customPermissions']) ? profile['customPermissions'] : [])
-    ];
     let rolePermissions: string[] = [];
     if (profile['role'] === 'staff') {
-      const roleId = typeof profile['roleId'] === 'string' && profile['roleId']
-        ? profile['roleId']
-        : 'role_staff_default';
-      const roleConfig = await db.doc(`artifacts/${appId}/roles_config/${roleId}`).get();
-      if (roleConfig.exists && Array.isArray(roleConfig.data()?.['permissions'])) {
-        rolePermissions = roleConfig.data()?.['permissions'] || [];
-      } else {
-        rolePermissions = fallbackRolePermissions(roleId);
+      const roleId = typeof profile['roleId'] === 'string' ? profile['roleId'] : '';
+      if (roleId) {
+        const roleConfig = await db.doc(`artifacts/${appId}/roles_config/${roleId}`).get();
+        const configured = roleConfig.data()?.['permissions'];
+        rolePermissions = roleConfig.exists
+          ? (Array.isArray(configured) ? configured.filter((value): value is string => typeof value === 'string') : [])
+          : fallbackRolePermissions(roleId);
       }
     }
-    const canManageStandards = isManager
-      || directPermissions.includes('standard_edit')
-      || directPermissions.includes('standard_approve')
-      || rolePermissions.includes('standard_edit')
-      || rolePermissions.includes('standard_approve');
-    const canManageDuty = isManager
-      || directPermissions.includes('duty_manage')
-      || rolePermissions.includes('duty_manage');
+    const canManageStandards = userHasAnyPermission(profile, rolePermissions, ['standard_edit', 'standard_approve']);
+    const canManageDuty = userHasAnyPermission(profile, rolePermissions, ['duty_manage']);
     const action = body.action;
 
     const usersCollection = db.collection(`artifacts/${appId}/users`);
@@ -244,9 +233,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const { users, permissionsByRole } = await loadRecipientDirectory();
       return users.docs.filter(userDoc => {
         const userData = userDoc.data() || {};
-        const roleId = typeof userData['roleId'] === 'string' && userData['roleId']
-          ? userData['roleId']
-          : 'role_staff_default';
+        const roleId = typeof userData['roleId'] === 'string' ? userData['roleId'] : '';
         const configured = permissionsByRole.has(roleId)
           ? permissionsByRole.get(roleId) || []
           : fallbackRolePermissions(roleId);

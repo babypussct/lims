@@ -12,6 +12,7 @@ import {
   safeBackupName,
 } from './backup-contract.js';
 import { isRestoreablePath } from './firestore-backup.js';
+import { resolveBackupStaffPermissions } from './backup-auth.js';
 
 describe('LIMS backup coverage contract', () => {
   it('keeps the audited Firestore catalog explicit and unique', () => {
@@ -60,5 +61,28 @@ describe('LIMS backup coverage contract', () => {
     );
     assert.match(listHandler, /if \(!access\) \{[\s\S]*res\.status\(200\)[\s\S]*accessAvailable:\s*false[\s\S]*setupRequired:\s*true/);
     assert.doesNotMatch(listHandler, /res\.status\(503\)/);
+  });
+
+  it('does not revive stale static profile.permissions in backup authorization when staff has an assigned roleId', () => {
+    const staleStaff = {
+      role: 'staff',
+      roleId: 'role_backup_revoked',
+      permissions: ['backup_restore', 'backup_create'],
+      customPermissions: [] as string[],
+    };
+    assert.deepEqual(resolveBackupStaffPermissions(staleStaff, []), []);
+    assert.deepEqual(resolveBackupStaffPermissions(staleStaff, ['backup_verify']), ['backup_verify']);
+    assert.deepEqual(
+      resolveBackupStaffPermissions({ ...staleStaff, customPermissions: ['backup_verify'] }, []),
+      ['backup_verify']
+    );
+    // Legacy profile without roleId unions customPermissions and static permissions
+    assert.deepEqual(
+      resolveBackupStaffPermissions(
+        { role: 'staff', permissions: ['backup_create'], customPermissions: ['backup_verify'] },
+        []
+      ),
+      ['backup_verify', 'backup_create']
+    );
   });
 });

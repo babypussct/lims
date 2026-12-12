@@ -68,12 +68,19 @@ export class MasterTargetService {
    * Tất cả SOP components chỉ cần gọi getAll() — nếu singleton chưa chạy sẽ tự start.
    */
   private ensureSingleton(): void {
+    const cacheKey = this._deltaCacheKey;
+    if (this.activeDeltaCacheKey && this.activeDeltaCacheKey !== cacheKey) {
+      this.deltaSync.destroySingleton(this.activeDeltaCacheKey);
+      this.singletonStarted = false;
+      this.activeDeltaCacheKey = null;
+      this.analytes.set([]);
+    }
     if (this.singletonStarted) return;
     this.singletonStarted = true;
-    this.activeDeltaCacheKey = this._deltaCacheKey;
+    this.activeDeltaCacheKey = cacheKey;
 
     const config: DeltaSyncConfig = {
-      cacheKey: this._deltaCacheKey,
+      cacheKey,
       cursorKey: this._deltaCursorKey,
       collectionPath: this.collectionPath,
       orderByField: 'lastUpdated',
@@ -83,6 +90,7 @@ export class MasterTargetService {
     };
 
     this.deltaSync.startSingletonListener<MasterAnalyte>(config, (data) => {
+      if (this.activeDeltaCacheKey !== cacheKey || this._deltaCacheKey !== cacheKey) return;
       // Sort by name cho hiển thị
       const sorted = [...data].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
       this.analytes.set(sorted);
@@ -95,6 +103,7 @@ export class MasterTargetService {
    * - Lần sau: trả từ memCache (0 reads)
    */
   async getAll(): Promise<MasterAnalyte[]> {
+    const cacheKey = this._deltaCacheKey;
     this.ensureSingleton();
 
     // Nếu signal đã có data → trả ngay (0 reads)
@@ -102,7 +111,7 @@ export class MasterTargetService {
     if (current.length > 0) return current;
 
     // Chưa có data → đọc từ DeltaSync cache (localStorage)
-    const cached = this.deltaSync.getCache<MasterAnalyte>(this._deltaCacheKey);
+    const cached = this.deltaSync.getCache<MasterAnalyte>(cacheKey);
     if (cached.length > 0) {
       const sorted = [...cached].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
       this.analytes.set(sorted);
@@ -120,8 +129,12 @@ export class MasterTargetService {
         resolve(data);
       };
       const check = setInterval(() => {
+        if (this._deltaCacheKey !== cacheKey || this.activeDeltaCacheKey !== cacheKey) {
+          finish([]);
+          return;
+        }
         const data = this.analytes();
-        const status = this.deltaSync.getSingletonStatus(this._deltaCacheKey);
+        const status = this.deltaSync.getSingletonStatus(cacheKey);
         if (data.length > 0 || status === 'listening' || status === 'failed') {
           finish(data);
         }

@@ -61,12 +61,29 @@ export function eligible(data: RecordData, status: 'completed' | 'approved' = 'c
   return data['status'] === status && (data['_isDeleted'] === undefined || data['_isDeleted'] === false);
 }
 
+function resolvedStaffPermissions(profile: RecordData, rolePermissions: string[]): string[] {
+  const roleId = string(profile['roleId']);
+  const customPerms = strings(profile['customPermissions']);
+  if (roleId) {
+    // Dynamic RBAC profile: authoritative permissions come strictly from rolePermissions + customPermissions.
+    // Never fall back to stale legacy profile.permissions when role is empty or deleted.
+    return [...new Set([...rolePermissions, ...customPerms])];
+  }
+  // Legacy profile without roleId: union of customPermissions and static profile.permissions (aligned with Frontend & Rules).
+  return [...new Set([...customPerms, ...strings(profile['permissions'])])];
+}
+
 export function canViewResults(profile: RecordData, rolePermissions: string[]): boolean {
   if (profile['disabled'] === true || profile['active'] === false || profile['isActive'] === false) return false;
   if (profile['role'] === 'manager') return true;
   if (profile['role'] !== 'staff' || profile['protectedAdmin'] === true) return false;
-  const combined = [...rolePermissions, ...strings(profile['customPermissions'])];
-  return (combined.length ? combined : strings(profile['permissions'])).includes('result_view');
+  return resolvedStaffPermissions(profile, rolePermissions).includes('result_view');
+}
+
+export function canViewUnfinishedBatches(profile: RecordData, rolePermissions: string[]): boolean {
+  if (!canViewResults(profile, rolePermissions)) return false;
+  if (profile['role'] === 'manager') return true;
+  return resolvedStaffPermissions(profile, rolePermissions).includes('sop_view');
 }
 
 export function validDate(value: string): boolean {
@@ -156,11 +173,19 @@ export type MetadataGroup = typeof metadataGroups[number];
 
 export function matchesGroups(id: string, data: RecordData, groups: Record<MetadataGroup, string[]>): boolean {
   const batch = batchItem(id, data);
+  const selectedTargetIds = strings(data['targetIds']).filter(value => value.trim());
+  const selectedTargetKeys = new Set(selectedTargetIds.map(value => value.trim().toLocaleLowerCase('vi')));
+  const targetSnapshot = Object.entries(object(data['targetNames']))
+    .filter(([, name]) => typeof name === 'string' && name.trim());
+  // The snapshot describes the SOP, so only use names of selected targets when IDs are available.
+  const targets = selectedTargetIds.length
+    ? [...selectedTargetIds, ...targetSnapshot.filter(([key]) => selectedTargetKeys.has(key.trim().toLocaleLowerCase('vi'))).map(([, name]) => string(name))]
+    : targetSnapshot.flatMap(([key, name]) => [key, string(name)]);
   const values: Record<MetadataGroup, string[]> = {
     samples: reportableSamples(data),
     batches: [batch.batchCode],
     sops: [batch.sopId],
-    targets: [...strings(data['targetIds']), ...Object.values(object(data['targetNames'])).map(string)],
+    targets,
   };
   return metadataGroups.every(group => !groups[group].length ||
     values[group].some(value => groups[group].includes(value.trim().toLocaleLowerCase('vi'))));

@@ -2,11 +2,14 @@
   "$schema": "./node_modules/@angular/service-worker/config/schema.json",
   "index": "/index.html",
   "appData": {
-    "version": "v26.12.11-b01",
-    "title": "Giảm lượt đọc khi để mở Trang chủ",
+    "version": "v26.12.12-b01",
+    "title": "Nâng cấp giao diện Tra cứu kết quả và siết chặt phân quyền",
     "features": [
-      "Trang chủ ngừng làm mới định kỳ mẻ đang thực hiện và cảnh báo chất chuẩn khi người dùng không thao tác.",
-      "Khi quay lại hoặc tương tác với Trang chủ, ứng dụng kiểm tra độ mới của dữ liệu trước khi tải lại."
+      "Tra cứu kết quả nhanh hơn trong một bước: bỏ quy trình chọn 3 bước cũ, nhập từ khóa hoặc mã mẫu và bấm tìm ngay trên cùng một thanh công cụ.",
+      "Bộ lọc nâng cao cho phép chọn trực tiếp SOP và Chỉ tiêu từ danh mục có sẵn, chỉ cần nhập tay hoặc dán danh sách Mã số mẫu và Mã mẻ từ Excel.",
+      "Siết chặt phạm vi phân quyền: khi thu hồi quyền trên vai trò, thay đổi có hiệu lực ngay và tài khoản chỉ có quyền tra cứu không xem được các mẻ chưa hoàn thành.",
+      "Mở Tổng quan → Tra cứu kết quả để chuyển nhanh giữa hai chế độ Theo mẻ phân tích và Theo mã mẫu (phiếu) ngay trên đầu trang.",
+      "Chọn nhiều SOP và Chỉ tiêu trực tiếp từ danh sách tìm nhanh theo tên, mã hoặc số CAS; dán cột Mã số mẫu và Mã mẻ từ Excel để tự động tách thành thẻ lọc."
     ]
   },
   "assetGroups": [

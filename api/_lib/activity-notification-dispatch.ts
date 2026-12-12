@@ -146,9 +146,10 @@ export function effectivePermissions(
   userData: Record<string, unknown>,
   rolePermissions: readonly string[] = []
 ): Set<string> {
-  const direct = Array.isArray(userData['permissions']) ? userData['permissions'] : [];
+  const roleId = typeof userData['roleId'] === 'string' ? userData['roleId'] : '';
+  const direct = roleId ? rolePermissions : Array.isArray(userData['permissions']) ? userData['permissions'] : [];
   const custom = Array.isArray(userData['customPermissions']) ? userData['customPermissions'] : [];
-  return new Set([...direct, ...custom, ...rolePermissions].filter((item): item is string => typeof item === 'string'));
+  return new Set([...direct, ...custom].filter((item): item is string => typeof item === 'string'));
 }
 
 export function userHasAnyPermission(
@@ -157,6 +158,7 @@ export function userHasAnyPermission(
   required: readonly string[]
 ): boolean {
   if (userData['role'] === 'manager') return true;
+  if (userData['role'] !== 'staff') return false;
   const permissions = effectivePermissions(userData, rolePermissions);
   return required.some(permission => permissions.has(permission));
 }

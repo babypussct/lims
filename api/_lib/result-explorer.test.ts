@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { batchItem, canViewResults, cursorBinding, decodeCursor, effectiveDate, eligible, encodeCursor, hasExactSample, masterMembers, matchesGroups, matchesMetadata, normalizeSampleCode, publication, samePublication, samplePublicationRow, validDate, validId, verifiedMasterScope } from './result-explorer.js';
+import { batchItem, canViewResults, canViewUnfinishedBatches, cursorBinding, decodeCursor, effectiveDate, eligible, encodeCursor, hasExactSample, masterMembers, matchesGroups, matchesMetadata, normalizeSampleCode, publication, samePublication, samplePublicationRow, validDate, validId, verifiedMasterScope } from './result-explorer.js';
+import { batchDetail, listBatches, listCatalog } from '../result-explorer.js';
 
 test('only completed and nondeleted requests are eligible', () => {
   assert.equal(eligible({ status: 'completed' }), true);
@@ -13,17 +14,102 @@ test('only completed and nondeleted requests are eligible', () => {
 });
 
 test('permission is independent from existing operating permissions and denies inactive users', () => {
-  const staff = { role: 'staff' };
-  assert.equal(canViewResults(staff, ['result_view']), true);
-  assert.equal(canViewResults({ ...staff, customPermissions: ['result_view'] }, []), true);
-  assert.equal(canViewResults({ ...staff, permissions: ['result_view'] }, []), true);
-  assert.equal(canViewResults({ ...staff, permissions: ['result_view'] }, ['sop_view']), false);
-  assert.equal(canViewResults(staff, ['sop_view', 'report_view', 'batch_run']), false);
+  const staffWithRole = { role: 'staff', roleId: 'role_custom_test' };
+  const legacyStaff = { role: 'staff' };
+  assert.equal(canViewResults(staffWithRole, ['result_view']), true);
+  assert.equal(canViewResults({ ...staffWithRole, customPermissions: ['result_view'] }, []), true);
+  assert.equal(canViewResults({ ...legacyStaff, permissions: ['result_view'] }, []), true);
+  assert.equal(canViewResults({ ...staffWithRole, permissions: ['result_view'] }, ['sop_view']), false);
+  assert.equal(canViewResults(staffWithRole, ['sop_view', 'report_view', 'batch_run']), false);
   assert.equal(canViewResults({ role: 'manager' }, []), true);
   assert.equal(canViewResults({ role: 'manager', protectedAdmin: true }, []), true);
-  for (const profile of [{ role: 'viewer' }, { role: 'pending' }, { ...staff, active: false }, { ...staff, disabled: true }, { ...staff, protectedAdmin: true }]) {
+  for (const profile of [{ role: 'viewer' }, { role: 'pending' }, { ...staffWithRole, active: false }, { ...staffWithRole, disabled: true }, { ...staffWithRole, protectedAdmin: true }]) {
     assert.equal(canViewResults(profile, ['result_view']), false);
   }
+});
+
+test('unfinished approved batches require manager or sop_view in addition to result_view and fail closed before reading Firestore', async () => {
+  const staff = { role: 'staff', roleId: 'role_custom_test' };
+  const legacyStaff = { role: 'staff' };
+  assert.equal(canViewUnfinishedBatches({ role: 'manager' }, []), true);
+  assert.equal(canViewUnfinishedBatches({ role: 'manager', protectedAdmin: true }, []), true);
+  assert.equal(canViewUnfinishedBatches(staff, ['result_view', 'sop_view']), true);
+  assert.equal(canViewUnfinishedBatches({ ...staff, customPermissions: ['sop_view'] }, ['result_view']), true);
+  assert.equal(canViewUnfinishedBatches({ ...legacyStaff, permissions: ['result_view', 'sop_view'] }, []), true);
+  // Legacy profile without roleId unions static permissions and customPermissions (aligned with Frontend & Rules)
+  assert.equal(canViewResults({ ...legacyStaff, permissions: ['result_view'], customPermissions: ['sop_view'] }, []), true);
+  assert.equal(canViewUnfinishedBatches({ ...legacyStaff, permissions: ['result_view'], customPermissions: ['sop_view'] }, []), true);
+  assert.equal(canViewUnfinishedBatches({ ...legacyStaff, permissions: ['result_view'] }, []), false);
+
+  // result_view-only or sop_view-only or inactive/disabled must be denied
+  assert.equal(canViewUnfinishedBatches(staff, ['result_view']), false);
+  assert.equal(canViewUnfinishedBatches(staff, ['sop_view']), false);
+  assert.equal(canViewUnfinishedBatches({ ...staff, active: false }, ['result_view', 'sop_view']), false);
+  assert.equal(canViewUnfinishedBatches({ ...staff, disabled: true }, ['result_view', 'sop_view']), false);
+  assert.equal(canViewUnfinishedBatches({ ...staff, protectedAdmin: true }, ['result_view', 'sop_view']), false);
+
+  // Dynamic RBAC profile with roleId MUST NOT revive stale profile.permissions when role is empty or deleted
+  const migratedWithStalePerms = {
+    role: 'staff',
+    roleId: 'role_custom_revoked',
+    permissions: ['result_view', 'sop_view'],
+    customPermissions: [] as string[],
+  };
+  assert.equal(canViewResults(migratedWithStalePerms, []), false);
+  assert.equal(canViewUnfinishedBatches(migratedWithStalePerms, []), false);
+  assert.equal(canViewResults(migratedWithStalePerms, ['result_view']), true);
+  assert.equal(canViewUnfinishedBatches(migratedWithStalePerms, ['result_view']), false);
+  assert.equal(
+    canViewResults({ ...migratedWithStalePerms, customPermissions: ['result_view'] }, []),
+    true
+  );
+  assert.equal(
+    canViewUnfinishedBatches({ ...migratedWithStalePerms, customPermissions: ['result_view'] }, []),
+    false
+  );
+
+  // Verify server endpoints fail closed with 403 SCOPE_FORBIDDEN before touching Firestore
+  let touchedDb = false;
+  const fakeDb = new Proxy({}, { get() { touchedDb = true; throw new Error('Firestore should not be read'); } }) as never;
+  const restrictedSession = { db: fakeDb, namespace: 'ns', uid: 'u1', secret: 's'.repeat(32), canViewUnfinished: false };
+  const defaultSession = { db: fakeDb, namespace: 'ns', uid: 'u1', secret: 's'.repeat(32) };
+
+  await assert.rejects(
+    listBatches({ method: 'GET', headers: {}, query: { from: '2026-12-01', to: '2026-12-05', scope: 'unfinished' } }, restrictedSession),
+    { status: 403, code: 'SCOPE_FORBIDDEN' }
+  );
+  await assert.rejects(
+    listBatches({ method: 'GET', headers: {}, query: { from: '2026-12-01', to: '2026-12-05', scope: 'unfinished' } }, defaultSession),
+    { status: 403, code: 'SCOPE_FORBIDDEN' }
+  );
+  await assert.rejects(batchDetail(restrictedSession, 'req-1', 'approved'), { status: 403, code: 'SCOPE_FORBIDDEN' });
+  await assert.rejects(batchDetail(defaultSession, 'req-1', 'approved'), { status: 403, code: 'SCOPE_FORBIDDEN' });
+  assert.equal(touchedDb, false);
+});
+
+test('SOP catalog returns allowlisted id/name pairs only and excludes soft-deleted SOPs', async () => {
+  const docs = [
+    { id: 'SOP-03', data: () => ({ name: 'Trifluralin GC-MS', formulas: 'secret' }) },
+    { id: 'SOP-01', data: () => ({ name: 'Fipronil', _isDeleted: false }) },
+    { id: 'SOP-DEL', data: () => ({ name: 'Deleted SOP', _isDeleted: true }) },
+  ];
+  const fakeDb = {
+    collection: (path: string) => {
+      assert.equal(path, 'artifacts/ns/sops');
+      return {
+        select: (...fields: string[]) => {
+          assert.deepEqual(fields, ['name', '_isDeleted']);
+          return { limit: () => ({ get: async () => ({ size: docs.length, docs }) }) };
+        },
+      };
+    },
+  } as never;
+  const result = await listCatalog({ db: fakeDb, namespace: 'ns', uid: 'u1', secret: 's'.repeat(32) });
+  assert.deepEqual(result.sops, [
+    { id: 'SOP-01', name: 'Fipronil' },
+    { id: 'SOP-03', name: 'Trifluralin GC-MS' },
+  ]);
+  assert.equal(JSON.stringify(result).includes('secret'), false);
 });
 
 test('effective date uses precedence and Vietnam midnight', () => {
@@ -57,6 +143,16 @@ test('structured metadata uses exact values, OR within groups and AND across gro
   assert.equal(matchesGroups('first', { ...matching, sampleList: ['S20'] }, groups), false);
   assert.equal(matchesGroups('first', { ...matching, sopId: 'SOP-04' }, groups), false);
   assert.equal(matchesGroups('first', { ...matching, targetNames: {} }, groups), false);
+});
+
+test('catalog target IDs match legacy snapshots and exclude unselected SOP targets', () => {
+  const groups = { samples: [], batches: [], sops: [], targets: ['chloramphenicol'] };
+  const targetNames = { chloramphenicol: 'Chloramphenicol (CAP)', florfenicol: 'Florfenicol' };
+  assert.equal(matchesGroups('legacy', { targetNames }, groups), true);
+  assert.equal(matchesGroups('selected', { targetIds: ['chloramphenicol'], targetNames }, groups), true);
+  assert.equal(matchesGroups('other', { targetIds: ['florfenicol'], targetNames }, groups), false);
+  assert.equal(matchesGroups('other', { targetIds: ['florfenicol'], targetNames }, { ...groups, targets: ['chloramphenicol (cap)'] }), false);
+  assert.equal(matchesGroups('selected', { targetIds: ['chloramphenicol'], targetNames }, { ...groups, targets: ['chloramphenicol (cap)'] }), true);
 });
 
 test('publication requires explicit scope and rejects PDF conflicts and raw backups', () => {

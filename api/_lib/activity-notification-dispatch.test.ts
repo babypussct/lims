@@ -41,7 +41,11 @@ test('recipient extraction uses UID fields only and never display names', () => 
 });
 
 test('permission resolution honors direct/custom/role permissions and manager override', () => {
-  assert.equal(userHasAnyPermission({ role: 'staff', permissions: ['inventory_view'] }, ['inventory_edit'], ['inventory_edit']), true);
+  assert.equal(userHasAnyPermission({ role: 'staff', roleId: 'custom', permissions: ['inventory_view'] }, ['inventory_edit'], ['inventory_edit']), true);
+  assert.equal(userHasAnyPermission({ role: 'staff', roleId: 'custom', permissions: ['inventory_edit'] }, [], ['inventory_edit']), false);
+  assert.equal(userHasAnyPermission({ role: 'staff', permissions: ['inventory_view'] }, ['inventory_edit'], ['inventory_edit']), false);
+  assert.equal(userHasAnyPermission({ role: 'staff', permissions: ['inventory_edit'], customPermissions: ['standard_view'] }, [], ['inventory_edit']), true);
+  assert.equal(userHasAnyPermission({ role: 'viewer', permissions: ['standard_approve'] }, [], ['standard_approve']), false);
   assert.equal(userHasAnyPermission({ role: 'staff', customPermissions: ['user_manage'] }, [], ['user_manage']), true);
   assert.equal(userHasAnyPermission({ role: 'manager' }, [], ['anything']), true);
   assert.equal(userHasAnyPermission({ role: 'viewer', permissions: ['standard_view'] }, [], ['standard_approve']), false);

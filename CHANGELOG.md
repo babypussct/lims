@@ -2,7 +2,34 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.11-b01
+## Phiên bản hiện tại: v26.12.12-b01
+
+### v26.12.12-b01
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Tra cứu kết quả nhanh hơn trong một bước: bỏ quy trình chọn 3 bước cũ, nhập từ khóa hoặc mã mẫu và bấm tìm ngay trên cùng một thanh công cụ.
+- Bộ lọc nâng cao cho phép chọn trực tiếp SOP và Chỉ tiêu từ danh mục có sẵn, chỉ cần nhập tay hoặc dán danh sách Mã số mẫu và Mã mẻ từ Excel.
+- Siết chặt phạm vi phân quyền: khi thu hồi quyền trên vai trò, thay đổi có hiệu lực ngay và tài khoản chỉ có quyền tra cứu không xem được các mẻ chưa hoàn thành.
+
+#### ✨ Tính Năng Mới
+
+- Mở Tổng quan → Tra cứu kết quả để chuyển nhanh giữa hai chế độ Theo mẻ phân tích và Theo mã mẫu (phiếu) ngay trên đầu trang.
+- Chọn nhiều SOP và Chỉ tiêu trực tiếp từ danh sách tìm nhanh theo tên, mã hoặc số CAS; dán cột Mã số mẫu và Mã mẻ từ Excel để tự động tách thành thẻ lọc.
+- Lọc nhanh ngay trong bảng Kết quả và QC đang xem, đồng thời tự động đánh dấu nổi bật mã mẫu vừa tra cứu.
+- Theo dõi tiến độ kiểm tra theo số ngày hiệu lực và xem lịch sử các phiên bản phiếu phát hành theo từng nhóm phiếu.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Khi mở mẻ chỉ có một phiếu phát hành hợp lệ hoặc mở từ dòng tra cứu mã mẫu, hệ thống tự động chọn đúng phiếu tương ứng khi xem Kết quả và QC.
+- Tối ưu bố cục gọn gàng, đồng bộ chế độ Sáng/Tối trên cả máy tính và điện thoại, có nút mở rộng bảng khi cần xem số liệu dài.
+- Giữ nguyên danh sách đang xem và vị trí cuộn khi quay lại từ màn chi tiết trên điện thoại.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Khắc phục tình trạng quyền cũ còn sót lại khi quản trị viên thu hồi hoặc thay đổi quyền của vai trò.
+- Khắc phục lỗi bộ lọc Chỉ tiêu bỏ sót một số mẻ cũ hoặc trả nhầm mẻ không thực hiện chỉ tiêu đã chọn.
+- Khắc phục việc chuyển qua lại giữa thẻ Kết quả và QC làm hủy và tải lại dữ liệu phiếu đang mở.
 
 ### v26.12.11-b01
 

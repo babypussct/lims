@@ -68,10 +68,16 @@ test('Result Explorer reads paginated completed requests and scoped history with
     } while (cursor);
     assert.deepEqual(all, expected.sort().reverse());
 
-    const unfinished = await listBatches(req({ from: '2026-10-01', to: '2026-10-03', scope: 'unfinished' }), session);
+    // result_view-only session (canViewUnfinished unset/false) is denied for unfinished scope
+    await assert.rejects(listBatches(req({ from: '2026-10-01', to: '2026-10-03', scope: 'unfinished' }), session), { status: 403 });
+    await assert.rejects(batchDetail(session, 'reopened', 'approved'), { status: 403 });
+
+    // Manager or staff with result_view + sop_view can view approved metadata
+    const privilegedSession = { ...session, canViewUnfinished: true };
+    const unfinished = await listBatches(req({ from: '2026-10-01', to: '2026-10-03', scope: 'unfinished' }), privilegedSession);
     assert.deepEqual(unfinished.items.map(item => [item.requestId, item.completed]), [['reopened', false]]);
-    assert.equal((await batchDetail(session, 'reopened', 'approved')).batch.completed, false);
-    await assert.rejects(batchDetail(session, 'reopened'), { status: 404 });
+    assert.equal((await batchDetail(privilegedSession, 'reopened', 'approved')).batch.completed, false);
+    await assert.rejects(batchDetail(privilegedSession, 'reopened'), { status: 404 });
     await assert.rejects(listBatches(req({ from: '2099-01-01', to: '2099-01-02' }), session), { status: 400 });
 
     const gap = db.batch();

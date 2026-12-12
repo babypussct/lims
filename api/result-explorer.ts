@@ -3,14 +3,15 @@ import { FieldPath, getFirestore, Timestamp, type DocumentSnapshot, type Firesto
 import { initializeFirebaseAdminIfNeeded } from './_lib/firebase-admin.js';
 import { configuredBackupAppId } from './_lib/backup-contract.js';
 import type { VercelRequest, VercelResponse } from './_lib/vercel-types.js';
-import { batchItem, canViewResults, cursorBinding, decodeCursor, effectiveDate, eligible, encodeCursor,
+import { batchItem, canViewResults, canViewUnfinishedBatches, cursorBinding, decodeCursor, effectiveDate, eligible, encodeCursor,
   hasExactSample, masterMembers, matchesMetadata, matchesGroups, metadataGroups, normalizeSampleCode, type MetadataGroup, MAX_CURSOR_LENGTH, object, publication, reportableSamples, samePublication, samplePublicationRow, string, strings, validDate, validId, verifiedMasterScope,
   type ExplorerPublication, type ExplorerSamplePublication, type RecordData } from './_lib/result-explorer.js';
 import { getSafeGoogleUrl } from './_lib/report-url.js';
 import { readPublishedValues } from './_lib/published-report-values.js';
+import { fallbackRolePermissions } from './_lib/activity-notification-dispatch.js';
 
 class ExplorerError extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
+  constructor(readonly status: number, message: string, readonly code?: string) { super(message); }
 }
 
 const LIST_READ_BUDGET = 48;
@@ -24,7 +25,7 @@ const SCOPE_WARNING = { code: 'SCOPE_UNVERIFIED', message: 'Một số phiếu h
 const UNCOVERED_SAMPLE_WARNING = { code: 'UNCOVERED_MATCHING_BATCH', message: 'Có mẻ hoàn thành chứa mã mẫu này nhưng chưa có phiếu công bố xác minh phạm vi cho mẫu.' };
 type Warning = { code: string; message: string };
 type ReadUsage = { queries: number; emptyQueries: number; returned: number; documents: number; permission: number; revalidation: number };
-type Session = { db: Firestore; namespace: string; uid: string; secret: string; usage?: ReadUsage; showPublishedValues?: boolean };
+type Session = { db: Firestore; namespace: string; uid: string; secret: string; usage?: ReadUsage; showPublishedValues?: boolean; canViewUnfinished?: boolean };
 type CursorPosition = RecordData;
 
 function param(req: VercelRequest, key: string, max = 256): string {
@@ -77,10 +78,18 @@ async function authorize(req: VercelRequest, secret: string, usage: ReadUsage): 
     if (!validId(roleId)) throw new ExplorerError(403, 'Bạn không có quyền tra cứu kết quả.');
     usage.permission++;
     const role = await db.doc(`artifacts/${namespace}/roles_config/${roleId}`).get();
-    permissions = strings(role.data()?.['permissions']);
+    permissions = role.exists ? strings(role.data()?.['permissions']) : fallbackRolePermissions(roleId);
   }
   if (!canViewResults(profile, permissions)) throw new ExplorerError(403, 'Bạn không có quyền tra cứu kết quả.');
-  return { db, namespace, uid, secret, usage, showPublishedValues: process.env['LIMS_RESULT_EXPLORER_NUMERIC_ENABLED'] === 'true' };
+  return {
+    db,
+    namespace,
+    uid,
+    secret,
+    usage,
+    showPublishedValues: process.env['LIMS_RESULT_EXPLORER_NUMERIC_ENABLED'] === 'true',
+    canViewUnfinished: canViewUnfinishedBatches(profile, permissions),
+  };
 }
 
 function requests(session: Session) {
@@ -192,6 +201,9 @@ function computeScanBounds(streams: DateStream[], from: string, to: string) {
 
 export async function listBatches(req: VercelRequest, session: Session) {
   const { from, to, search, limit, groups, status } = batchFilters(req);
+  if (status === 'approved' && session.canViewUnfinished !== true) {
+    throw new ExplorerError(403, 'Bạn không có quyền xem mẻ đã duyệt (chưa hoàn thành).', 'SCOPE_FORBIDDEN');
+  }
   const binding = cursorBinding(session.uid, session.namespace, ['batches-v4', from, to, search, limit, groups, ...(status === 'approved' ? [status] : [])]);
   const position = cursorPosition(req, session, binding);
   const saved = position?.['streams'];
@@ -646,6 +658,9 @@ function distinctWarnings(warnings: Warning[]): Warning[] {
 
 export async function batchDetail(session: Session, id: string, status: 'completed' | 'approved' = 'completed') {
   if (status === 'approved') {
+    if (session.canViewUnfinished !== true) {
+      throw new ExplorerError(403, 'Bạn không có quyền xem mẻ đã duyệt (chưa hoàn thành).', 'SCOPE_FORBIDDEN');
+    }
     const [doc] = await session.db.getAll(requests(session).doc(id), { fieldMask: BATCH_FIELDS });
     const data = object(doc.data());
     if (!doc.exists || !eligible(data, status)) throw new ExplorerError(404, 'Mẻ không còn trong phạm vi chưa hoàn thành.');
@@ -808,7 +823,30 @@ function snapshotWarning(session: Session, item: ExplorerPublication, snapshot: 
   return SNAPSHOT_WARNING;
 }
 
+export interface ExplorerCatalogSop {
+  id: string;
+  name: string;
+}
+
+export async function listCatalog(session: Session): Promise<{ sops: ExplorerCatalogSop[] }> {
+  const snapshot = await session.db
+    .collection(`artifacts/${session.namespace}/sops`)
+    .select('name', '_isDeleted')
+    .limit(200)
+    .get();
+  countQuery(session, snapshot.size);
+  const sops: ExplorerCatalogSop[] = [];
+  for (const doc of snapshot.docs) {
+    const data = object(doc.data());
+    if (data['_isDeleted'] === true) continue;
+    sops.push({ id: doc.id, name: string(data['name']) || doc.id });
+  }
+  sops.sort((a, b) => a.id.localeCompare(b.id, 'vi'));
+  return { sops };
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
+  const startedAt = performance.now();
   res.setHeader('Cache-Control', 'private, no-store, max-age=0');
   res.setHeader('Vary', 'Authorization');
   if (req.method !== 'GET') {
@@ -825,29 +863,33 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       throw new ExplorerError(503, 'Tra cứu kết quả chưa được bật cho môi trường này.');
     }
     const op = param(req, 'op', 24);
-    if (op !== 'batches' && op !== 'batch' && op !== 'history' && op !== 'publication' && op !== 'sample-publications') {
+    if (op !== 'batches' && op !== 'batch' && op !== 'history' && op !== 'publication' && op !== 'sample-publications' && op !== 'catalog') {
       throw new ExplorerError(400, 'Thao tác tra cứu không hợp lệ.');
     }
     operation = op;
-    const id = op === 'batches' || op === 'sample-publications' ? '' : param(req, 'requestId');
+    const id = op === 'batches' || op === 'sample-publications' || op === 'catalog' ? '' : param(req, 'requestId');
     if (op === 'batches') batchFilters(req);
     else if (op === 'sample-publications') samplePublicationFilters(req);
-    else if (!validId(id)) throw new ExplorerError(400, 'Mã mẻ không hợp lệ.');
+    else if (op !== 'catalog' && !validId(id)) throw new ExplorerError(400, 'Mã mẻ không hợp lệ.');
     const statusFilter = op === 'batch' ? batchScope(req) : 'completed';
     if (op === 'history') historyOptions(req, id);
     if (op === 'publication') publicationOptions(req, id);
     if (op === 'batches' || op === 'history' || op === 'sample-publications') param(req, 'cursor', MAX_CURSOR_LENGTH);
     const session = await authorize(req, secret, usage);
+    if (op === 'catalog') { res.status(200).json(await listCatalog(session)); return; }
     if (op === 'batches') { res.status(200).json(await listBatches(req, session)); return; }
     if (op === 'sample-publications') { res.status(200).json(await listSamplePublications(req, session)); return; }
     if (op === 'batch') { res.status(200).json(await batchDetail(session, id, statusFilter)); return; }
     res.status(200).json(op === 'history' ? await history(req, session, id) : await historicalPublication(req, session, id));
   } catch (error) {
     status = error instanceof ExplorerError ? error.status : 503;
-    res.status(status).json({ error: error instanceof ExplorerError ? error.message : 'Không thể tra cứu lúc này. Vui lòng thử lại.' });
+    res.status(status).json({
+      error: error instanceof ExplorerError ? error.message : 'Không thể tra cứu lúc này. Vui lòng thử lại.',
+      ...(error instanceof ExplorerError && error.code ? { code: error.code } : {}),
+    });
   } finally {
     if (process.env['LIMS_RESULT_EXPLORER_USAGE_LOG'] === 'true' && (status >= 500 || Math.random() < 0.1)) {
-      console.info('result-explorer-usage', { operation, status, ...usage });
+      console.info('result-explorer-usage', { operation, status, durationMs: Math.round(performance.now() - startedAt), ...usage });
     }
   }
 }

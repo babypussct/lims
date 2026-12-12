@@ -35,7 +35,7 @@ import { FirebaseService } from './firebase.service';
 
 import { buildDeltaAuthScope, DeltaSyncService } from './delta-sync.service';
 import { PERMISSIONS, PERMISSION_NAMES } from '../auth/permission-catalog';
-import { isManagerProfile, isSuperAdminProfile, type UserRole } from '../auth/access-control';
+import { isManagerProfile, isSuperAdminProfile, resolveEffectiveUserPermissions, type UserRole } from '../auth/access-control';
 import {
   type DeviceMode,
   resolveDeviceMode,
@@ -984,26 +984,9 @@ export class AuthService {
   // --- Permission Checks ---
 
   // Quyền hạn thời gian thực được tính toán động (Dynamic RBAC)
-  readonly userPermissions = computed(() => {
-    const u = this.currentUser();
-    if (!u) return [];
-    if (isManagerProfile(u)) return ['*']; // Full quyền
-    if (u.role === 'viewer') return [];
-    if (u.role === 'pending') return [];
-
-    // Người dùng thuộc nhóm Staff
-    const roleId = u.roleId;
-    const rolePerms = (roleId && this.rolesConfig()[roleId]) || [];
-    const customPerms = u.customPermissions || [];
-    const combined = Array.from(new Set([...rolePerms, ...customPerms]));
-    
-    // Fallback: Sử dụng danh sách permissions tĩnh gán trực tiếp nếu chưa đồng bộ config
-    if (combined.length === 0 && u.permissions && u.permissions.length > 0) {
-      return u.permissions;
-    }
-    
-    return combined;
-  });
+  readonly userPermissions = computed(() =>
+    resolveEffectiveUserPermissions(this.currentUser(), this.rolesConfig())
+  );
 
   /** Phạm vi bảo mật dùng để tách cache DeltaSync theo đúng người dùng và quyền hiện tại. */
   getDeltaCacheScope(): string {
@@ -1034,10 +1017,10 @@ export class AuthService {
           if (snap.empty && snap.metadata?.fromCache !== true) {
               this.initializeDefaultRolesFromEmptySnapshot();
           }
-          const config: Record<string, string[]> = {};
+          const config: Record<string, string[]> = Object.create(null);
           snap.forEach((doc: any) => {
               const data = doc.data();
-              config[doc.id] = data['permissions'] || [];
+              config[doc.id] = Array.isArray(data['permissions']) ? data['permissions'].filter((value: unknown): value is string => typeof value === 'string') : [];
           });
           this.rolesConfig.set(config);
       }, (err: any) => {

@@ -84,16 +84,29 @@ export interface ExplorerDetail {
   historyOwners: { id: string; master: boolean }[];
   warnings: ExplorerWarning[];
 }
+export interface ExplorerCatalogSop {
+  id: string;
+  name: string;
+}
+
+export interface ExplorerCatalogResponse {
+  sops: ExplorerCatalogSop[];
+}
+
 export type ExplorerScope = 'completed' | 'unfinished';
 export interface ExplorerFilters { from: string; to: string; search: string; scope?: ExplorerScope; samples?: string; batches?: string; sops?: string; targets?: string }
 
 export class ExplorerApiError extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
+  constructor(readonly status: number, message: string, readonly code?: string) { super(message); }
 }
 
 @Injectable({ providedIn: 'root' })
 export class ResultExplorerApiService {
   private readonly auth = inject(AuthService);
+
+  catalog(signal: AbortSignal) {
+    return this.get<ExplorerCatalogResponse>({ op: 'catalog' }, signal);
+  }
 
   batches(filters: ExplorerFilters, cursor: string | null, signal: AbortSignal) {
     return this.get<ExplorerPage<ExplorerBatch> & { scan?: ExplorerBatchScan }>({ op: 'batches', ...filters, ...(cursor ? { cursor } : {}) }, signal);
@@ -139,7 +152,11 @@ export class ResultExplorerApiService {
     if (!response.ok) {
       const body = await response.json().catch(() => null);
       if (uid !== this.auth.currentUserUid() || signal.aborted) throw new DOMException('Aborted', 'AbortError');
-      throw new ExplorerApiError(response.status, typeof body?.error === 'string' ? body.error : 'Không thể tra cứu lúc này.');
+      throw new ExplorerApiError(
+        response.status,
+        typeof body?.error === 'string' ? body.error : 'Không thể tra cứu lúc này.',
+        typeof body?.code === 'string' ? body.code : undefined
+      );
     }
     const data = await response.json() as T;
     if (uid !== this.auth.currentUserUid() || signal.aborted) throw new DOMException('Aborted', 'AbortError');

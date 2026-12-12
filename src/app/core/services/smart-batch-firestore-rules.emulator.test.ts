@@ -913,6 +913,28 @@ test('canonical Activity create rejects forged identity, classification and unsa
   ));
 });
 
+test('audit log authorization does not revive revoked static permissions or deleted custom roles', async () => {
+  const actor = { ...users.batchA, uid: 'audit-rbac-staff', email: 'audit-rbac@example.test', roleId: 'role_audit_custom', permissions: ['batch_run'], customPermissions: [] };
+  const rolePath = `artifacts/${APP_ID}/roles_config/${actor.roleId}`;
+  const profilePath = `artifacts/${APP_ID}/users/${actor.uid}`;
+  await env.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, profilePath), actor);
+    await setDoc(doc(db, rolePath), { permissions: [] });
+  });
+  const db = dbFor(actor);
+  const write = (id: string) => setDoc(doc(db, `artifacts/${APP_ID}/logs/${id}`), canonicalActivityCreatePayload(id, actor));
+  await assertFails(write('audit-rbac-empty'));
+  await env.withSecurityRulesDisabled(async context => {
+    await deleteDoc(doc(context.firestore(), rolePath));
+  });
+  await assertFails(write('audit-rbac-deleted'));
+  await env.withSecurityRulesDisabled(async context => {
+    await setDoc(doc(context.firestore(), rolePath), { permissions: ['batch_run'] });
+  });
+  await assertSucceeds(write('audit-rbac-restored'));
+});
+
 test('batch_run, sop_approve, manager and report_view can read print jobs but viewer cannot', async () => {
   const printJobPath = `artifacts/${APP_ID}/print_jobs/owned-by-a`;
   for (const user of [users.batchA, users.approver, users.manager, users.customReportOnly]) {
@@ -3923,4 +3945,98 @@ test('pending and unapproved users cannot read other user profiles while approve
   await assertFails(updateDoc(doc(anonDb, `artifacts/${APP_ID}/users/${anonUid}`), {
     photoURL: 'https://example.test/restored.png',
   }));
+});
+
+test('staff with assigned roleId cannot read requests via stale profile.permissions when role drops sop_view, becomes empty, or is deleted', async () => {
+  const revokedUid = 'result-only-stale-perms';
+  const roleId = 'role_result_only_revoked';
+  const reqId = 'approved-unfinished-batch';
+
+  await env.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, `artifacts/${APP_ID}/requests/${reqId}`), {
+      sopId: 'SOP-03',
+      sopName: 'Trifluralin',
+      status: 'approved',
+      sampleList: ['26-0451'],
+      timestamp: Timestamp.fromMillis(1_700_000_000_000),
+    });
+    await setDoc(doc(db, `artifacts/${APP_ID}/users/${revokedUid}`), {
+      email: 'result-only@example.test',
+      displayName: 'Result Only Staff',
+      role: 'staff',
+      roleId,
+      // Stale static permissions left over from before role downgrade
+      permissions: ['result_view', 'sop_view'],
+      customPermissions: [],
+    });
+    // Case A: Role downgraded from result_view + sop_view to result_view only
+    await setDoc(doc(db, `artifacts/${APP_ID}/roles_config/${roleId}`), {
+      permissions: ['result_view'],
+    });
+  });
+
+  const userDb = env.authenticatedContext(revokedUid, { email: 'result-only@example.test' }).firestore();
+  await assertFails(getDoc(doc(userDb, `artifacts/${APP_ID}/requests/${reqId}`)));
+  await assertFails(getDocs(collection(userDb, `artifacts/${APP_ID}/requests`)));
+
+  // Case B: Role permissions emptied completely
+  await env.withSecurityRulesDisabled(async context => {
+    await setDoc(doc(context.firestore(), `artifacts/${APP_ID}/roles_config/${roleId}`), {
+      permissions: [],
+    });
+  });
+  await assertFails(getDoc(doc(userDb, `artifacts/${APP_ID}/requests/${reqId}`)));
+
+  // Case C: Custom role document deleted
+  await env.withSecurityRulesDisabled(async context => {
+    await deleteDoc(doc(context.firestore(), `artifacts/${APP_ID}/roles_config/${roleId}`));
+  });
+  await assertFails(getDoc(doc(userDb, `artifacts/${APP_ID}/requests/${reqId}`)));
+
+  // Case D: Role explicitly grants sop_view again -> allowed
+  await env.withSecurityRulesDisabled(async context => {
+    await setDoc(doc(context.firestore(), `artifacts/${APP_ID}/roles_config/${roleId}`), {
+      permissions: ['result_view', 'sop_view'],
+    });
+  });
+  await assertSucceeds(getDoc(doc(userDb, `artifacts/${APP_ID}/requests/${reqId}`)));
+
+  // Case E: System roles cannot be deleted via Rules even by Manager, while updating (including emptying) and deleting custom roles remain allowed
+  const managerDb = dbFor(users.manager);
+  await env.withSecurityRulesDisabled(async context => {
+    await setDoc(doc(context.firestore(), `artifacts/${APP_ID}/roles_config/role_staff_default`), {
+      permissions: ['inventory_view', 'sop_view'],
+    });
+  });
+  await assertFails(deleteDoc(doc(managerDb, `artifacts/${APP_ID}/roles_config/role_staff_default`)));
+  await assertFails(deleteDoc(doc(managerDb, `artifacts/${APP_ID}/roles_config/role_lab_technician`)));
+  await assertFails(deleteDoc(doc(managerDb, `artifacts/${APP_ID}/roles_config/role_qc_lead`)));
+  await assertSucceeds(updateDoc(doc(managerDb, `artifacts/${APP_ID}/roles_config/role_staff_default`), { permissions: [] }));
+  await assertSucceeds(deleteDoc(doc(managerDb, `artifacts/${APP_ID}/roles_config/${roleId}`)));
+
+  // Case F: Legacy staff WITHOUT roleId gets exact union of profile.permissions + customPermissions (no silent role_staff_default sop_view fallback)
+  const legacyResultOnlyUid = 'legacy-no-role-result-only';
+  const legacyUnionUid = 'legacy-no-role-union';
+  await env.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, `artifacts/${APP_ID}/users/${legacyResultOnlyUid}`), {
+      email: 'legacy-result-only@example.test',
+      displayName: 'Legacy Result Only',
+      role: 'staff',
+      permissions: ['result_view'],
+      customPermissions: [],
+    });
+    await setDoc(doc(db, `artifacts/${APP_ID}/users/${legacyUnionUid}`), {
+      email: 'legacy-union@example.test',
+      displayName: 'Legacy Union',
+      role: 'staff',
+      permissions: ['result_view'],
+      customPermissions: ['sop_view'],
+    });
+  });
+  const legacyResultOnlyDb = env.authenticatedContext(legacyResultOnlyUid, { email: 'legacy-result-only@example.test' }).firestore();
+  const legacyUnionDb = env.authenticatedContext(legacyUnionUid, { email: 'legacy-union@example.test' }).firestore();
+  await assertFails(getDoc(doc(legacyResultOnlyDb, `artifacts/${APP_ID}/requests/${reqId}`)));
+  await assertSucceeds(getDoc(doc(legacyUnionDb, `artifacts/${APP_ID}/requests/${reqId}`)));
 });

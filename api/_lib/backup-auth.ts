@@ -60,6 +60,25 @@ export async function writeBackupAuditLog(
   });
 }
 
+export function resolveBackupStaffPermissions(
+  profile: Record<string, unknown>,
+  rolePermissions: readonly string[] = [],
+): string[] {
+  const custom = Array.isArray(profile['customPermissions'])
+    ? profile['customPermissions'].filter((value): value is string => typeof value === 'string')
+    : [];
+  const roleId = typeof profile['roleId'] === 'string' ? profile['roleId'] : '';
+  if (roleId) {
+    // Dynamic RBAC profile: authoritative permissions come strictly from rolePermissions + customPermissions.
+    // Never merge stale legacy profile.permissions when a roleId is assigned.
+    return [...new Set([...rolePermissions, ...custom])];
+  }
+  const legacy = Array.isArray(profile['permissions'])
+    ? profile['permissions'].filter((value): value is string => typeof value === 'string')
+    : [];
+  return [...new Set([...custom, ...legacy])];
+}
+
 export async function requireBackupAuthorization(
   req: VercelRequest,
   res: VercelResponse,
@@ -87,22 +106,19 @@ export async function requireBackupAuthorization(
       res.status(403).json({ error: 'Tài khoản đã bị vô hiệu hóa.' });
       return null;
     }
-    const direct = [
-      ...(Array.isArray(profile['permissions']) ? profile['permissions'] : []),
-      ...(Array.isArray(profile['customPermissions']) ? profile['customPermissions'] : []),
-    ].filter((value): value is string => typeof value === 'string');
     let rolePermissions: string[] = [];
     if (profile['role'] === 'staff') {
-      const roleId = typeof profile['roleId'] === 'string' && profile['roleId'].trim()
-        ? profile['roleId'].trim()
-        : 'role_staff_default';
-      const roleConfig = await db.doc(`artifacts/${appId}/roles_config/${roleId}`).get();
-      rolePermissions = roleConfig.exists && Array.isArray(roleConfig.data()?.['permissions'])
-        ? (roleConfig.data()?.['permissions'] as unknown[]).filter((value): value is string => typeof value === 'string')
-        : fallbackRolePermissions(roleId);
+      const roleId = typeof profile['roleId'] === 'string' ? profile['roleId'] : '';
+      if (roleId) {
+        const roleConfig = await db.doc(`artifacts/${appId}/roles_config/${roleId}`).get();
+        const configured = roleConfig.data()?.['permissions'];
+        rolePermissions = roleConfig.exists
+          ? (Array.isArray(configured) ? configured.filter((value): value is string => typeof value === 'string') : [])
+          : fallbackRolePermissions(roleId);
+      }
     }
     const requiredPermissions = Array.isArray(requiredPermission) ? requiredPermission : [requiredPermission];
-    const effectivePermissions = [...direct, ...rolePermissions];
+    const effectivePermissions = resolveBackupStaffPermissions(profile, rolePermissions);
     const allowed = profile['role'] === 'manager'
       || (profile['role'] === 'staff' && requiredPermissions.some(permission => effectivePermissions.includes(permission)));
     if (!allowed) {

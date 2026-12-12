@@ -173,36 +173,32 @@ service cloud.firestore {
       allow create, update: if isReleaseManager();
     }
 
-    function evaluateStaffConfiguredPermission(appId, profile, permission) {
-      let rawRoleId = profile.get('roleId', 'role_staff_default');
-      let roleId = (rawRoleId == null || rawRoleId == '') ? 'role_staff_default' : rawRoleId;
+    function listContains(val, item) {
+      return val is list && item in val;
+    }
+
+    function evaluateStaffConfiguredPermission(appId, roleId, permission) {
       let roleConfigPath = /databases/$(database)/documents/artifacts/$(appId)/roles_config/$(roleId);
-      let hasRoleConfig = exists(roleConfigPath);
-      let configuredPerms = hasRoleConfig ? get(roleConfigPath).data.get('permissions', []) : [];
-      return (
-        hasRoleConfig &&
-        configuredPerms is list &&
-        configuredPerms.hasAny([permission])
-      ) ||
-      (
-        !hasRoleConfig &&
-        (
-          ['inventory_view', 'standard_view', 'sop_view', 'recipe_view', 'standard_request'].hasAny([permission]) ||
-          (roleId == 'role_lab_technician' && ['inventory_edit', 'batch_run'].hasAny([permission])) ||
-          (roleId == 'role_qc_lead' && ['inventory_edit', 'standard_edit', 'standard_approve', 'standard_log_view', 'standard_log_delete', 'recipe_edit', 'sop_edit', 'sop_approve', 'batch_run', 'report_view'].hasAny([permission]))
-        )
-      );
+      return exists(roleConfigPath)
+        ? listContains(get(roleConfigPath).data.get('permissions', []), permission)
+        : (
+          (roleId == 'role_staff_default' && permission in ['inventory_view', 'standard_view', 'sop_view', 'recipe_view', 'standard_request']) ||
+          (roleId == 'role_lab_technician' && permission in ['inventory_view', 'standard_view', 'sop_view', 'recipe_view', 'standard_request', 'inventory_edit', 'batch_run']) ||
+          (roleId == 'role_qc_lead' && permission in ['inventory_view', 'standard_view', 'sop_view', 'recipe_view', 'inventory_edit', 'standard_edit', 'standard_approve', 'standard_log_view', 'standard_log_delete', 'recipe_edit', 'sop_edit', 'sop_approve', 'batch_run', 'report_view'])
+        );
     }
 
     // 5. Tro giup phan giai quyen han khi tai lieu nguoi dung duoc xac dinh la ton tai
     function evaluateUserPermission(appId, profile, permission) {
       let role = profile.get('role', 'pending');
+      let roleId = profile.get('roleId', '');
       return role == 'manager' ||
-        (role == 'viewer' && ['inventory_view', 'standard_view', 'sop_view', 'recipe_view'].hasAny([permission])) ||
+        (role == 'viewer' && permission in ['inventory_view', 'standard_view', 'sop_view', 'recipe_view']) ||
         (role == 'staff' && (
-          (profile.get('permissions', []) is list && profile.get('permissions', []).hasAny([permission])) ||
-          (profile.get('customPermissions', []) is list && profile.get('customPermissions', []).hasAny([permission])) ||
-          evaluateStaffConfiguredPermission(appId, profile, permission)
+          listContains(profile.get('customPermissions', []), permission) ||
+          ((roleId is string && roleId != '')
+            ? evaluateStaffConfiguredPermission(appId, roleId, permission)
+            : listContains(profile.get('permissions', []), permission))
         ));
     }
     // 6. Kiem tra User co mot quyen cu the nao do khong (Tuyet doi khong gay crash neu user profile chua ton tai)
@@ -509,8 +505,7 @@ service cloud.firestore {
 
     function canCreateAuditLogForProfile(appId, profile) {
       let role = profile.get('role', 'pending');
-      let rawRoleId = profile.get('roleId', 'role_staff_default');
-      let roleId = (rawRoleId == null || rawRoleId == '') ? 'role_staff_default' : rawRoleId;
+      let roleId = profile.get('roleId', '');
       let directPerms = profile.get('permissions', []);
       let customPerms = profile.get('customPermissions', []);
       let auditWritePerms = [
@@ -519,17 +514,20 @@ service cloud.firestore {
         'standard_request', 'standard_edit', 'standard_approve', 'standard_log_delete',
         'recipe_edit', 'sop_edit', 'sop_approve', 'batch_run', 'duty_manage'
       ];
-      let roleConfigPath = /databases/$(database)/documents/artifacts/$(appId)/roles_config/$(roleId);
-      let hasRoleConfig = role == 'staff' && exists(roleConfigPath);
+      let assignedRole = roleId is string && roleId != '';
+      let roleConfigPath = /databases/$(database)/documents/artifacts/$(appId)/roles_config/$(assignedRole ? roleId : 'role_staff_default');
+      let hasRoleConfig = role == 'staff' && assignedRole && exists(roleConfigPath);
       let configuredPerms = hasRoleConfig ? get(roleConfigPath).data.get('permissions', []) : [];
       return isSignedIn() && userExists(appId) && (
         role == 'manager' ||
         (
           role == 'staff' && (
-            (directPerms is list && directPerms.hasAny(auditWritePerms)) ||
             (customPerms is list && customPerms.hasAny(auditWritePerms)) ||
-            (hasRoleConfig && configuredPerms is list && configuredPerms.hasAny(auditWritePerms)) ||
-            !hasRoleConfig
+            (assignedRole
+              ? (hasRoleConfig
+                ? configuredPerms is list && configuredPerms.hasAny(auditWritePerms)
+                : roleId in ['role_staff_default', 'role_lab_technician', 'role_qc_lead'])
+              : directPerms is list && directPerms.hasAny(auditWritePerms))
           )
         )
       );
@@ -1572,7 +1570,9 @@ service cloud.firestore {
     // Cau hinh nhom vai tro dong (Roles Config)
     match /artifacts/{appId}/roles_config/{roleId} {
       allow read: if isSignedInForApp(appId);
-      allow write: if isManager(appId) || hasPermission(appId, 'user_manage');
+      allow create, update: if isManager(appId) || hasPermission(appId, 'user_manage');
+      allow delete: if (isManager(appId) || hasPermission(appId, 'user_manage')) &&
+        !(roleId in ['role_staff_default', 'role_lab_technician', 'role_qc_lead']);
     }
 
     // Metadata he thong va Cau hinh chung
