@@ -76,7 +76,7 @@ jobs:
       - name: Setup Chrome for UI Zero-Jump audit
         id: setup-chrome
         if: steps.ui-audit-config.outputs.required == '1'
-        uses: browser-actions/setup-chrome@v1
+        uses: browser-actions/setup-chrome@v2
 
       - name: Verify release and production build
         env:
