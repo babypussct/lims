@@ -62,6 +62,7 @@ export const ROUTE_TITLES: Record<string, string> = {
   'sample-description-master': 'Mô Tả Mẫu',
   'results-view': 'Xem Kết Quả',
   'result-explorer': 'Tra cứu kết quả',
+  'help': 'Trung tâm hướng dẫn',
 };
 
 /** Shared page-icon map — FA icon class for each route segment */
@@ -93,6 +94,7 @@ export const ROUTE_ICONS: Record<string, string> = {
   'sample-description-master': 'fa-tags',
   'results-view': 'fa-square-poll-vertical',
   'result-explorer': 'fa-magnifying-glass',
+  'help': 'fa-circle-question',
 };
 
 /** Quyền truy cập route dùng chung cho guard-aware navigation/search. */

@@ -7,6 +7,7 @@ import { StateService } from '../services/state.service';
 import { AuthService } from '../services/auth.service';
 import { QrGlobalService } from '../services/qr-global.service';
 import { ChangelogService } from '../services/changelog.service';
+import { HelpContextService } from '../../features/help/services/help-context.service';
 import { UnifiedSearchItem, UnifiedSearchService } from '../services/unified-search.service';
 import { getAvatarUrl } from '../../shared/utils/utils';
 import { NotificationBellComponent } from '../../shared/components/notification-bell/notification-bell.component';
@@ -79,6 +80,19 @@ import { ROUTE_TITLES } from './navigation.config';
                 aria-label="Tìm chức năng hoặc mã truy xuất" title="Tìm chức năng hoặc mã truy xuất">
           <i class="fa-solid fa-magnifying-glass text-sm" aria-hidden="true"></i>
         </button>
+        <!-- ── Contextual Help Trigger ── -->
+        <button
+          type="button"
+          (click)="openContextualHelp()"
+          aria-label="Trợ giúp theo màn hình hiện tại"
+          [attr.aria-expanded]="helpContext.isOpen()"
+          class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg
+                 text-slate-500 dark:text-slate-400 hover:text-fuchsia-600 dark:hover:text-fuchsia-400
+                 hover:bg-white dark:hover:bg-slate-900 transition-all duration-200 active:scale-95 cursor-pointer"
+          title="Trợ giúp">
+          <i class="fa-solid fa-circle-question text-sm" aria-hidden="true"></i>
+        </button>
+
         <!-- ── System Info (mirrors Soft UI utility affordance) ── -->
         <button
           type="button"
@@ -171,6 +185,11 @@ import { ROUTE_TITLES } from './navigation.config';
                 <i class="fa-solid fa-user-gear w-4 text-center text-slate-400"></i>
                 <span>Cài Đặt Tài Khoản</span>
               </button>
+              <button role="menuitem" (click)="openHelpCenter()"
+                      class="w-full flex items-center gap-3 px-3 py-2.5 text-sm rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors text-left">
+                <i class="fa-solid fa-circle-question w-4 text-center text-slate-400"></i>
+                <span>Trung tâm hướng dẫn</span>
+              </button>
               <div class="my-1 h-px bg-gradient-to-r from-transparent via-slate-200 to-transparent dark:via-slate-700"></div>
               <button role="menuitem" (click)="logout()"
                       class="w-full flex items-center gap-3 px-3 py-2.5 text-sm rounded-xl text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors text-left font-semibold">
@@ -198,6 +217,14 @@ import { ROUTE_TITLES } from './navigation.config';
         <div class="truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">LIMS NAFIQPM6</div>
         <div class="truncate text-sm font-bold text-slate-800 dark:text-slate-100">{{ pageTitle() }}</div>
       </div>
+      <button
+        type="button"
+        (click)="openContextualHelp()"
+        class="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 shadow-sm active:scale-95 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+        aria-label="Trợ giúp theo màn hình hiện tại"
+        title="Trợ giúp">
+        <i class="fa-solid fa-circle-question text-xs" aria-hidden="true"></i>
+      </button>
       <button
         type="button"
         (click)="openPalette()"
@@ -358,6 +385,7 @@ export class AppHeaderComponent implements OnInit, OnDestroy {
   auth = inject(AuthService);
   qrService = inject(QrGlobalService);
   changelogService = inject(ChangelogService);
+  helpContext = inject(HelpContextService);
   unifiedSearch = inject(UnifiedSearchService);
   private router = inject(Router);
   @Output() mobileMenuRequested = new EventEmitter<void>();
@@ -395,6 +423,17 @@ export class AppHeaderComponent implements OnInit, OnDestroy {
 
   goToDashboard() {
     this.router.navigateByUrl('/dashboard');
+  }
+
+  openContextualHelp() {
+    this.profileMenuOpen.set(false);
+    this.helpContext.toggle();
+  }
+
+  openHelpCenter() {
+    this.profileMenuOpen.set(false);
+    this.helpContext.close();
+    void this.router.navigate(['/help']);
   }
 
   ngOnInit() {

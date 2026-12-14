@@ -100,11 +100,11 @@ describe('auth/public shared UI primitive integration', () => {
     const source = read('./login.component.ts');
     const footer = source.match(/<footer\b[\s\S]*?<\/footer>/g) ?? [];
     assert.equal(footer.length, 1);
-    for (const item of ['/privacy-policy', '/terms-of-service', 'Hướng dẫn sử dụng', 'Otada', 'Sử dụng nội bộ', 'state.systemVersion()']) {
+    for (const item of ['/privacy-policy', '/terms-of-service', 'routerLink="/help"', 'Hướng dẫn sử dụng', 'Otada', 'Sử dụng nội bộ', 'state.systemVersion()']) {
       assert.ok(footer[0].includes(item), item);
     }
     assert.match(footer[0], /hidden sm:inline[^>]*aria-hidden="true"/);
-    assert.equal((source.match(/id="user-guide"/g) ?? []).length, 1, 'Login must have 1 element with id="user-guide"');
+    assert.doesNotMatch(source, /id="user-guide"/, 'Login footer should navigate directly to /help instead of rendering a temporary inline guide modal');
     assert.doesNotMatch(source, /@HostListener\('document:keydown\.escape'\)/, 'Modal Escape handling belongs to AppModalShell');
   });
 

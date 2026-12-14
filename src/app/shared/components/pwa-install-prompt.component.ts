@@ -45,16 +45,16 @@ interface InstallPrompt extends Event {
             @switch (osType()) {
               @case ('ios') {
                 <li>Mở trang này trong <strong>Safari</strong>.</li>
-                <li>Chọn <strong>Chia sẻ</strong>, rồi chọn <strong>Thêm vào MH chính</strong>.</li>
+                <li>Chọn <strong>Chia sẻ</strong>, rồi chọn <strong>Thêm vào Màn hình chính</strong>.</li>
                 <li>Bật <strong>Mở dưới dạng ứng dụng web</strong> nếu có, rồi chọn <strong>Thêm</strong>.</li>
               }
               @case ('android') {
                 <li>Mở trang này trong <strong>Chrome</strong> và chọn trình đơn <strong>⋮</strong>.</li>
-                <li>Chọn <strong>Thêm vào màn hình chính</strong>, rồi chọn <strong>Cài đặt</strong> nếu có.</li>
+                <li>Chọn <strong>Cài đặt và tạo lối tắt → Cài đặt</strong> hoặc <strong>Thêm vào màn hình chính</strong>, tùy phiên bản Chrome.</li>
                 <li>Xác nhận theo hướng dẫn trên màn hình.</li>
               }
               @case ('mac_safari') {
-                <li>Trong Safari trên macOS Sonoma trở lên, chọn <strong>Tệp → Thêm vào Dock</strong>.</li>
+                <li>Trong Safari trên macOS Sonoma trở lên, chọn <strong>Chia sẻ → Thêm vào Dock</strong>.</li>
                 <li>Kiểm tra tên ứng dụng và chọn <strong>Thêm</strong>.</li>
               }
               @default {

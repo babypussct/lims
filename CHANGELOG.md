@@ -2,7 +2,27 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.14-b03
+## Phiên bản hiện tại: v26.12.14-b04
+
+### v26.12.14-b04
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Chọn Hướng dẫn sử dụng ở cuối trang đăng nhập để tìm cách đăng nhập, cài đặt ứng dụng và xử lý lỗi thường gặp.
+
+#### ✨ Tính Năng Mới
+
+- Tra cứu 33 bài viết thuộc 7 danh mục. Các bài nghiệp vụ hiển thị theo quyền của bạn.
+- Chọn dấu hỏi trên thanh tiêu đề để đọc hướng dẫn cho màn hình đang mở.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Tìm bài viết bằng tiếng Việt có dấu, không dấu hoặc từ viết tắt.
+- Cập nhật hướng dẫn cài đặt trên điện thoại và máy tính.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Không có thay đổi trong nhóm này.
 
 ### v26.12.14-b03
 

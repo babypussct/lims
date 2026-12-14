@@ -532,82 +532,12 @@ type QrSessionStatus = 'creating' | 'waiting' | 'scanned' | 'approved' | 'expire
               <span class="hidden sm:inline text-slate-300 dark:text-slate-600 select-none" aria-hidden="true">&bull;</span>
               <a routerLink="/terms-of-service" class="inline-flex items-center min-h-[36px] px-1.5 font-semibold text-slate-600 dark:text-slate-300 hover:underline hover:text-fuchsia-600 dark:hover:text-fuchsia-400 transition-colors cursor-pointer">Điều khoản sử dụng</a>
               <span class="hidden sm:inline text-slate-300 dark:text-slate-600 select-none" aria-hidden="true">&bull;</span>
-              <button type="button" aria-haspopup="dialog" (click)="showUserGuide.set(true)" class="inline-flex items-center min-h-[36px] px-1.5 font-semibold text-slate-600 dark:text-slate-300 hover:underline hover:text-fuchsia-600 dark:hover:text-fuchsia-400 transition-colors cursor-pointer">Hướng dẫn sử dụng</button>
+              <a routerLink="/help" class="inline-flex items-center min-h-[36px] px-1.5 font-semibold text-slate-600 dark:text-slate-300 hover:underline hover:text-fuchsia-600 dark:hover:text-fuchsia-400 transition-colors cursor-pointer">Hướng dẫn sử dụng</a>
             </nav>
             <p class="text-xs leading-relaxed text-slate-500 dark:text-slate-400">&copy; {{ year }} NAFIQPM6 LIMS &bull; Thiết kế &amp; Phát triển bởi Otada &bull; Sử dụng nội bộ</p>
             <p class="text-[11px] leading-relaxed text-slate-500/90 dark:text-slate-400/90">NAFIQPM6 Laboratory Information Management System Cloud &bull; <span class="whitespace-nowrap font-semibold text-slate-600 dark:text-slate-300">{{ state.systemVersion() }}</span></p>
           </footer>
         </div>
-
-        @if (showUserGuide()) {
-          <app-modal-shell
-            id="user-guide"
-            title="Hướng dẫn đăng nhập LIMS"
-            description="Chọn phương thức đăng nhập phù hợp với thiết bị của bạn."
-            size="md"
-            [showFooter]="true"
-            (closed)="showUserGuide.set(false)">
-            <div modalBody class="space-y-4 text-xs sm:text-[13px] leading-relaxed text-slate-600 dark:text-slate-300">
-              <div class="flex items-start gap-3">
-                <div class="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200/70 dark:border-amber-800/50 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 mt-0.5">
-                  <i class="fa-solid fa-desktop text-xs" aria-hidden="true"></i>
-                </div>
-                <div>
-                  <h3 class="font-bold text-gray-700 dark:text-slate-100 text-[13px] mb-0.5">Chọn thiết bị đăng nhập</h3>
-                  <p>Chọn <strong>Máy dùng chung</strong> khi sử dụng máy tính tại phòng thí nghiệm. Chỉ chọn <strong>Máy cá nhân</strong> trên thiết bị của bạn.</p>
-                </div>
-              </div>
-
-              <div class="flex items-start gap-3">
-                <div class="w-8 h-8 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200/70 dark:border-red-900/50 text-red-500 dark:text-red-400 flex items-center justify-center shrink-0 mt-0.5">
-                  <i class="fa-brands fa-google text-xs" aria-hidden="true"></i>
-                </div>
-                <div>
-                  <h3 class="font-bold text-gray-700 dark:text-slate-100 text-[13px] mb-0.5">Đăng nhập bằng Google</h3>
-                  <p>Chọn <strong>Đăng nhập bằng Google</strong>, sau đó chọn tài khoản Google đã được đăng ký với LIMS.</p>
-                </div>
-              </div>
-
-              <div class="flex items-start gap-3">
-                <div class="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0 mt-0.5">
-                  <i class="fa-regular fa-user text-xs" aria-hidden="true"></i>
-                </div>
-                <div>
-                  <h3 class="font-bold text-gray-700 dark:text-slate-100 text-[13px] mb-0.5">Đăng nhập bằng tài khoản</h3>
-                  <p>Chuyển sang mục <strong>Tài khoản</strong>, nhập email hoặc tên đăng nhập cùng mật khẩu rồi chọn <strong>Đăng nhập</strong>.</p>
-                </div>
-              </div>
-
-              <div class="flex items-start gap-3">
-                <div class="w-8 h-8 rounded-xl bg-fuchsia-50 dark:bg-fuchsia-950/40 border border-fuchsia-200/70 dark:border-fuchsia-800/50 text-fuchsia-600 dark:text-fuchsia-400 flex items-center justify-center shrink-0 mt-0.5">
-                  <i class="fa-solid fa-qrcode text-xs" aria-hidden="true"></i>
-                </div>
-                <div>
-                  <h3 class="font-bold text-gray-700 dark:text-slate-100 text-[13px] mb-1">Đăng nhập bằng mã QR</h3>
-                  <ol class="list-decimal pl-4 space-y-1">
-                    <li>Chọn <strong>Hiển thị mã QR</strong>.</li>
-                    <li>Mở LIMS trên điện thoại đã đăng nhập.</li>
-                    <li>Quét mã và xác nhận đăng nhập trên điện thoại.</li>
-                  </ol>
-                </div>
-              </div>
-
-              <div class="rounded-xl border border-amber-200/80 dark:border-amber-800/60 bg-amber-50/50 dark:bg-amber-950/25 px-3.5 py-2.5 flex items-start gap-2.5 text-amber-900 dark:text-amber-200">
-                <i class="fa-solid fa-circle-info text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" aria-hidden="true"></i>
-                <span>Hãy đăng xuất khi sử dụng xong máy tính dùng chung để bảo vệ dữ liệu kiểm nghiệm và tài khoản của bạn.</span>
-              </div>
-            </div>
-
-            <div modalFooter class="w-full flex items-center justify-end">
-              <button type="button"
-                      (click)="showUserGuide.set(false)"
-                      class="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white dark:bg-slate-100 dark:hover:bg-white dark:text-slate-900 text-xs font-bold transition-all shadow-sm active:scale-95 cursor-pointer">
-                Đã hiểu
-              </button>
-            </div>
-          </app-modal-shell>
-        }
-
 
         <!-- Device Mode Security Help Modal -->
         @if (showSessionHelp()) {
@@ -639,7 +569,7 @@ type QrSessionStatus = 'creating' | 'waiting' | 'scanned' | 'approved' | 'expire
                     <ul class="space-y-1.5 text-[11px] text-slate-700 dark:text-slate-300 pl-4 list-disc marker:text-amber-500">
                       <li>Phiên đăng nhập chỉ duy trì trong phiên trình duyệt hiện tại.</li>
                       <li>Trên máy tính, hệ thống tự đăng xuất sau <strong>30 phút không hoạt động</strong> (không có thao tác chuột hoặc bàn phím).</li>
-                      <li>Khi đăng xuất khỏi LIMS, hệ thống đồng thời đăng xuất tài khoản Google khỏi trình duyệt để tránh người sau truy cập nhầm Gmail, Drive hoặc tài khoản của bạn.</li>
+                      <li>Sau khi đăng xuất khỏi LIMS, hãy kiểm tra xem tài khoản Google của bạn còn mở trên máy không. Nếu còn, hãy đăng xuất khỏi Google.</li>
                       <li>Trên điện thoại và màn hình nhỏ, cơ chế tự đăng xuất sau 30 phút không áp dụng; vui lòng chủ động đăng xuất sau khi dùng xong.</li>
                     </ul>
                   </div>
@@ -772,7 +702,6 @@ export class LoginComponent implements OnInit, OnDestroy {
   mode = signal<LoginMode>('google');
   logoutReason = signal<string | null>(null);
   showSessionHelp = signal(false);
-  showUserGuide = signal(false);
   isMobileIdleExempt = signal<boolean>(this.computeMobileIdleExempt());
 
 
@@ -1105,7 +1034,7 @@ export class LoginComponent implements OnInit, OnDestroy {
 
   async sendPasswordReset(): Promise<void> {
     if (!this.email.trim()) {
-      this.errorMsg.set('Vui lòng nhập Gmail hoặc email trước.');
+      this.errorMsg.set('Vui lòng nhập địa chỉ email đã đăng ký.');
       return;
     }
     this.errorMsg.set('');

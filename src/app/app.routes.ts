@@ -336,6 +336,10 @@ export const routes: Routes = [
     path: 'changelog',
     loadComponent: () => import('./features/public/changelog.component').then(m => m.ChangelogComponent)
   },
+  {
+    path: 'help',
+    loadChildren: () => import('./features/help/help.routes').then(m => m.HELP_ROUTES)
+  },
   ...developmentOnlyRoutes,
   {
     path: '**',

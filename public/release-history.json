@@ -1,5 +1,23 @@
 [
   {
+    "version": "v26.12.14-b04",
+    "date": "14/12/2026",
+    "title": "Trung tâm hướng dẫn sử dụng LIMS",
+    "highlights": [
+      "Chọn Hướng dẫn sử dụng ở cuối trang đăng nhập để tìm cách đăng nhập, cài đặt ứng dụng và xử lý lỗi thường gặp."
+    ],
+    "features": [
+      "Tra cứu 33 bài viết thuộc 7 danh mục. Các bài nghiệp vụ hiển thị theo quyền của bạn.",
+      "Chọn dấu hỏi trên thanh tiêu đề để đọc hướng dẫn cho màn hình đang mở."
+    ],
+    "improvements": [
+      "Tìm bài viết bằng tiếng Việt có dấu, không dấu hoặc từ viết tắt.",
+      "Cập nhật hướng dẫn cài đặt trên điện thoại và máy tính."
+    ],
+    "fixes": [],
+    "releaseOrder": 26121400004
+  },
+  {
     "version": "v26.12.14-b03",
     "date": "14/12/2026",
     "title": "Bố cục đăng nhập gọn hơn, bổ sung hướng dẫn nhanh và hiển thị đầy đủ phiên bản",

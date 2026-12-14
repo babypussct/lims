@@ -22,6 +22,7 @@ import { ProgressOverlayComponent } from './shared/components/progress-overlay/p
 import { ToastHostComponent } from './shared/components/toast-host/toast-host.component';
 import { ChangelogModalComponent } from './shared/components/changelog-modal/changelog-modal.component';
 import { ForgotPasswordModalComponent } from './features/auth/forgot-password-modal.component';
+import { HelpContextDrawerComponent } from './features/help/components/help-context-drawer.component';
 
 
 import { StateService } from './core/services/state.service';
@@ -36,6 +37,7 @@ import { NotificationPanelService } from './core/services/notification-panel.ser
 import { ProgressService } from './core/services/progress.service';
 import { QrGlobalService } from './core/services/qr-global.service';
 import { ChangelogService } from './core/services/changelog.service';
+import { HelpContextService } from './features/help/services/help-context.service';
 import { ReleaseService } from './core/services/release.service';
 import { ReloadSafetyService } from './core/services/reload-safety.service';
 import { SwUpdate, VersionReadyEvent } from '@angular/service-worker';
@@ -62,7 +64,8 @@ import { claimServiceWorkerRecoveryReload } from './core/utils/service-worker-re
     ToastHostComponent,
     LogoComponent,
     ChangelogModalComponent,
-    ForgotPasswordModalComponent
+    ForgotPasswordModalComponent,
+    HelpContextDrawerComponent
   ],
   template: `
     <ng-template #printProcessingOverlay>
@@ -167,6 +170,10 @@ import { claimServiceWorkerRecoveryReload } from './core/utils/service-worker-re
       <!-- Notification Panel: rendered at root to bypass sidebar stacking context -->
       @defer (when notificationPanel.isOpen()) {
         <app-notification-panel></app-notification-panel>
+      }
+      <!-- Contextual Help Drawer: lazy-loaded only when user opens help -->
+      @defer (when helpContext.isOpen()) {
+        <app-help-context-drawer></app-help-context-drawer>
       }
       @defer (when progressService.isVisible()) {
         <app-progress-overlay></app-progress-overlay>
@@ -361,6 +368,7 @@ export class AppComponent implements OnDestroy {
   progressService = inject(ProgressService);
   qrService = inject(QrGlobalService);
   changelogService = inject(ChangelogService);
+  helpContext = inject(HelpContextService);
   private releaseService = inject(ReleaseService);
   reloadSafety = inject(ReloadSafetyService);
   swUpdate = inject(SwUpdate);
@@ -375,6 +383,7 @@ export class AppComponent implements OnDestroy {
     return url.startsWith('/privacy-policy')
       || url.startsWith('/terms-of-service')
       || url.startsWith('/changelog')
+      || url.startsWith('/help')
       || (!environment.production && url.startsWith('/__ui-primitives'))
       || (!environment.production && url.startsWith('/__excel-demo'));
   });

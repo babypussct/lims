@@ -1,0 +1,191 @@
+import type { HelpContentBlock } from '../models/help-content-block.model';
+
+export const STORAGE_ADMIN_ARTICLE_BODIES: Readonly<Record<string, readonly HelpContentBlock[]>> = {
+  'INV-001': [
+    {
+      type: 'paragraph',
+      text: 'Trong Kho Hóa Chất, bạn có thể kiểm tra số lượng còn lại, mức cảnh báo và lịch sử nhập, xuất kho.',
+    },
+    {
+      type: 'heading',
+      id: 'tra-cuu-va-nhap-xuat',
+      text: 'Tra cứu hóa chất trong kho',
+      level: 2,
+    },
+    {
+      type: 'steps',
+      items: [
+        'Vào Lưu trữ → Kho Hóa Chất.',
+        'Nhập tên hoặc mã hóa chất vào ô tìm kiếm. Chọn nhóm hóa chất để thu hẹp danh sách.',
+        'Nếu được cấp quyền chỉnh sửa, bạn có thể thêm hóa chất và cập nhật thông tin kho.',
+        'Để quét nhãn lọ, về Trang Chủ, chọn Quét mã rồi hướng camera vào mã trên nhãn.',
+      ],
+    },
+    {
+      type: 'heading',
+      id: 'in-tem-nhan',
+      text: 'In tem hóa chất',
+      level: 2,
+    },
+    {
+      type: 'paragraph',
+      text: 'Trong mục In Tem Nhãn, chọn khổ giấy và kiểm tra nội dung trên bản xem trước rồi mới in.',
+    },
+    {
+      type: 'action',
+      label: 'Mở Kho Hóa Chất',
+      description: 'Tra cứu tồn kho, lịch sử nhập xuất và định mức hóa chất.',
+      route: '/inventory',
+      icon: 'fa-boxes-stacked',
+    },
+  ],
+
+  'STD-001': [
+    {
+      type: 'paragraph',
+      text: 'Tra cứu từng lô chất chuẩn để kiểm tra hạn sử dụng, vị trí bảo quản và giấy chứng nhận phân tích (CoA).',
+    },
+    {
+      type: 'heading',
+      id: 'tra-cuu-chuan',
+      text: 'Tra cứu và xem chi tiết chất chuẩn',
+      level: 2,
+    },
+    {
+      type: 'steps',
+      items: [
+        'Vào Lưu trữ → Chất Chuẩn Đối Chiếu.',
+        'Nhập tên chất chuẩn, số CAS hoặc số lô. Để tìm theo nhiều thông tin, đặt dấu + giữa các từ khóa.',
+        'Chọn chất chuẩn cần xem, kiểm tra thông tin lô và hạn dùng. Nếu có giấy chứng nhận đính kèm, chọn liên kết để mở.',
+      ],
+    },
+    {
+      type: 'note',
+      title: 'Khi bạn chỉ có quyền xem thông tin phục vụ đánh giá',
+      text: 'Bạn chỉ thấy những thông tin được phép xem. Các mục Yêu Cầu Chất Chuẩn và Nhật ký dùng chuẩn không hiển thị trong chế độ này.',
+    },
+    {
+      type: 'action',
+      label: 'Mở Chất Chuẩn Đối Chiếu',
+      description: 'Tra cứu danh mục chất chuẩn, hạn dùng và CoA.',
+      route: '/standards',
+      icon: 'fa-vial-circle-check',
+    },
+  ],
+
+  'STD-002': [
+    {
+      type: 'paragraph',
+      text: 'Tùy quyền được cấp, bạn có thể tạo yêu cầu mượn chất chuẩn, duyệt yêu cầu hoặc xem nhật ký sử dụng.',
+    },
+    {
+      type: 'heading',
+      id: 'muon-va-duyet-chuan',
+      text: 'Quy trình mượn và phê duyệt chất chuẩn',
+      level: 2,
+    },
+    {
+      type: 'steps',
+      items: [
+        'Để mượn chất chuẩn, vào Lưu trữ → Yêu Cầu Chất Chuẩn. Tạo yêu cầu và theo dõi trạng thái tại đây.',
+        'Nếu phụ trách phê duyệt, mở yêu cầu đang chờ và kiểm tra thông tin trước khi xác nhận.',
+        'Để xem lịch sử sử dụng, vào Lưu trữ → Nhật ký dùng chuẩn. Mục này cần quyền xem nhật ký riêng.',
+      ],
+    },
+  ],
+
+  'DOC-001': [
+    {
+      type: 'paragraph',
+      text: 'Bạn có thể xem phiếu giao nhận mẫu và lịch trực trong nhóm Tổng quan. Mục Quản Lý Yêu Cầu nằm trong nhóm Quản trị.',
+    },
+    {
+      type: 'heading',
+      id: 'phieu-giao-nhan',
+      text: 'Phiếu giao nhận mẫu',
+      level: 2,
+    },
+    {
+      type: 'paragraph',
+      text: 'Vào Tổng quan → Phiếu Giao Nhận Mẫu. Chọn thư mục, tìm theo tên tệp rồi mở tài liệu cần xem.',
+    },
+    {
+      type: 'heading',
+      id: 'yeu-cau-va-lich-truc',
+      text: 'Yêu cầu và lịch trực',
+      level: 2,
+    },
+    {
+      type: 'list',
+      items: [
+        'Nếu có quyền truy cập, vào Quản trị → Quản Lý Yêu Cầu để theo dõi trạng thái và xem mẻ liên quan.',
+        'Vào Tổng quan → Lịch Trực để xem lịch phân công. Nếu phụ trách quản lý lịch trực, bạn có thể cập nhật ca trực tại đây.',
+      ],
+    },
+    {
+      type: 'action',
+      label: 'Mở Phiếu Giao Nhận Mẫu',
+      description: 'Tra cứu và mở hồ sơ giao nhận mẫu phòng thí nghiệm.',
+      route: '/documents',
+      icon: 'fa-file-signature',
+    },
+  ],
+
+  'RPT-001': [
+    {
+      type: 'paragraph',
+      text: 'Mở Tổng Quan để xem tình hình hoạt động của phòng thí nghiệm. Dùng Báo Cáo để xem số liệu theo khoảng thời gian.',
+    },
+    {
+      type: 'heading',
+      id: 'loc-khoang-ngay',
+      text: 'Sử dụng bộ lọc khoảng ngày',
+      level: 2,
+    },
+    {
+      type: 'steps',
+      items: [
+        'Trong nhóm Tổng quan, chọn Báo Cáo. Nếu không mở được, hãy kiểm tra quyền xem báo cáo với quản trị viên.',
+        'Chọn ngày bắt đầu và ngày kết thúc, sau đó kiểm tra khoảng thời gian trên báo cáo.',
+        'Đối chiếu số liệu theo nhóm chỉ tiêu, hoạt động hoặc khoảng ngày để phục vụ tổng hợp định kỳ.',
+      ],
+    },
+    {
+      type: 'action',
+      label: 'Mở Báo Cáo',
+      description: 'Xem thống kê và báo cáo tổng hợp hệ thống.',
+      route: '/stats',
+      icon: 'fa-chart-pie',
+    },
+  ],
+
+  'ADM-001': [
+    {
+      type: 'paragraph',
+      text: 'Trong phần cài đặt, chọn nhóm phù hợp với công việc cần thực hiện. Các mục có thể khác nhau tùy quyền của bạn.',
+    },
+    {
+      type: 'heading',
+      id: 'cac-nhom-cau-hinh',
+      text: 'Chọn nhóm cài đặt',
+      level: 2,
+    },
+    {
+      type: 'table',
+      headers: ['Khu vực', 'Mục đích chính'],
+      rows: [
+        ['Quản lý chung', 'Tìm các mục cài đặt bạn được phép sử dụng.'],
+        ['Người dùng và vai trò', 'Duyệt tài khoản, gán vai trò và kiểm tra quyền truy cập.'],
+        ['Dữ liệu nền', 'Quản lý chỉ tiêu, nhóm chỉ tiêu, nền mẫu, mô tả mẫu và thiết bị.'],
+        ['Thư viện công thức', 'Quản lý danh mục công thức dùng trong pha chế dung dịch.'],
+        ['Chính sách hao hụt', 'Xem các quy tắc tính hao hụt.'],
+        ['Cấu hình hệ thống và sao lưu', 'Xem thiết lập vận hành, bảo trì và các bản sao lưu.'],
+      ],
+    },
+    {
+      type: 'warning',
+      title: 'Thay đổi có phạm vi toàn hệ thống',
+      text: 'Trước khi thay đổi quyền truy cập, bật bảo trì hoặc khôi phục dữ liệu, hãy kiểm tra những tài khoản và dữ liệu nào sẽ bị ảnh hưởng.',
+    },
+  ],
+};

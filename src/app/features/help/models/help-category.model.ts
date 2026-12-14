@@ -1,0 +1,25 @@
+import type { PermissionCode } from '../../../core/auth/permission-catalog';
+
+export type HelpVisibility = 'public' | 'authenticated' | 'restricted';
+
+export type HelpCategoryAccent =
+  | 'fuchsia'
+  | 'indigo'
+  | 'emerald'
+  | 'amber'
+  | 'sky'
+  | 'teal'
+  | 'slate';
+
+export interface HelpCategory {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  icon: string;
+  accent: HelpCategoryAccent;
+  visibility: HelpVisibility;
+  requiredPermissions?: readonly PermissionCode[];
+  denyStandardAuditMode?: boolean;
+  order: number;
+}
