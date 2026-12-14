@@ -40,6 +40,7 @@ import type { HelpArticle, HelpArticleMeta } from '../models/help-article.model'
 
             <app-help-article-content
               [blocks]="article.blocks"
+              [compact]="true"
               (actionClicked)="navigateFromDrawer($event)" />
           } @else {
             <app-help-search
@@ -64,7 +65,10 @@ import type { HelpArticle, HelpArticleMeta } from '../models/help-article.model'
                       type="button"
                       (click)="openInlineArticle(item)"
                       class="w-full flex items-start justify-between gap-3 rounded-2xl border border-[var(--soft-ui-border)] bg-[var(--soft-ui-panel-subtle)] px-3.5 py-3 text-left hover:border-fuchsia-300 dark:hover:border-fuchsia-700 hover:bg-white dark:hover:bg-slate-800/70 transition-all cursor-pointer">
-                      <div class="min-w-0">
+                      <span class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--soft-ui-border)] bg-white dark:bg-slate-900 text-fuchsia-600 dark:text-fuchsia-400">
+                        <i class="fa-solid {{ item.icon || 'fa-book-open' }} text-xs" aria-hidden="true"></i>
+                      </span>
+                      <div class="min-w-0 flex-1">
                         <div class="text-xs sm:text-[13px] font-bold text-slate-800 dark:text-slate-100">
                           {{ item.title }}
                         </div>
@@ -89,7 +93,10 @@ import type { HelpArticle, HelpArticleMeta } from '../models/help-article.model'
                         type="button"
                         (click)="openInlineArticle(item)"
                         class="w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-[var(--soft-ui-panel-subtle)] hover:text-fuchsia-600 dark:hover:text-fuchsia-400 transition-colors cursor-pointer">
-                        <span class="truncate">{{ item.title }}</span>
+                        <span class="inline-flex items-center gap-2 min-w-0">
+                          <i class="fa-solid {{ item.icon || 'fa-book-open' }} shrink-0 text-[11px] text-fuchsia-500 dark:text-fuchsia-400" aria-hidden="true"></i>
+                          <span class="truncate">{{ item.title }}</span>
+                        </span>
                         <i class="fa-solid fa-chevron-right shrink-0 text-[10px] text-slate-400" aria-hidden="true"></i>
                       </button>
                     }

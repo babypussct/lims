@@ -59,6 +59,7 @@ export class ModalA11yDirective implements AfterViewInit, OnDestroy {
   onKeydown(event: KeyboardEvent): void {
     if (event.key === 'Escape') {
       event.preventDefault();
+      event.stopPropagation();
       this.modalEscape.emit();
       return;
     }

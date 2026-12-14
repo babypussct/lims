@@ -7,6 +7,12 @@ export const OPERATIONS_ARTICLE_BODIES: Readonly<Record<string, readonly HelpCon
       text: 'Khi lập mẻ phân tích, bạn có thể xem lượng hóa chất và vật tư dự kiến cần dùng theo số mẫu và quy trình phân tích (SOP).',
     },
     {
+      type: 'image',
+      src: '/assets/help/help-lab-results-sop.jpg',
+      alt: 'Minh họa chuẩn bị mẫu, lập mẻ phân tích và kiểm tra vật tư theo quy trình SOP',
+      caption: 'Lập mẻ phân tích giúp đối chiếu nhanh số lượng mẫu và dự toán vật tư trước khi thực hiện.',
+    },
+    {
       type: 'note',
       title: 'Quyền truy cập',
       text: 'Bạn cần được cấp quyền vận hành mẻ. Trước khi xác nhận, hãy kiểm tra số lượng vì thao tác chạy mẻ có thể làm thay đổi tồn kho.',
@@ -43,6 +49,12 @@ export const OPERATIONS_ARTICLE_BODIES: Readonly<Record<string, readonly HelpCon
     {
       type: 'paragraph',
       text: 'Trong mục Kết Quả Phân Tích, bạn có thể tìm mẻ đang thực hiện, nhập số liệu và kiểm tra kết quả.',
+    },
+    {
+      type: 'image',
+      src: '/assets/help/help-lab-results-sop.jpg',
+      alt: 'Minh họa nhập kết quả phân tích và kiểm soát chất lượng trên biểu mẫu SOP',
+      caption: 'Nhập số liệu theo mẫu và chỉ tiêu, kiểm tra cảnh báo kiểm soát chất lượng (QC) rồi lưu nháp hoặc hoàn tất mẻ.',
     },
     {
       type: 'note',
@@ -98,6 +110,12 @@ export const OPERATIONS_ARTICLE_BODIES: Readonly<Record<string, readonly HelpCon
       text: 'Dùng mục Tra cứu kết quả để xem lại mẻ đã hoàn thành và phiếu đã phát hành. Bạn không thể sửa số liệu tại đây.',
     },
     {
+      type: 'image',
+      src: '/assets/help/help-results-entry-vs-view.jpg',
+      alt: 'Biểu mẫu đang nhập số liệu bên trái và phiếu kết quả đã hoàn thành kèm kính lúp bên phải',
+      caption: 'Bạn có thể nhập và lưu số liệu tại Kết Quả Phân Tích. Để xem lại các mẻ đã hoàn thành, hãy sử dụng Tra cứu kết quả.',
+    },
+    {
       type: 'heading',
       id: 'cach-tra-cuu',
       text: 'Cách lọc và mở phiếu kết quả',
@@ -124,6 +142,12 @@ export const OPERATIONS_ARTICLE_BODIES: Readonly<Record<string, readonly HelpCon
     {
       type: 'paragraph',
       text: 'Dùng mã truy xuất để xem lịch sử và các thông tin liên quan đến hồ sơ.',
+    },
+    {
+      type: 'image',
+      src: '/assets/help/help-traceability.jpg',
+      alt: 'Minh họa chuỗi truy xuất nguồn gốc từ mẫu tiếp nhận, hồ sơ, mẻ phân tích đến báo cáo hoàn chỉnh',
+      caption: 'Tra cứu mã truy xuất để theo dõi lịch sử hoạt động và mối liên kết xuyên suốt hồ sơ LIMS.',
     },
     {
       type: 'heading',
@@ -184,6 +208,12 @@ export const OPERATIONS_ARTICLE_BODIES: Readonly<Record<string, readonly HelpCon
     {
       type: 'paragraph',
       text: 'Chọn chức năng phù hợp với công việc của bạn. Các mục có thể khác nhau tùy quyền được cấp.',
+    },
+    {
+      type: 'image',
+      src: '/assets/help/help-document-sop.jpg',
+      alt: 'Minh họa thư viện tài liệu SOP có phiên bản được phê duyệt và lịch sử cập nhật',
+      caption: 'Hướng dẫn trên LIMS hỗ trợ thao tác phần mềm; yêu cầu kỹ thuật luôn tuân theo bản SOP đang có hiệu lực.',
     },
     {
       type: 'heading',

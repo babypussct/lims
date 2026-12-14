@@ -37,25 +37,42 @@ import type { HelpArticleMeta } from '../models/help-article.model';
 
           @if (category(); as cat) {
             <section class="soft-ui-panel rounded-2xl border border-[var(--soft-ui-border)] bg-[var(--soft-ui-panel)] p-5 sm:p-6">
-              <div class="flex items-start gap-3.5 border-b border-[var(--soft-ui-border)] pb-4 mb-4">
-                <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-fuchsia-50 dark:bg-fuchsia-950/40 text-fuchsia-600 dark:text-fuchsia-400">
-                  <i class="fa-solid {{ cat.icon }}" aria-hidden="true"></i>
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--soft-ui-border)] pb-4 mb-4">
+                <div class="flex items-start gap-3.5 min-w-0">
+                  <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-fuchsia-50 dark:bg-fuchsia-950/40 text-fuchsia-600 dark:text-fuchsia-400">
+                    <i class="fa-solid {{ cat.icon }}" aria-hidden="true"></i>
+                  </div>
+                  <div class="min-w-0">
+                    <h1 class="text-lg sm:text-xl font-extrabold text-slate-800 dark:text-slate-100">
+                      {{ cat.title }}
+                    </h1>
+                    <p class="mt-1 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                      {{ cat.description }}
+                    </p>
+                  </div>
                 </div>
-                <div class="min-w-0">
-                  <h1 class="text-lg sm:text-xl font-extrabold text-slate-800 dark:text-slate-100">
-                    {{ cat.title }}
-                  </h1>
-                  <p class="mt-1 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-                    {{ cat.description }}
-                  </p>
-                </div>
+
+                @if (cat.illustration) {
+                  <div class="shrink-0 sm:w-44 overflow-hidden rounded-xl border border-[var(--soft-ui-border)] bg-[var(--soft-ui-panel-subtle)]">
+                    <img
+                      [src]="cat.illustration"
+                      [alt]="cat.illustrationAlt || cat.title"
+                      width="1200"
+                      height="675"
+                      class="aspect-video w-full object-cover block dark:brightness-95"
+                      loading="lazy" />
+                  </div>
+                }
               </div>
 
               <div class="divide-y divide-slate-100 dark:divide-slate-800">
                 @for (article of articles(); track article.id) {
                   <a
                     [routerLink]="['/help/bai-viet', article.slug]"
-                    class="group flex items-start justify-between gap-4 py-3.5 first:pt-1 last:pb-1">
+                    class="group flex items-start justify-between gap-3.5 py-3.5 first:pt-1 last:pb-1">
+                    <span class="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--soft-ui-border)] bg-[var(--soft-ui-panel-subtle)] text-fuchsia-600 dark:text-fuchsia-400 group-hover:bg-fuchsia-50 dark:group-hover:bg-fuchsia-950/40 transition-colors">
+                      <i class="fa-solid {{ article.icon || 'fa-book-open' }} text-xs" aria-hidden="true"></i>
+                    </span>
                     <div class="min-w-0 flex-1">
                       <div class="flex items-center gap-2">
                         <span class="text-sm font-bold text-slate-800 dark:text-slate-100 group-hover:text-fuchsia-600 dark:group-hover:text-fuchsia-400 transition-colors">

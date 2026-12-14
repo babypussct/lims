@@ -17,6 +17,8 @@ export interface HelpCategory {
   title: string;
   description: string;
   icon: string;
+  illustration?: string;
+  illustrationAlt?: string;
   accent: HelpCategoryAccent;
   visibility: HelpVisibility;
   requiredPermissions?: readonly PermissionCode[];

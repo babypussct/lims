@@ -7,6 +7,12 @@ export const PUBLIC_AUTH_ARTICLE_BODIES: Readonly<Record<string, readonly HelpCo
       text: 'Bạn có thể đăng nhập bằng Google, bằng tài khoản LIMS hoặc bằng cách quét mã QR trên điện thoại đã đăng nhập LIMS.',
     },
     {
+      type: 'image',
+      src: '/assets/help/help-hero-lims.jpg',
+      alt: 'Minh họa không gian làm việc số của phòng thí nghiệm trên máy tính và điện thoại',
+      caption: 'LIMS NAFIQPM6 hỗ trợ truy cập thống nhất trên cả máy tính phòng thí nghiệm và điện thoại.',
+    },
+    {
       type: 'heading',
       id: 'chon-thiet-bi',
       text: '1. Chọn thiết bị đăng nhập',
@@ -98,6 +104,12 @@ export const PUBLIC_AUTH_ARTICLE_BODIES: Readonly<Record<string, readonly HelpCo
       text: 'Chọn thẻ Tài khoản nếu bạn đã có mật khẩu LIMS.',
     },
     {
+      type: 'image',
+      src: '/assets/help/help-device-security.jpg',
+      alt: 'Minh họa lựa chọn chế độ bảo mật thiết bị khi đăng nhập bằng tài khoản LIMS',
+      caption: 'Chọn đúng Máy dùng chung hoặc Máy cá nhân ngay bên dưới nút Đăng nhập.',
+    },
+    {
       type: 'heading',
       id: 'cac-buoc-tai-khoan',
       text: 'Các bước thực hiện',
@@ -122,6 +134,12 @@ export const PUBLIC_AUTH_ARTICLE_BODIES: Readonly<Record<string, readonly HelpCo
     {
       type: 'paragraph',
       text: 'Đăng nhập bằng mã QR giúp bạn vào LIMS trên máy tính phòng thí nghiệm nhanh chóng mà không cần nhập mật khẩu trực tiếp trên bàn phím dùng chung.',
+    },
+    {
+      type: 'image',
+      src: '/assets/help/help-qr-login.jpg',
+      alt: 'Minh họa quét mã QR trên màn hình máy tính bằng điện thoại đã đăng nhập LIMS',
+      caption: 'Mở mã QR trên máy tính, quét bằng điện thoại đã đăng nhập LIMS rồi chọn “Đồng ý và đăng nhập”.',
     },
     {
       type: 'heading',
@@ -169,6 +187,12 @@ export const PUBLIC_AUTH_ARTICLE_BODIES: Readonly<Record<string, readonly HelpCo
       text: 'Lựa chọn đúng loại thiết bị giúp bảo vệ dữ liệu kiểm nghiệm và ngăn nguy cơ người dùng ca sau mở nhầm tài khoản của bạn.',
     },
     {
+      type: 'image',
+      src: '/assets/help/help-device-security.jpg',
+      alt: 'Minh họa so sánh chế độ Máy dùng chung có tự đăng xuất sau 30 phút và Máy cá nhân duy trì đăng nhập',
+      caption: 'Trái: Máy dùng chung tại phòng thí nghiệm (tự đăng xuất sau 30 phút). Phải: Máy cá nhân được bảo vệ bằng mật khẩu riêng.',
+    },
+    {
       type: 'heading',
       id: 'so-sanh-hai-che-do',
       text: 'So sánh Máy dùng chung và Máy cá nhân',
@@ -205,6 +229,12 @@ export const PUBLIC_AUTH_ARTICLE_BODIES: Readonly<Record<string, readonly HelpCo
     {
       type: 'paragraph',
       text: 'Nếu có thể truy cập hộp thư đã đăng ký, bạn có thể đặt lại mật khẩu LIMS qua email.',
+    },
+    {
+      type: 'image',
+      src: '/assets/help/help-password-recovery.jpg',
+      alt: 'Minh họa quy trình khôi phục mật khẩu từ yêu cầu đặt lại, nhận thư điện tử đến xác nhận hoàn tất',
+      caption: 'Gửi yêu cầu đặt lại mật khẩu, mở liên kết trong hộp thư đã đăng ký và tạo mật khẩu mới.',
     },
     {
       type: 'heading',

@@ -2,14 +2,14 @@
   "$schema": "./node_modules/@angular/service-worker/config/schema.json",
   "index": "/index.html",
   "appData": {
-    "version": "v26.12.14-b04",
-    "title": "Trung tâm hướng dẫn sử dụng LIMS",
+    "version": "v26.12.14-b05",
+    "title": "Bổ sung hình minh họa trực quan cho Trung tâm hướng dẫn sử dụng",
     "features": [
-      "Chọn Hướng dẫn sử dụng ở cuối trang đăng nhập để tìm cách đăng nhập, cài đặt ứng dụng và xử lý lỗi thường gặp.",
-      "Tra cứu 33 bài viết thuộc 7 danh mục. Các bài nghiệp vụ hiển thị theo quyền của bạn.",
-      "Chọn dấu hỏi trên thanh tiêu đề để đọc hướng dẫn cho màn hình đang mở.",
-      "Tìm bài viết bằng tiếng Việt có dấu, không dấu hoặc từ viết tắt.",
-      "Cập nhật hướng dẫn cài đặt trên điện thoại và máy tính."
+      "Trung tâm hướng dẫn sử dụng có đủ 14 hình minh họa đồng bộ cho 7 danh mục và các bài hướng dẫn nghiệp vụ trọng tâm, giúp tra cứu trực quan và dễ hiểu hơn.",
+      "Bấm trực tiếp vào hình minh họa trong bài viết để phóng to xem rõ chi tiết trên cả máy tính và điện thoại.",
+      "Thêm gợi ý nhanh có biểu tượng ngay đầu trang Trung tâm hướng dẫn để mở nhanh các bài thường dùng theo quyền tài khoản.",
+      "Hỗ trợ phóng to hình minh họa trong bài hướng dẫn và hiển thị thông báo gọn gàng khi đường truyền tải ảnh bị gián đoạn.",
+      "Bổ sung biểu tượng nhận diện riêng cho từng bài hướng dẫn trên trang chủ, danh mục, kết quả tìm kiếm và ngăn trợ giúp nhanh."
     ]
   },
   "assetGroups": [

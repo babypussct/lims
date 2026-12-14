@@ -7,6 +7,12 @@ export const WORKSPACE_ARTICLE_BODIES: Readonly<Record<string, readonly HelpCont
       text: 'Trang Chủ tập hợp việc cần xử lý, mẻ đang thực hiện và lối tắt đến các chức năng bạn thường dùng.',
     },
     {
+      type: 'image',
+      src: '/assets/help/help-hero-lims.jpg',
+      alt: 'Minh họa không gian làm việc trung tâm trên Trang Chủ LIMS',
+      caption: 'Trang Chủ gom việc cần xử lý, mẻ đang dở và các lối tắt thường dùng về một màn hình.',
+    },
+    {
       type: 'heading',
       id: 'cac-khu-vuc-trang-chu',
       text: 'Các mục trên trang chủ',
@@ -67,6 +73,12 @@ export const WORKSPACE_ARTICLE_BODIES: Readonly<Record<string, readonly HelpCont
     {
       type: 'paragraph',
       text: 'Dùng ô tìm kiếm trên thanh tiêu đề để tìm chức năng hoặc dữ liệu mà bạn được phép xem.',
+    },
+    {
+      type: 'image',
+      src: '/assets/help/help-global-search.jpg',
+      alt: 'Minh họa tìm kiếm nhanh hóa chất, chất chuẩn, tài liệu SOP, hồ sơ mẫu và báo cáo trong LIMS',
+      caption: 'Tìm nhanh chức năng, hóa chất, chất chuẩn, quy trình phân tích (SOP) và mã truy xuất từ một ô tìm kiếm duy nhất.',
     },
     {
       type: 'heading',
@@ -197,6 +209,12 @@ export const WORKSPACE_ARTICLE_BODIES: Readonly<Record<string, readonly HelpCont
     {
       type: 'paragraph',
       text: 'Đăng xuất khi kết thúc ca để người dùng máy sau bạn không thể tiếp tục làm việc bằng tài khoản của bạn.',
+    },
+    {
+      type: 'image',
+      src: '/assets/help/help-device-security.jpg',
+      alt: 'Minh họa bảo vệ tài khoản giữa máy dùng chung và thiết bị cá nhân',
+      caption: 'Luôn đăng xuất khi kết thúc ca trên máy dùng chung để bảo vệ tài khoản và dữ liệu kiểm nghiệm.',
     },
     {
       type: 'heading',

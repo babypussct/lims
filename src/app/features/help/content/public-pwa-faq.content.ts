@@ -7,6 +7,12 @@ export const PUBLIC_PWA_FAQ_ARTICLE_BODIES: Readonly<Record<string, readonly Hel
       text: 'Sau khi cài đặt, bạn có thể mở LIMS trong cửa sổ riêng trên máy tính Windows.',
     },
     {
+      type: 'image',
+      src: '/assets/help/help-pwa-devices.jpg',
+      alt: 'Minh họa cài đặt ứng dụng LIMS lên máy tính, máy tính bảng và điện thoại',
+      caption: 'Cài đặt ứng dụng để mở LIMS trong cửa sổ riêng gọn gàng trên máy tính Windows.',
+    },
+    {
       type: 'heading',
       id: 'cai-windows',
       text: 'Các bước cài đặt bằng Chrome hoặc Edge',
@@ -31,6 +37,12 @@ export const PUBLIC_PWA_FAQ_ARTICLE_BODIES: Readonly<Record<string, readonly Hel
     {
       type: 'paragraph',
       text: 'Bạn có thể thêm LIMS vào màn hình chính để mở nhanh trên điện thoại Android.',
+    },
+    {
+      type: 'image',
+      src: '/assets/help/help-pwa-devices.jpg',
+      alt: 'Minh họa thêm biểu tượng ứng dụng LIMS lên màn hình chính điện thoại Android',
+      caption: 'Thêm LIMS vào màn hình chính Android để mở nhanh khi cần quét mã hoặc tra cứu.',
     },
     {
       type: 'heading',
@@ -60,6 +72,12 @@ export const PUBLIC_PWA_FAQ_ARTICLE_BODIES: Readonly<Record<string, readonly Hel
       text: 'Bạn có thể thêm LIMS vào màn hình chính của iPhone hoặc iPad bằng Safari.',
     },
     {
+      type: 'image',
+      src: '/assets/help/help-pwa-devices.jpg',
+      alt: 'Minh họa thêm biểu tượng ứng dụng LIMS lên màn hình chính iPhone và iPad',
+      caption: 'Mở LIMS bằng Safari và thêm vào Màn hình chính để dùng thuận tiện trên iPhone và iPad.',
+    },
+    {
       type: 'heading',
       id: 'cai-ios',
       text: 'Các bước cài đặt trên Safari (iPhone / iPad)',
@@ -85,6 +103,12 @@ export const PUBLIC_PWA_FAQ_ARTICLE_BODIES: Readonly<Record<string, readonly Hel
     {
       type: 'paragraph',
       text: 'Trên máy Mac, bạn có thể ghim LIMS NAFIQPM6 vào thanh Dock bằng Safari hoặc cài ứng dụng bằng Chrome/Edge.',
+    },
+    {
+      type: 'image',
+      src: '/assets/help/help-pwa-devices.jpg',
+      alt: 'Minh họa cài đặt ứng dụng LIMS lên máy tính Mac',
+      caption: 'Ghim LIMS vào thanh Dock bằng Safari hoặc cài đặt qua Chrome, Edge trên macOS.',
     },
     {
       type: 'heading',
@@ -146,6 +170,12 @@ export const PUBLIC_PWA_FAQ_ARTICLE_BODIES: Readonly<Record<string, readonly Hel
       text: 'Chọn câu hỏi phù hợp với tình huống của bạn.',
     },
     {
+      type: 'image',
+      src: '/assets/help/help-account-approval.jpg',
+      alt: 'Minh họa trạng thái tài khoản chờ phê duyệt và được cấp quyền truy cập LIMS',
+      caption: 'Tài khoản mới cần được quản trị viên phê duyệt và gán quyền phù hợp trước khi truy cập.',
+    },
+    {
       type: 'faq',
       items: [
         {
@@ -176,6 +206,12 @@ export const PUBLIC_PWA_FAQ_ARTICLE_BODIES: Readonly<Record<string, readonly Hel
     {
       type: 'paragraph',
       text: 'Tìm thông báo bạn gặp trong bảng dưới đây và làm theo hướng dẫn tương ứng.',
+    },
+    {
+      type: 'image',
+      src: '/assets/help/help-account-approval.jpg',
+      alt: 'Minh họa kiểm tra trạng thái tài khoản và quyền truy cập khi gặp lỗi đăng nhập',
+      caption: 'Đối chiếu tình huống gặp phải để kiểm tra đúng tài khoản, kết nối và quyền truy cập.',
     },
     {
       type: 'heading',

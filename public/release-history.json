@@ -1,5 +1,26 @@
 [
   {
+    "version": "v26.12.14-b05",
+    "date": "14/12/2026",
+    "title": "Bổ sung hình minh họa trực quan cho Trung tâm hướng dẫn sử dụng",
+    "highlights": [
+      "Trung tâm hướng dẫn sử dụng có đủ 14 hình minh họa đồng bộ cho 7 danh mục và các bài hướng dẫn nghiệp vụ trọng tâm, giúp tra cứu trực quan và dễ hiểu hơn.",
+      "Bấm trực tiếp vào hình minh họa trong bài viết để phóng to xem rõ chi tiết trên cả máy tính và điện thoại."
+    ],
+    "features": [
+      "Thêm gợi ý nhanh có biểu tượng ngay đầu trang Trung tâm hướng dẫn để mở nhanh các bài thường dùng theo quyền tài khoản.",
+      "Hỗ trợ phóng to hình minh họa trong bài hướng dẫn và hiển thị thông báo gọn gàng khi đường truyền tải ảnh bị gián đoạn."
+    ],
+    "improvements": [
+      "Bổ sung biểu tượng nhận diện riêng cho từng bài hướng dẫn trên trang chủ, danh mục, kết quả tìm kiếm và ngăn trợ giúp nhanh.",
+      "Thu gọn kích thước hình minh họa trong ngăn trợ giúp nhanh để xem song song các bước thao tác thuận tiện hơn."
+    ],
+    "fixes": [
+      "Khắc phục trường hợp nhấn phím Escape khi đóng ảnh phóng to bên trong ngăn trợ giúp làm đóng luôn cả ngăn trợ giúp."
+    ],
+    "releaseOrder": 26121400005
+  },
+  {
     "version": "v26.12.14-b04",
     "date": "14/12/2026",
     "title": "Trung tâm hướng dẫn sử dụng LIMS",

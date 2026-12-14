@@ -7,6 +7,12 @@ export const STORAGE_ADMIN_ARTICLE_BODIES: Readonly<Record<string, readonly Help
       text: 'Trong Kho Hóa Chất, bạn có thể kiểm tra số lượng còn lại, mức cảnh báo và lịch sử nhập, xuất kho.',
     },
     {
+      type: 'image',
+      src: '/assets/help/help-inventory-standards.jpg',
+      alt: 'Minh họa chai hóa chất, lọ chuẩn có tem mã vạch và kính lúp tra cứu kho',
+      caption: 'Tra cứu tồn kho, kiểm tra định mức cảnh báo và quét mã trên nhãn lọ hóa chất.',
+    },
+    {
       type: 'heading',
       id: 'tra-cuu-va-nhap-xuat',
       text: 'Tra cứu hóa chất trong kho',
@@ -46,6 +52,12 @@ export const STORAGE_ADMIN_ARTICLE_BODIES: Readonly<Record<string, readonly Help
       text: 'Tra cứu từng lô chất chuẩn để kiểm tra hạn sử dụng, vị trí bảo quản và giấy chứng nhận phân tích (CoA).',
     },
     {
+      type: 'image',
+      src: '/assets/help/help-inventory-standards.jpg',
+      alt: 'Minh họa lọ chất chuẩn đối chiếu gắn mã vạch cùng giấy chứng nhận phân tích CoA',
+      caption: 'Tra cứu thông tin lô chất chuẩn, hạn dùng và mở giấy chứng nhận phân tích (CoA) khi có đính kèm.',
+    },
+    {
       type: 'heading',
       id: 'tra-cuu-chuan',
       text: 'Tra cứu và xem chi tiết chất chuẩn',
@@ -79,6 +91,12 @@ export const STORAGE_ADMIN_ARTICLE_BODIES: Readonly<Record<string, readonly Help
       text: 'Tùy quyền được cấp, bạn có thể tạo yêu cầu mượn chất chuẩn, duyệt yêu cầu hoặc xem nhật ký sử dụng.',
     },
     {
+      type: 'image',
+      src: '/assets/help/help-inventory-standards.jpg',
+      alt: 'Minh họa quy trình quản lý, mượn và theo dõi nhật ký sử dụng chất chuẩn',
+      caption: 'Theo dõi rõ ràng yêu cầu mượn chất chuẩn, bước phê duyệt và lịch sử sử dụng.',
+    },
+    {
       type: 'heading',
       id: 'muon-va-duyet-chuan',
       text: 'Quy trình mượn và phê duyệt chất chuẩn',
@@ -98,6 +116,12 @@ export const STORAGE_ADMIN_ARTICLE_BODIES: Readonly<Record<string, readonly Help
     {
       type: 'paragraph',
       text: 'Bạn có thể xem phiếu giao nhận mẫu và lịch trực trong nhóm Tổng quan. Mục Quản Lý Yêu Cầu nằm trong nhóm Quản trị.',
+    },
+    {
+      type: 'image',
+      src: '/assets/help/help-sample-handover.jpg',
+      alt: 'Minh họa khay mẫu, phiếu giao nhận mẫu và thư mục hồ sơ được xác nhận',
+      caption: 'Quản lý tập trung phiếu giao nhận mẫu, hồ sơ yêu cầu và lịch trực phòng thí nghiệm.',
     },
     {
       type: 'heading',
@@ -137,6 +161,12 @@ export const STORAGE_ADMIN_ARTICLE_BODIES: Readonly<Record<string, readonly Help
       text: 'Mở Tổng Quan để xem tình hình hoạt động của phòng thí nghiệm. Dùng Báo Cáo để xem số liệu theo khoảng thời gian.',
     },
     {
+      type: 'image',
+      src: '/assets/help/help-reports-analytics.jpg',
+      alt: 'Minh họa màn hình báo cáo tổng hợp với biểu đồ cột, đường xu hướng, lịch chọn ngày và phiếu xác nhận',
+      caption: 'Chọn khoảng thời gian phù hợp để theo dõi biểu đồ và số liệu tổng hợp của phòng thí nghiệm.',
+    },
+    {
       type: 'heading',
       id: 'loc-khoang-ngay',
       text: 'Sử dụng bộ lọc khoảng ngày',
@@ -163,6 +193,12 @@ export const STORAGE_ADMIN_ARTICLE_BODIES: Readonly<Record<string, readonly Help
     {
       type: 'paragraph',
       text: 'Trong phần cài đặt, chọn nhóm phù hợp với công việc cần thực hiện. Các mục có thể khác nhau tùy quyền của bạn.',
+    },
+    {
+      type: 'image',
+      src: '/assets/help/help-account-approval.jpg',
+      alt: 'Minh họa quản lý phê duyệt tài khoản, phân quyền và cấu hình hệ thống LIMS',
+      caption: 'Khu vực cài đặt chỉ hiển thị những nhóm quản trị phù hợp với quyền tài khoản của bạn.',
     },
     {
       type: 'heading',

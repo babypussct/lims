@@ -24,11 +24,16 @@ describe('Help Center architecture, lazy loading, public shell, and accessibilit
   it('reuses AppModalShell drawer placement for contextual help without custom fullscreen overlays', () => {
     const drawer = read('./components/help-context-drawer.component.ts');
     const modalShell = read('../../shared/components/ui/modal-shell/modal-shell.component.ts');
+    const modalA11y = read('../../shared/directives/modal-a11y.directive.ts');
+    const renderer = read('./components/help-article-content.component.ts');
 
     assert.match(drawer, /<app-modal-shell[\s\S]*?placement="drawer"/);
     assert.doesNotMatch(drawer, /fixed[^\n]*inset-0/);
+    assert.match(drawer, /\[compact\]="true"/, 'Drawer must render illustrations in compact height mode');
     assert.match(modalShell, /placement\s*=\s*input<AppModalPlacement>\('center'\)/);
     assert.match(drawer, /openInlineArticle\(/, 'Drawer must support inline reading to preserve unsaved form state');
+    assert.match(modalA11y, /event\.key === 'Escape'[\s\S]*?event\.stopPropagation\(\)/, 'Escape inside nested zoom modal must not also close the parent Help drawer');
+    assert.match(renderer, /markImageFailed\(/, 'Help article images must handle load failures gracefully without leaking paths');
   });
 
   it('exposes the contextual ? button on AppHeader and Help Center link in profile menu', () => {

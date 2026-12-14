@@ -83,7 +83,7 @@ let nextHelpSearchId = 0;
                 [class.hover:bg-slate-50]="i !== activeIndex()"
                 [class.dark:hover:bg-slate-800/70]="i !== activeIndex()">
                 <span class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--soft-ui-panel-subtle)] text-fuchsia-600 dark:text-fuchsia-400">
-                  <i class="fa-solid fa-book-open text-[11px]" aria-hidden="true"></i>
+                  <i class="fa-solid {{ item.article.icon || 'fa-book-open' }} text-[11px]" aria-hidden="true"></i>
                 </span>
                 <div class="min-w-0 flex-1">
                   <div class="flex items-center gap-2">

@@ -1,12 +1,13 @@
 import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import type { HelpContentBlock } from '../models/help-content-block.model';
+import { AppModalShellComponent } from '../../../shared/components/ui/modal-shell/modal-shell.component';
+import type { HelpContentBlock, HelpImageBlock } from '../models/help-content-block.model';
 
 @Component({
   selector: 'app-help-article-content',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule],
+  imports: [CommonModule, AppModalShellComponent],
   template: `
     <div class="space-y-4 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
       @for (block of blocks(); track $index; let blockIdx = $index) {
@@ -169,11 +170,38 @@ import type { HelpContentBlock } from '../models/help-content-block.model';
           }
 
           @case ('image') {
-            <figure class="overflow-hidden rounded-2xl border border-[var(--soft-ui-border)] bg-[var(--soft-ui-panel-subtle)]">
-              <img [src]="block.src" [alt]="block.alt" class="w-full h-auto block" loading="lazy" />
+            <figure class="group overflow-hidden rounded-2xl border border-[var(--soft-ui-border)] bg-[var(--soft-ui-panel-subtle)] shadow-soft-sm">
+              @if (hasImageFailed(block.src)) {
+                <div class="flex flex-col items-center justify-center gap-2 px-4 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                  <i class="fa-regular fa-image text-xl text-slate-400 dark:text-slate-500" aria-hidden="true"></i>
+                  <span>Không thể tải hình ảnh lúc này.</span>
+                </div>
+              } @else {
+                <button
+                  type="button"
+                  (click)="zoomedImage.set(block)"
+                  [attr.aria-label]="'Phóng to: ' + block.alt"
+                  class="relative block w-full overflow-hidden text-left cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fuchsia-500">
+                  <img
+                    [src]="block.src"
+                    [alt]="block.alt"
+                    width="1200"
+                    height="675"
+                    (error)="markImageFailed(block.src)"
+                    class="aspect-video w-full object-cover block transition-transform duration-300 group-hover:scale-[1.015] dark:brightness-95"
+                    [class.max-h-[160px]]="compact()"
+                    [class.max-h-[380px]]="!compact()"
+                    loading="lazy" />
+                  <span class="pointer-events-none absolute right-3 top-3 inline-flex items-center gap-1.5 rounded-xl bg-white/90 dark:bg-slate-900/90 border border-[var(--soft-ui-border)] px-2.5 py-1 text-[11px] font-bold text-slate-600 dark:text-slate-200 shadow-soft-sm opacity-90 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                    <i class="fa-solid fa-magnifying-glass-plus text-[10px] text-fuchsia-600 dark:text-fuchsia-400" aria-hidden="true"></i>
+                    <span>Phóng to</span>
+                  </span>
+                </button>
+              }
               @if (block.caption) {
-                <figcaption class="px-3.5 py-2 text-[11px] text-slate-500 dark:text-slate-400">
-                  {{ block.caption }}
+                <figcaption class="flex items-start gap-2 border-t border-[var(--soft-ui-border)] bg-white/70 dark:bg-slate-900/40 px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400">
+                  <i class="fa-regular fa-image mt-0.5 shrink-0 text-fuchsia-500 dark:text-fuchsia-400" aria-hidden="true"></i>
+                  <span>{{ block.caption }}</span>
                 </figcaption>
               }
             </figure>
@@ -181,13 +209,58 @@ import type { HelpContentBlock } from '../models/help-content-block.model';
         }
       }
     </div>
+
+    @if (zoomedImage(); as preview) {
+      <app-modal-shell
+        title="Xem hình minh họa"
+        [description]="preview.caption || preview.alt"
+        size="xl"
+        [showFooter]="true"
+        (closed)="zoomedImage.set(null)">
+        <div modalBody class="flex flex-col items-center justify-center gap-3">
+          <img
+            [src]="preview.src"
+            [alt]="preview.alt"
+            width="1200"
+            height="675"
+            (error)="markImageFailed(preview.src); zoomedImage.set(null)"
+            class="max-h-[70dvh] max-w-full w-auto h-auto object-contain rounded-xl border border-[var(--soft-ui-border)] shadow-soft-md dark:brightness-95" />
+          @if (preview.caption) {
+            <p class="text-center text-xs text-slate-500 dark:text-slate-400 max-w-2xl">
+              {{ preview.caption }}
+            </p>
+          }
+        </div>
+        <div modalFooter class="w-full flex items-center justify-end">
+          <button
+            type="button"
+            (click)="zoomedImage.set(null)"
+            class="rounded-xl bg-slate-900 hover:bg-slate-800 text-white dark:bg-slate-100 dark:hover:bg-white dark:text-slate-900 px-5 py-2 text-xs font-bold transition-colors cursor-pointer">
+            Đóng
+          </button>
+        </div>
+      </app-modal-shell>
+    }
   `,
 })
 export class HelpArticleContentComponent {
   blocks = input.required<readonly HelpContentBlock[]>();
+  compact = input(false);
   actionClicked = output<string>();
 
+  readonly zoomedImage = signal<HelpImageBlock | null>(null);
+  private readonly failedImageSrcs = signal<ReadonlySet<string>>(new Set());
   private readonly openFaqKeys = signal<ReadonlySet<string>>(new Set(['0-0']));
+
+  hasImageFailed(src: string): boolean {
+    return this.failedImageSrcs().has(src);
+  }
+
+  markImageFailed(src: string): void {
+    const next = new Set(this.failedImageSrcs());
+    next.add(src);
+    this.failedImageSrcs.set(next);
+  }
 
   isFaqOpen(key: string): boolean {
     return this.openFaqKeys().has(key);

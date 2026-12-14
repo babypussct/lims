@@ -20,6 +20,7 @@ export interface HelpArticleMeta {
   slug: string;
   title: string;
   summary: string;
+  icon?: string;
   categoryId: string;
   moduleId?: string;
   chunkId: HelpContentChunkId;
