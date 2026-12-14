@@ -454,7 +454,7 @@ export function computeScanProgress(
     remainingDays,
     percent,
     isExhausted: false,
-    summaryLabel: `Đã kiểm tra hết ${checkedDays}/${totalDays} ngày`,
+    summaryLabel: `Đã kiểm tra ${checkedDays}/${totalDays} ngày`,
     detailLabel: checkedDays > 0
       ? `Xong ${formatVnDateDisplay(scan.checkedFrom)} – ${formatVnDateDisplay(scan.to)} · Còn ${formatVnDateDisplay(scan.from)} – ${remainingTarget}`
       : `Đang quét từ ${remainingTarget} về ${formatVnDateDisplay(scan.from)} (ngày có nhiều mẻ có thể cần nhiều lượt quét)`,

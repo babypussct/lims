@@ -137,6 +137,18 @@ test('scan progress computes checked days strictly and returns indeterminate whe
   assert.equal(done.checkedDays, 10);
   assert.equal(done.percent, 100);
   assert.equal(done.isExhausted, true);
+  assert.equal(done.summaryLabel, 'Đã kiểm tra hết 10/10 ngày');
+});
+
+test('a partial 30-day scan reports progress without claiming completion', () => {
+  const progress = computeScanProgress(
+    { from: '2026-11-13', to: '2026-12-12', checkedFrom: '2026-12-10', remainingTo: '2026-12-09' },
+    true
+  );
+  assert.equal(progress.summaryLabel, 'Đã kiểm tra 3/30 ngày');
+  assert.equal(progress.remainingDays, 27);
+  assert.equal(progress.percent, 10);
+  assert.equal(progress.isExhausted, false);
 });
 
 test('warnings split keeps READ_BUDGET separate from integrity warnings and QC_UNVERIFIED separate from results', () => {

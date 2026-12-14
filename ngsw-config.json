@@ -2,12 +2,13 @@
   "$schema": "./node_modules/@angular/service-worker/config/schema.json",
   "index": "/index.html",
   "appData": {
-    "version": "v26.12.12-b02",
-    "title": "Tối ưu bố cục thanh tìm kiếm Tra cứu kết quả trên màn hình laptop",
+    "version": "v26.12.14-b01",
+    "title": "Hiển thị lịch chọn ngày phía trên tiêu đề SOP",
     "features": [
-      "Ô nhập từ khóa và nút Tìm kiếm trong Tra cứu kết quả luôn rộng rãi, dễ thao tác ngay cả khi mở rộng thanh điều hướng trên màn hình laptop.",
-      "Tách hàng chọn khoảng ngày hiệu lực ra dòng riêng dưới ô tìm kiếm chính để các nút không bị chèn ép hay xuống dòng ở màn hình kích thước vừa.",
-      "Khắc phục tình trạng ô tìm kiếm bị thu hẹp và nút Tìm kiếm bị ngắt 2 dòng trên màn hình laptop khi mở thanh menu bên trái."
+      "Khi nhập kết quả phân tích, bạn có thể chọn ngày mà không bị tiêu đề SOP che lịch.",
+      "Lịch tự điều chỉnh vị trí theo khoảng trống trên màn hình khi mở và khi cuộn trang.",
+      "Sửa lỗi lịch chọn ngày bị che trong biểu mẫu kết quả phân tích.",
+      "Tra cứu kết quả chỉ báo đã kiểm tra hết khi đã quét xong toàn bộ khoảng ngày."
     ]
   },
   "assetGroups": [

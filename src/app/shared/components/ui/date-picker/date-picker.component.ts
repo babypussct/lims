@@ -2,6 +2,7 @@ import {
   Component,
   ElementRef,
   HostListener,
+  ViewChild,
   computed,
   effect,
   forwardRef,
@@ -146,6 +147,13 @@ export function resolveDatePickerPopoverPosition(
   return { alignment, offsetX: clampedLeft - anchoredLeft };
 }
 
+export function resolveCalendarTop(anchor: Pick<DOMRect, 'top' | 'bottom'>, height: number, top: number, bottom: number): number {
+  const below = anchor.bottom + 6;
+  const above = anchor.top - 6;
+  const y = below + height <= bottom || bottom - below >= above - top ? below : above - height;
+  return Math.max(top, Math.min(y, bottom - height));
+}
+
 @Component({
   selector: 'app-date-picker',
   standalone: true,
@@ -165,6 +173,17 @@ export function resolveDatePickerPopoverPosition(
   host: {
     class: 'block relative'
   },
+  styles: [`
+    [popover]:popover-open {
+      position: fixed;
+      inset: var(--calendar-top) auto auto var(--calendar-left) !important;
+      margin: 0;
+      max-height: var(--calendar-height);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      color: inherit;
+    }
+  `],
   template: `
     <div class="w-full flex flex-col gap-1">
       @if (label()) {
@@ -280,6 +299,8 @@ export function resolveDatePickerPopoverPosition(
       <!-- Soft UI Popover -->
       @if (isOpen()) {
         <div
+          #calendarPanel
+          popover="manual"
           [id]="popoverId()"
           class="absolute top-full mt-1.5 z-50 box-border bg-white dark:bg-slate-800 rounded-2xl shadow-soft-xl border border-slate-200/80 dark:border-slate-700 p-3 min-w-0 max-w-[calc(100vw-1.5rem)] animate-fade-in select-none"
           style="width: min(310px, calc(100vw - 1.5rem));"
@@ -404,6 +425,52 @@ export function resolveDatePickerPopoverPosition(
 export class AppDatePickerComponent implements ControlValueAccessor, Validator {
   private static nextId = 0;
   private elementRef = inject(ElementRef);
+  private detachCalendar?: () => void;
+
+  @ViewChild('calendarPanel')
+  set calendarPanel(ref: ElementRef<HTMLElement> | undefined) {
+    this.detachCalendar?.();
+    this.detachCalendar = undefined;
+    const panel = ref?.nativeElement;
+    // Keep the original absolute layout on browsers without the Popover API.
+    if (!panel?.isConnected || !panel.showPopover) return;
+    const anchor = this.elementRef.nativeElement.querySelector('[data-date-picker-trigger]')?.parentElement;
+    if (!anchor) return;
+    const viewport = window.visualViewport;
+    const position = () => {
+      const rect = anchor.getBoundingClientRect();
+      const margin = DATE_PICKER_ALIGNMENT_MARGIN;
+      const top = (viewport?.offsetTop ?? 0) + margin;
+      const left = (viewport?.offsetLeft ?? 0) + margin;
+      const bottom = top + (viewport?.height ?? window.innerHeight) - 2 * margin;
+      const right = left + (viewport?.width ?? window.innerWidth) - 2 * margin;
+      const height = Math.min(panel.scrollHeight + 2, bottom - top);
+      const x = this.effectiveAlign() === 'right' ? rect.right - panel.offsetWidth : rect.left;
+      panel.style.setProperty('--calendar-height', (bottom - top) + 'px');
+      panel.style.setProperty('--calendar-top', resolveCalendarTop(rect, height, top, bottom) + 'px');
+      panel.style.setProperty('--calendar-left', Math.max(left, Math.min(x, right - panel.offsetWidth)) + 'px');
+    };
+    panel.showPopover();
+    position();
+    const observer = new ResizeObserver(position);
+    observer.observe(panel);
+    observer.observe(anchor);
+    window.addEventListener('scroll', position, true);
+    window.addEventListener('resize', position);
+    viewport?.addEventListener('resize', position);
+    viewport?.addEventListener('scroll', position);
+    this.detachCalendar = () => {
+      observer.disconnect();
+      window.removeEventListener('scroll', position, true);
+      window.removeEventListener('resize', position);
+      viewport?.removeEventListener('resize', position);
+      viewport?.removeEventListener('scroll', position);
+    };
+  }
+
+  ngOnDestroy(): void {
+    this.detachCalendar?.();
+  }
   private readonly generatedInputId = `datepicker-${++AppDatePickerComponent.nextId}`;
 
   // Model & Inputs

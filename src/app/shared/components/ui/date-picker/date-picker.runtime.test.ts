@@ -13,6 +13,7 @@ import {
 } from '@angular/core';
 import {
   AppDatePickerComponent,
+  resolveCalendarTop,
   resolveDatePickerAlignment,
   resolveDatePickerPopoverPosition
 } from './date-picker.component';
@@ -48,6 +49,12 @@ function createDatePickerInstance() {
 }
 
 describe('AppDatePickerComponent runtime behavior', () => {
+  it('opens below or above the field and keeps the calendar title visible in a short viewport', () => {
+    assert.equal(resolveCalendarTop({ top: 80, bottom: 120 }, 360, 12, 756), 126);
+    assert.equal(resolveCalendarTop({ top: 650, bottom: 690 }, 360, 12, 756), 284);
+    assert.equal(resolveCalendarTop({ top: 220, bottom: 260 }, 360, 64, 380), 64);
+  });
+
   it('keeps the calendar inside the viewport by resolving explicit and automatic alignment', () => {
     assert.equal(resolveDatePickerAlignment('left', { left: 240, right: 376 }, 393), 'left');
     assert.equal(resolveDatePickerAlignment('right', { left: 0, right: 136 }, 393), 'right');

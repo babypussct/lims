@@ -2,7 +2,26 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.12-b02
+## Phiên bản hiện tại: v26.12.14-b01
+
+### v26.12.14-b01
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Khi nhập kết quả phân tích, bạn có thể chọn ngày mà không bị tiêu đề SOP che lịch.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Lịch tự điều chỉnh vị trí theo khoảng trống trên màn hình khi mở và khi cuộn trang.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Sửa lỗi lịch chọn ngày bị che trong biểu mẫu kết quả phân tích.
+- Tra cứu kết quả chỉ báo đã kiểm tra hết khi đã quét xong toàn bộ khoảng ngày.
 
 ### v26.12.12-b02
 
