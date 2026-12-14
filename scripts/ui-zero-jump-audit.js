@@ -1793,7 +1793,7 @@ async function run() {
     await client.eval(`
       (async () => {
         const tabs = Array.from(document.querySelectorAll('app-login button'));
-        const accountTab = tabs.find(b => b.textContent.includes('Tài Khoản'));
+        const accountTab = tabs.find(b => /tài khoản/i.test(b.textContent || ''));
         if (accountTab) accountTab.click();
         await new Promise(r => setTimeout(r, 400));
 

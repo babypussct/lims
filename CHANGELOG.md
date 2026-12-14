@@ -2,7 +2,26 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.14-b01
+## Phiên bản hiện tại: v26.12.14-b02
+
+### v26.12.14-b02
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Chọn Hiển thị mã QR để đăng nhập bằng điện thoại mà vẫn giữ nguyên thông tin đã nhập.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Hai thẻ Google và Tài khoản dùng chung lựa chọn thiết bị. Trên điện thoại, mã QR nằm dưới biểu mẫu đăng nhập.
+- Hướng dẫn cài đặt LIMS hiển thị các bước theo thiết bị và hỗ trợ giao diện tối.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Loại bỏ phần đăng nhập QR trùng lặp và ngăn phản hồi của phiên cũ ghi đè lên mã mới.
 
 ### v26.12.14-b01
 

@@ -58,10 +58,10 @@ describe('auth/public shared UI primitive integration', () => {
   it('uses a single unified segmented control (radiogroup) for device mode in login', () => {
     const source = read('./login.component.ts');
 
-    // Contract: Encapsulated into a single ng-template and rendered at 3 mutually exclusive tab outlets
+    // Contract: Encapsulated into a single ng-template and rendered at 2 mutually exclusive tab outlets
     assert.match(source, /<ng-template\s+#deviceModeSwitch>/, 'Login must declare reusable <ng-template #deviceModeSwitch>');
     const outletMatches = source.match(/ngTemplateOutlet="deviceModeSwitch"/g);
-    assert.equal(outletMatches?.length, 3, 'deviceModeSwitch should be rendered in 3 tabs (Google, Password, QR)');
+    assert.equal(outletMatches?.length, 2, 'Google and password share one device selector');
 
     // Contract: Exactly one radiogroup instance and no boolean switch role
     const radiogroupMatches = source.match(/role="radiogroup"/g);
@@ -91,15 +91,52 @@ describe('auth/public shared UI primitive integration', () => {
     assert.doesNotMatch(source, /toggleRememberSession\(/);
   });
 
-  it('keeps the login shell constrained to the mobile viewport without horizontal clipping', () => {
+  it('keeps the login Bento portal synced with Soft UI and constrained to the mobile viewport without horizontal clipping', () => {
     const source = read('./login.component.ts');
 
-    assert.match(source, /w-\[calc\(100vw-2rem\)\]\s+sm:w-full\s+min-w-0\s+max-w-\[420px\]/);
+    assert.match(source, /bg-\[var\(--soft-ui-app-bg\)\]/);
+    assert.match(source, /soft-ui-panel/);
+    assert.match(source, /bg-gradient-soft/);
+    assert.match(source, /w-\[calc\(100vw-2rem\)\]\s+sm:w-full\s+min-w-0\s+max-w-\[440px\]\s+lg:max-w-\[960px\]/);
+    assert.match(source, /grid\s+grid-cols-1\s+lg:grid-cols-12/);
     assert.match(source, /w-full\s+min-w-0\s+max-w-full[^\n]*p-5\s+sm:p-8/);
     assert.match(source, /w-full\s+min-w-0\s+overflow-hidden[^\n]*shadow-inner[^\n]*h-10/);
     assert.match(source, /role="radiogroup"[\s\S]*?w-full\s+min-w-0\s+overflow-hidden/);
 
     const tabButtons = source.match(/class="flex-1 min-w-0 py-1\.5 text-center text-xs font-bold/g);
-    assert.equal(tabButtons?.length, 3, 'All three login tabs must be allowed to shrink on narrow screens');
+    assert.equal(tabButtons?.length, 2, 'Both login tabs must be allowed to shrink on narrow screens');
+  });
+
+  it('enforces refined login copy, accurate mobile/desktop session policy, unified QR states, and keyboard accessibility', () => {
+    const source = read('./login.component.ts');
+
+    // Consistent Vietnamese device terminology & accurate mobile/desktop idle policy
+    assert.match(source, /Thiết bị đăng nhập/);
+    assert.match(source, /Máy dùng chung/);
+    assert.match(source, /Máy cá nhân/);
+    assert.match(source, /30 phút không hoạt động/);
+    assert.match(source, /Hãy đăng xuất sau khi sử dụng thiết bị dùng chung/);
+    assert.match(source, /isMobileIdleExempt/);
+    assert.doesNotMatch(source, /TỰ THOÁT|30P|ISO 17025|1 chạm/);
+
+    // QR is a single on-demand card outside the two sign-in tabs.
+    assert.doesNotMatch(source, /login-tab-qr|switchMode\('qr'\)/);
+    assert.equal(source.split('<canvas #qrCanvas').length - 1, 1);
+    assert.match(source, /lg:col-span-5[\s\S]*@if \(qrOpen\(\)\)[\s\S]*#qrCanvas[\s\S]*Hiển thị mã QR/);
+    assert.equal(source.split('(click)="toggleQr()"').length - 1, 1);
+    assert.match(source, /clearTimeout.*this.qrStartTimer/);
+    assert.match(source, /type QrSessionStatus = 'creating' \| 'waiting' \| 'scanned' \| 'approved' \| 'expired' \| 'error'/);
+    assert.match(source, /readonly qrViewState = computed/);
+
+    // Accessible tablist/tab/tabpanel semantics and keyboard-accessible password toggle
+    assert.match(source, /role="tablist"/);
+    assert.match(source, /role="tab"/);
+    assert.match(source, /role="tabpanel"/);
+    assert.match(source, /handleModeKeyNav\(/);
+    assert.doesNotMatch(source, /showPassword\.set\(!showPassword\(\)\)[^>]*tabindex="-1"/);
+
+    // Exactly one PWA install prompt mounted in the login portal
+    const pwaPromptMatches = source.match(/<app-pwa-install-prompt><\/app-pwa-install-prompt>/g);
+    assert.equal(pwaPromptMatches?.length, 1, 'Login should mount a single <app-pwa-install-prompt> instance');
   });
 });

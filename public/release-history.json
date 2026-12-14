@@ -1,5 +1,22 @@
 [
   {
+    "version": "v26.12.14-b02",
+    "date": "14/12/2026",
+    "title": "Đăng nhập bằng mã QR ngay bên cạnh biểu mẫu",
+    "highlights": [
+      "Chọn Hiển thị mã QR để đăng nhập bằng điện thoại mà vẫn giữ nguyên thông tin đã nhập."
+    ],
+    "features": [],
+    "improvements": [
+      "Hai thẻ Google và Tài khoản dùng chung lựa chọn thiết bị. Trên điện thoại, mã QR nằm dưới biểu mẫu đăng nhập.",
+      "Hướng dẫn cài đặt LIMS hiển thị các bước theo thiết bị và hỗ trợ giao diện tối."
+    ],
+    "fixes": [
+      "Loại bỏ phần đăng nhập QR trùng lặp và ngăn phản hồi của phiên cũ ghi đè lên mã mới."
+    ],
+    "releaseOrder": 26121400002
+  },
+  {
     "version": "v26.12.14-b01",
     "date": "14/12/2026",
     "title": "Hiển thị lịch chọn ngày phía trên tiêu đề SOP",
