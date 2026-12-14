@@ -64,11 +64,11 @@ type QrSessionStatus = 'creating' | 'waiting' | 'scanned' | 'approved' | 'expire
                       </div>
                     </div>
 
-                    <!-- Compact Mobile Theme Toggle -->
+                    <!-- Theme toggle -->
                     <button type="button"
                             (click)="state.toggleDarkMode()"
                             [attr.aria-label]="state.darkMode() ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'"
-                            class="sm:hidden shrink-0 w-9 h-9 rounded-xl bg-[var(--soft-ui-panel-subtle)] border border-[var(--soft-ui-border)] flex items-center justify-center text-slate-500 dark:text-slate-300 hover:text-gray-700 dark:hover:text-white transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-fuchsia-500 focus-visible:outline-none">
+                            class="shrink-0 w-9 h-9 rounded-xl bg-[var(--soft-ui-panel-subtle)] border border-[var(--soft-ui-border)] flex items-center justify-center text-slate-500 dark:text-slate-300 hover:text-gray-700 dark:hover:text-white transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-fuchsia-500 focus-visible:outline-none">
                       <i class="fa-solid text-xs"
                          [class.fa-sun]="state.darkMode()"
                          [class.text-amber-400]="state.darkMode()"
@@ -289,9 +289,6 @@ type QrSessionStatus = 'creating' | 'waiting' | 'scanned' | 'approved' | 'expire
                   <!-- TABPANEL: GOOGLE (PRIMARY) -->
                   @if (mode() === 'google') {
                     <div id="login-panel-google" role="tabpanel" aria-labelledby="login-tab-google" class="relative z-10 space-y-5">
-                      <div>
-                        <ng-container *ngTemplateOutlet="deviceModeSwitch"></ng-container>
-                      </div>
 
                       <button type="button" (click)="loginGoogle()" [disabled]="isLoading()"
                               class="w-full min-h-[50px] py-3.5 px-4 bg-gradient-soft hover:opacity-95 text-white rounded-xl font-bold text-[15px] shadow-[0_6px_16px_-4px_rgba(203,12,159,0.38)] hover:shadow-[0_10px_22px_-6px_rgba(203,12,159,0.48)] hover:-translate-y-px transition-all flex items-center justify-center gap-3 active:scale-[0.99] disabled:opacity-70 disabled:cursor-not-allowed disabled:transform-none cursor-pointer focus-visible:ring-2 focus-visible:ring-fuchsia-500 focus-visible:ring-offset-2 focus-visible:outline-none">
@@ -394,9 +391,6 @@ type QrSessionStatus = 'creating' | 'waiting' | 'scanned' | 'approved' | 'expire
                           </div>
                         }
 
-                        <div class="pt-0.5">
-                          <ng-container *ngTemplateOutlet="deviceModeSwitch"></ng-container>
-                        </div>
 
                         <button type="button" (click)="login()" [disabled]="isLoading()"
                                 class="w-full min-h-[50px] py-3.5 bg-gradient-soft hover:opacity-95 text-white rounded-xl font-bold text-[15px] shadow-[0_6px_16px_-4px_rgba(203,12,159,0.38)] hover:shadow-[0_10px_22px_-6px_rgba(203,12,159,0.48)] hover:-translate-y-px transition-all active:scale-[0.99] disabled:opacity-70 disabled:cursor-not-allowed disabled:transform-none flex items-center justify-center gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-fuchsia-500 focus-visible:ring-offset-2 focus-visible:outline-none">
@@ -410,42 +404,31 @@ type QrSessionStatus = 'creating' | 'waiting' | 'scanned' | 'approved' | 'expire
                       </div>
                     </div>
                   }
-                </div>
-              </div>
 
-              <!-- Calm Bottom Strip (Desktop & Tablet) -->
-              <div class="hidden sm:flex px-8 py-3 border-t border-[var(--soft-ui-border)] bg-[var(--soft-ui-panel-subtle)]/65 items-center justify-between gap-2 text-[12px] font-medium text-slate-500 dark:text-slate-400">
-                <span>Sử dụng nội bộ</span>
-                <button type="button"
-                        (click)="state.toggleDarkMode()"
-                        [attr.aria-label]="state.darkMode() ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'"
-                        class="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--soft-ui-panel)] hover:bg-white dark:hover:bg-slate-800 border border-[var(--soft-ui-border)] text-[12px] font-semibold text-slate-600 dark:text-slate-200 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-fuchsia-500 focus-visible:outline-none">
-                  <i class="fa-solid text-[11px]"
-                     [class.fa-sun]="state.darkMode()"
-                     [class.text-amber-400]="state.darkMode()"
-                     [class.fa-moon]="!state.darkMode()"
-                     [class.text-slate-500]="!state.darkMode()"
-                     aria-hidden="true"></i>
-                  <span>{{ state.darkMode() ? 'Giao diện sáng' : 'Giao diện tối' }}</span>
-                </button>
+                  <div class="mt-5 pt-4 border-t border-[var(--soft-ui-border)]">
+                    <ng-container *ngTemplateOutlet="deviceModeSwitch"></ng-container>
+                  </div>
+                </div>
               </div>
             </div>
 
             <!-- BENTO SECONDARY COLUMN (5 cols on desktop): QR, Google linking and system information -->
             <div class="lg:col-span-5 flex flex-col gap-4 min-w-0">
 
-              <section aria-label="Đăng nhập bằng mã QR" class="soft-ui-panel rounded-2xl border border-[var(--soft-ui-border)] bg-[var(--soft-ui-panel)] p-4 sm:p-5 flex flex-col gap-4">
-                <h2 class="flex items-center gap-2 text-sm font-bold text-gray-700 dark:text-slate-100">
-                  <i class="fa-solid fa-qrcode text-fuchsia-600 dark:text-fuchsia-400" aria-hidden="true"></i>
-                  Đăng nhập bằng mã QR
-                </h2>
-                <p class="text-slate-600 dark:text-slate-300 text-[13px] leading-relaxed">
-                  @if (isMobileIdleExempt()) {
-                    Dùng thiết bị khác đã đăng nhập LIMS để quét mã và xác nhận đăng nhập.
-                  } @else {
-                    Mở LIMS trên điện thoại, quét mã và xác nhận đăng nhập.
-                  }
-                </p>
+              <section aria-label="Đăng nhập bằng mã QR" class="soft-ui-panel rounded-2xl border border-[var(--soft-ui-border)] bg-[var(--soft-ui-panel)] p-4 sm:p-5 flex flex-col gap-4 lg:flex-1 lg:justify-center">
+                <div class="space-y-1.5">
+                  <h2 class="flex items-center gap-2 text-sm font-bold text-gray-700 dark:text-slate-100">
+                    <i class="fa-solid fa-qrcode text-fuchsia-600 dark:text-fuchsia-400" aria-hidden="true"></i>
+                    Đăng nhập bằng mã QR
+                  </h2>
+                  <p class="text-slate-600 dark:text-slate-300 text-[13px] leading-relaxed">
+                    @if (isMobileIdleExempt()) {
+                      Dùng thiết bị khác đã đăng nhập LIMS để quét mã và xác nhận đăng nhập.
+                    } @else {
+                      Mở LIMS trên điện thoại, quét mã và xác nhận đăng nhập.
+                    }
+                  </p>
+                </div>
                 @if (qrOpen()) {
                 <div id="login-qr" class="flex flex-col items-center text-center gap-3">
                   <div class="bg-white dark:bg-slate-900 p-3 rounded-2xl shadow-soft-md border border-slate-200/80 dark:border-slate-700 relative w-56 h-56 sm:w-60 sm:h-60 mx-auto flex items-center justify-center overflow-hidden">
@@ -506,7 +489,7 @@ type QrSessionStatus = 'creating' | 'waiting' | 'scanned' | 'approved' | 'expire
                 }
                 <button type="button" (click)="toggleQr()" [attr.aria-expanded]="qrOpen()"
                         [disabled]="isLoading() || isLinkLoading() || (qrOpen() && qrStatus() === 'approved')"
-                        class="w-full min-h-[44px] rounded-xl border border-[var(--soft-ui-border)] bg-[var(--soft-ui-panel-subtle)] text-sm font-semibold text-fuchsia-700 dark:text-fuchsia-300 hover:shadow-soft-sm cursor-pointer disabled:opacity-50">
+                        class="w-full min-h-[44px] rounded-xl border border-[var(--soft-ui-border)] bg-[var(--soft-ui-panel-subtle)] text-sm font-semibold text-fuchsia-700 dark:text-fuchsia-300 hover:shadow-soft-sm cursor-pointer disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-fuchsia-500 focus-visible:outline-none">
                   {{ qrOpen() ? 'Đóng mã QR' : 'Hiển thị mã QR' }}
                 </button>
               </section>
@@ -527,70 +510,104 @@ type QrSessionStatus = 'creating' | 'waiting' | 'scanned' | 'approved' | 'expire
                 </div>
               }
 
-              <!-- BENTO TILE 2: System Info (Expanded on lg+, Collapsible Accordion on mobile) -->
-              <div class="soft-ui-panel border border-[var(--soft-ui-border)] rounded-2xl p-4 sm:p-5 flex flex-col gap-3">
+              <section class="soft-ui-panel border border-[var(--soft-ui-border)] rounded-2xl p-4 sm:p-5 flex flex-col gap-3">
+                <h2 class="text-sm font-bold text-gray-700 dark:text-slate-100">Thông tin hệ thống</h2>
+                  <button type="button"
+                          (click)="changelogService.open()"
+                          class="w-full flex items-center justify-between gap-2 min-h-[44px] px-3 py-2 rounded-xl bg-[var(--soft-ui-panel-subtle)] hover:bg-slate-100/90 dark:hover:bg-slate-800/80 border border-[var(--soft-ui-border)] text-xs font-semibold text-gray-700 dark:text-slate-200 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-fuchsia-500 focus-visible:outline-none">
+                    <span class="inline-flex items-center gap-2">
+                      <i class="fa-solid fa-scroll text-slate-400 dark:text-slate-500 text-[12px]" aria-hidden="true"></i>
+                      <span>Nhật ký cập nhật</span>
+                    </span>
+                    <i class="fa-solid fa-chevron-right text-[10px] text-slate-400" aria-hidden="true"></i>
+                  </button>
+                <app-pwa-install-prompt></app-pwa-install-prompt>
+              </section>
+            </div>
+          </div>
 
-                <!-- Desktop Heading -->
-                <div class="hidden lg:flex lg:order-1 items-baseline justify-between gap-2">
-                  <h2 class="text-sm font-bold text-gray-700 dark:text-slate-100">Thông tin hệ thống</h2>
-                  <span class="text-[12px] font-medium text-slate-400 dark:text-slate-500">
-                    Phiên bản {{ displayVersion() }}
-                  </span>
+          <footer class="mt-4 sm:mt-5 text-center space-y-1">
+            <nav aria-label="Tài liệu và chính sách" class="flex flex-wrap items-center justify-center gap-x-1 sm:gap-x-2 text-xs">
+              <a routerLink="/privacy-policy" class="inline-flex items-center min-h-[36px] px-1.5 font-semibold text-slate-600 dark:text-slate-300 hover:underline hover:text-fuchsia-600 dark:hover:text-fuchsia-400 transition-colors cursor-pointer">Chính sách bảo mật</a>
+              <span class="hidden sm:inline text-slate-300 dark:text-slate-600 select-none" aria-hidden="true">&bull;</span>
+              <a routerLink="/terms-of-service" class="inline-flex items-center min-h-[36px] px-1.5 font-semibold text-slate-600 dark:text-slate-300 hover:underline hover:text-fuchsia-600 dark:hover:text-fuchsia-400 transition-colors cursor-pointer">Điều khoản sử dụng</a>
+              <span class="hidden sm:inline text-slate-300 dark:text-slate-600 select-none" aria-hidden="true">&bull;</span>
+              <button type="button" aria-haspopup="dialog" (click)="showUserGuide.set(true)" class="inline-flex items-center min-h-[36px] px-1.5 font-semibold text-slate-600 dark:text-slate-300 hover:underline hover:text-fuchsia-600 dark:hover:text-fuchsia-400 transition-colors cursor-pointer">Hướng dẫn sử dụng</button>
+            </nav>
+            <p class="text-xs leading-relaxed text-slate-500 dark:text-slate-400">&copy; {{ year }} NAFIQPM6 LIMS &bull; Thiết kế &amp; Phát triển bởi Otada &bull; Sử dụng nội bộ</p>
+            <p class="text-[11px] leading-relaxed text-slate-500/90 dark:text-slate-400/90">NAFIQPM6 Laboratory Information Management System Cloud &bull; <span class="whitespace-nowrap font-semibold text-slate-600 dark:text-slate-300">{{ state.systemVersion() }}</span></p>
+          </footer>
+        </div>
+
+        @if (showUserGuide()) {
+          <app-modal-shell
+            id="user-guide"
+            title="Hướng dẫn đăng nhập LIMS"
+            description="Chọn phương thức đăng nhập phù hợp với thiết bị của bạn."
+            size="md"
+            [showFooter]="true"
+            (closed)="showUserGuide.set(false)">
+            <div modalBody class="space-y-4 text-xs sm:text-[13px] leading-relaxed text-slate-600 dark:text-slate-300">
+              <div class="flex items-start gap-3">
+                <div class="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200/70 dark:border-amber-800/50 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 mt-0.5">
+                  <i class="fa-solid fa-desktop text-xs" aria-hidden="true"></i>
                 </div>
-
-                <!-- Single PWA Install Prompt (top on mobile, inside utilities on desktop) -->
-                <div class="order-1 lg:order-3 no-print">
-                  <app-pwa-install-prompt></app-pwa-install-prompt>
-                </div>
-
-                <!-- Mobile Accordion Trigger -->
-                <button type="button"
-                        (click)="showMobileSystemInfo.set(!showMobileSystemInfo())"
-                        [attr.aria-expanded]="showMobileSystemInfo()"
-                        aria-controls="login-system-info-panel"
-                        class="order-2 lg:hidden w-full flex items-center justify-between gap-2 py-1 text-left text-xs font-bold text-slate-600 dark:text-slate-300 cursor-pointer focus-visible:ring-2 focus-visible:ring-fuchsia-500 focus-visible:outline-none rounded-lg">
-                  <span>Thông tin hệ thống</span>
-                  <i class="fa-solid fa-chevron-down text-[11px] text-slate-400 transition-transform duration-200"
-                     [class.rotate-180]="showMobileSystemInfo()"
-                     aria-hidden="true"></i>
-                </button>
-
-                <!-- System Info Details (always open on lg+, accordion on <lg) -->
-                <div id="login-system-info-panel"
-                     class="order-3 lg:order-2 space-y-2.5"
-                     [class.hidden]="!showMobileSystemInfo()"
-                     [class.lg:block]="true">
-                  <div class="lg:hidden text-[12px] text-slate-500 dark:text-slate-400">
-                    Phiên bản {{ displayVersion() }} &bull; Sử dụng nội bộ
-                  </div>
-
-                  <div class="flex flex-col gap-2 no-print">
-                    <button type="button"
-                            (click)="changelogService.open()"
-                            class="w-full flex items-center justify-between gap-2 min-h-[38px] px-3 py-2 rounded-xl bg-[var(--soft-ui-panel-subtle)] hover:bg-slate-100/90 dark:hover:bg-slate-800/80 border border-[var(--soft-ui-border)] text-xs font-semibold text-gray-700 dark:text-slate-200 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-fuchsia-500 focus-visible:outline-none">
-                      <span class="inline-flex items-center gap-2">
-                        <i class="fa-solid fa-scroll text-slate-400 dark:text-slate-500 text-[12px]" aria-hidden="true"></i>
-                        <span>Nhật ký cập nhật</span>
-                      </span>
-                      <i class="fa-solid fa-chevron-right text-[10px] text-slate-400" aria-hidden="true"></i>
-                    </button>
-                  </div>
-                </div>
-
-                <!-- Compact Legal Links & Copyright -->
-                <div class="order-4 pt-2.5 border-t border-[var(--soft-ui-border)] text-[11px] font-medium text-slate-400 dark:text-slate-500 leading-relaxed select-none">
-                  <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 no-print">
-                    <a routerLink="/privacy-policy" class="inline-flex items-center min-h-[28px] hover:text-fuchsia-600 dark:hover:text-fuchsia-400 transition-colors cursor-pointer font-semibold">Chính sách bảo mật</a>
-                    <span class="text-slate-300 dark:text-slate-700">&bull;</span>
-                    <a routerLink="/terms-of-service" class="inline-flex items-center min-h-[28px] hover:text-fuchsia-600 dark:hover:text-fuchsia-400 transition-colors cursor-pointer font-semibold">Điều khoản sử dụng</a>
-                  </div>
-                  <div class="mt-0.5 break-words">&copy; {{year}} NAFIQPM6 LIMS &bull; Otada</div>
+                <div>
+                  <h3 class="font-bold text-gray-700 dark:text-slate-100 text-[13px] mb-0.5">Chọn thiết bị đăng nhập</h3>
+                  <p>Chọn <strong>Máy dùng chung</strong> khi sử dụng máy tính tại phòng thí nghiệm. Chỉ chọn <strong>Máy cá nhân</strong> trên thiết bị của bạn.</p>
                 </div>
               </div>
 
+              <div class="flex items-start gap-3">
+                <div class="w-8 h-8 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200/70 dark:border-red-900/50 text-red-500 dark:text-red-400 flex items-center justify-center shrink-0 mt-0.5">
+                  <i class="fa-brands fa-google text-xs" aria-hidden="true"></i>
+                </div>
+                <div>
+                  <h3 class="font-bold text-gray-700 dark:text-slate-100 text-[13px] mb-0.5">Đăng nhập bằng Google</h3>
+                  <p>Chọn <strong>Đăng nhập bằng Google</strong>, sau đó chọn tài khoản Google đã được đăng ký với LIMS.</p>
+                </div>
+              </div>
+
+              <div class="flex items-start gap-3">
+                <div class="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0 mt-0.5">
+                  <i class="fa-regular fa-user text-xs" aria-hidden="true"></i>
+                </div>
+                <div>
+                  <h3 class="font-bold text-gray-700 dark:text-slate-100 text-[13px] mb-0.5">Đăng nhập bằng tài khoản</h3>
+                  <p>Chuyển sang mục <strong>Tài khoản</strong>, nhập email hoặc tên đăng nhập cùng mật khẩu rồi chọn <strong>Đăng nhập</strong>.</p>
+                </div>
+              </div>
+
+              <div class="flex items-start gap-3">
+                <div class="w-8 h-8 rounded-xl bg-fuchsia-50 dark:bg-fuchsia-950/40 border border-fuchsia-200/70 dark:border-fuchsia-800/50 text-fuchsia-600 dark:text-fuchsia-400 flex items-center justify-center shrink-0 mt-0.5">
+                  <i class="fa-solid fa-qrcode text-xs" aria-hidden="true"></i>
+                </div>
+                <div>
+                  <h3 class="font-bold text-gray-700 dark:text-slate-100 text-[13px] mb-1">Đăng nhập bằng mã QR</h3>
+                  <ol class="list-decimal pl-4 space-y-1">
+                    <li>Chọn <strong>Hiển thị mã QR</strong>.</li>
+                    <li>Mở LIMS trên điện thoại đã đăng nhập.</li>
+                    <li>Quét mã và xác nhận đăng nhập trên điện thoại.</li>
+                  </ol>
+                </div>
+              </div>
+
+              <div class="rounded-xl border border-amber-200/80 dark:border-amber-800/60 bg-amber-50/50 dark:bg-amber-950/25 px-3.5 py-2.5 flex items-start gap-2.5 text-amber-900 dark:text-amber-200">
+                <i class="fa-solid fa-circle-info text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" aria-hidden="true"></i>
+                <span>Hãy đăng xuất khi sử dụng xong máy tính dùng chung để bảo vệ dữ liệu kiểm nghiệm và tài khoản của bạn.</span>
+              </div>
             </div>
-          </div>
-        </div>
+
+            <div modalFooter class="w-full flex items-center justify-end">
+              <button type="button"
+                      (click)="showUserGuide.set(false)"
+                      class="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white dark:bg-slate-100 dark:hover:bg-white dark:text-slate-900 text-xs font-bold transition-all shadow-sm active:scale-95 cursor-pointer">
+                Đã hiểu
+              </button>
+            </div>
+          </app-modal-shell>
+        }
+
 
         <!-- Device Mode Security Help Modal -->
         @if (showSessionHelp()) {
@@ -755,14 +772,9 @@ export class LoginComponent implements OnInit, OnDestroy {
   mode = signal<LoginMode>('google');
   logoutReason = signal<string | null>(null);
   showSessionHelp = signal(false);
-  showMobileSystemInfo = signal(false);
+  showUserGuide = signal(false);
   isMobileIdleExempt = signal<boolean>(this.computeMobileIdleExempt());
 
-  readonly displayVersion = computed(() => {
-    const raw = (this.state.systemVersion() || '').trim();
-    const cleaned = raw.replace(/^v/i, '').replace(/-b\d+$/i, '');
-    return cleaned || raw;
-  });
 
   readonly logoutBanner = computed(() => {
     const reason = this.logoutReason();
@@ -794,11 +806,6 @@ export class LoginComponent implements OnInit, OnDestroy {
   readonly qrViewState = computed(() => this.qrStatus() === 'scanned'
     ? 'Vui lòng xác nhận trên điện thoại nếu bạn đang đăng nhập trên thiết bị này.'
     : 'Đang chờ quét mã…');
-
-  @HostListener('document:keydown.escape')
-  closeSessionHelp(): void {
-    if (this.showSessionHelp()) this.showSessionHelp.set(false);
-  }
 
   @HostListener('window:resize')
   onWindowResize(): void {

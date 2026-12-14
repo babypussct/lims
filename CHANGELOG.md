@@ -2,7 +2,27 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.14-b02
+## Phiên bản hiện tại: v26.12.14-b03
+
+### v26.12.14-b03
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Nút đăng nhập Google và biểu mẫu tài khoản nằm trực tiếp phía trên phần chọn thiết bị, giúp thao tác nhanh và dễ nhận biết hơn.
+- Bổ sung mục Hướng dẫn sử dụng ở cuối trang đăng nhập để xem nhanh cách đăng nhập bằng Google, tài khoản và mã QR.
+
+#### ✨ Tính Năng Mới
+
+- Thêm hộp thoại Hướng dẫn đăng nhập LIMS khi chọn Hướng dẫn sử dụng ở cuối trang đăng nhập.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Thống nhất nút chuyển giao diện sáng/tối ở góc trên khung đăng nhập trên cả máy tính và điện thoại.
+- Gom Chính sách bảo mật, Điều khoản sử dụng, Hướng dẫn sử dụng, thông tin bản quyền và phiên bản hệ thống về một vùng cuối trang rõ ràng.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Khắc phục lỗi hiển thị rút gọn tên phiên bản trên trang đăng nhập để luôn thể hiện đầy đủ mã bản phát hành.
 
 ### v26.12.14-b02
 

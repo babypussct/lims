@@ -58,10 +58,15 @@ describe('auth/public shared UI primitive integration', () => {
   it('uses a single unified segmented control (radiogroup) for device mode in login', () => {
     const source = read('./login.component.ts');
 
-    // Contract: Encapsulated into a single ng-template and rendered at 2 mutually exclusive tab outlets
+    // Contract: Encapsulated into a single ng-template and rendered at one shared outlet after both login panels
     assert.match(source, /<ng-template\s+#deviceModeSwitch>/, 'Login must declare reusable <ng-template #deviceModeSwitch>');
     const outletMatches = source.match(/ngTemplateOutlet="deviceModeSwitch"/g);
-    assert.equal(outletMatches?.length, 2, 'Google and password share one device selector');
+    assert.equal(outletMatches?.length, 1, 'Google and password share one device selector');
+
+    for (const action of ['loginGoogle()', 'login()']) {
+      const button = source.indexOf('(click)="' + action + '"');
+      assert.ok(button > 0 && button < source.indexOf('ngTemplateOutlet="deviceModeSwitch"'));
+    }
 
     // Contract: Exactly one radiogroup instance and no boolean switch role
     const radiogroupMatches = source.match(/role="radiogroup"/g);
@@ -89,6 +94,18 @@ describe('auth/public shared UI primitive integration', () => {
     assert.match(source, /selectDeviceMode\(/);
     assert.doesNotMatch(source, /toggleSharedDevice\(/);
     assert.doesNotMatch(source, /toggleRememberSession\(/);
+  });
+
+  it('groups legal links, help, attribution and the unmodified release version in one footer', () => {
+    const source = read('./login.component.ts');
+    const footer = source.match(/<footer\b[\s\S]*?<\/footer>/g) ?? [];
+    assert.equal(footer.length, 1);
+    for (const item of ['/privacy-policy', '/terms-of-service', 'Hướng dẫn sử dụng', 'Otada', 'Sử dụng nội bộ', 'state.systemVersion()']) {
+      assert.ok(footer[0].includes(item), item);
+    }
+    assert.match(footer[0], /hidden sm:inline[^>]*aria-hidden="true"/);
+    assert.equal((source.match(/id="user-guide"/g) ?? []).length, 1, 'Login must have 1 element with id="user-guide"');
+    assert.doesNotMatch(source, /@HostListener\('document:keydown\.escape'\)/, 'Modal Escape handling belongs to AppModalShell');
   });
 
   it('keeps the login Bento portal synced with Soft UI and constrained to the mobile viewport without horizontal clipping', () => {

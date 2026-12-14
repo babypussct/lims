@@ -1,5 +1,25 @@
 [
   {
+    "version": "v26.12.14-b03",
+    "date": "14/12/2026",
+    "title": "Bố cục đăng nhập gọn hơn, bổ sung hướng dẫn nhanh và hiển thị đầy đủ phiên bản",
+    "highlights": [
+      "Nút đăng nhập Google và biểu mẫu tài khoản nằm trực tiếp phía trên phần chọn thiết bị, giúp thao tác nhanh và dễ nhận biết hơn.",
+      "Bổ sung mục Hướng dẫn sử dụng ở cuối trang đăng nhập để xem nhanh cách đăng nhập bằng Google, tài khoản và mã QR."
+    ],
+    "features": [
+      "Thêm hộp thoại Hướng dẫn đăng nhập LIMS khi chọn Hướng dẫn sử dụng ở cuối trang đăng nhập."
+    ],
+    "improvements": [
+      "Thống nhất nút chuyển giao diện sáng/tối ở góc trên khung đăng nhập trên cả máy tính và điện thoại.",
+      "Gom Chính sách bảo mật, Điều khoản sử dụng, Hướng dẫn sử dụng, thông tin bản quyền và phiên bản hệ thống về một vùng cuối trang rõ ràng."
+    ],
+    "fixes": [
+      "Khắc phục lỗi hiển thị rút gọn tên phiên bản trên trang đăng nhập để luôn thể hiện đầy đủ mã bản phát hành."
+    ],
+    "releaseOrder": 26121400003
+  },
+  {
     "version": "v26.12.14-b02",
     "date": "14/12/2026",
     "title": "Đăng nhập bằng mã QR ngay bên cạnh biểu mẫu",
