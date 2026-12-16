@@ -489,9 +489,9 @@ export function resolveConfigKey(
 
 export const SOP923_NAMES: Record<string, string> = {
   "fipronil": "Fipronil",
-  "fipronil_desulfinyl": "Fipronil desulfinyl",
-  "fipronil_sulfide": "Fipronil sulfide",
-  "fipronil_sulfone": "Fipronil sulfone",
+  "fipronil_desulfinyl": "Fipronil-desulfinyl",
+  "fipronil_sulfide": "Fipronil-sulfide",
+  "fipronil_sulfone": "Fipronil-sulfone",
   "chlorpyrifos": "Chlorpyrifos",
   "chlorpyrifos_methyl": "Chlorpyrifos-methyl"
 };

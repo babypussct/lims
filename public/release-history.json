@@ -1,5 +1,23 @@
 [
   {
+    "version": "v26.12.16-b02",
+    "date": "16/12/2026",
+    "title": "Cập nhật định mức và nền mẫu TACN cho SOP 9.23",
+    "highlights": [
+      "Khi lập mẻ, chọn nền TACN để sử dụng SOP 9.23 cho nhóm Fipronil và Chlorpyrifos."
+    ],
+    "features": [
+      "Chọn pha mới hoặc dùng lại đường chuẩn để tính lượng nội chuẩn và dung môi cần cấp."
+    ],
+    "improvements": [
+      "SOP 9.23 sử dụng khối lượng mẫu 5 g và hai mẫu kiểm soát chiết riêng theo mặc định."
+    ],
+    "fixes": [
+      "Liên kết hóa chất và hỗn hợp A, B với kho. Đồng bộ tên hoạt chất trên phiếu với danh mục chỉ tiêu."
+    ],
+    "releaseOrder": 26121600002
+  },
+  {
     "version": "v26.12.16-b01",
     "date": "16/12/2026",
     "title": "Trả kết quả nhóm Fipronil và Chlorpyrifos trong thức ăn chăn nuôi theo SOP 9.23",

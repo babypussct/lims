@@ -1,7 +1,7 @@
 {
-  "title": "Trả kết quả nhóm Fipronil và Chlorpyrifos trong thức ăn chăn nuôi theo SOP 9.23",
-  "highlights": ["SOP 9.23 có phiếu riêng cho từng hoạt chất, tự điền tên chất và sáu điểm chuẩn."],
-  "features": ["Nhập kết quả cho sáu hoạt chất của nhóm Fipronil và Chlorpyrifos theo SOP 9.23."],
-  "improvements": ["Phiếu mới điền sẵn BL, SP và R² 0.999 cho từng chất. Kiểm nghiệm viên có thể sửa theo số liệu thực tế."],
-  "fixes": ["Nhận diện cột Chuẩn trong biểu mẫu đơn 9.23 khi xuất phiếu."]
+  "title": "Cập nhật định mức và nền mẫu TACN cho SOP 9.23",
+  "highlights": ["Khi lập mẻ, chọn nền TACN để sử dụng SOP 9.23 cho nhóm Fipronil và Chlorpyrifos."],
+  "features": ["Chọn pha mới hoặc dùng lại đường chuẩn để tính lượng nội chuẩn và dung môi cần cấp."],
+  "improvements": ["SOP 9.23 sử dụng khối lượng mẫu 5 g và hai mẫu kiểm soát chiết riêng theo mặc định."],
+  "fixes": ["Liên kết hóa chất và hỗn hợp A, B với kho. Đồng bộ tên hoạt chất trên phiếu với danh mục chỉ tiêu."]
 }

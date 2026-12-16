@@ -3,7 +3,7 @@
   "category": "NAFI6 H-9.23",
   "name": "Nhóm Fipronil và Chlorpyrifos TACN - GC-MS/MS",
   "ref": "AOAC 2007.01",
-  "version": 2,
+  "version": 3,
   "inputs": [
     {
       "var": "n_sample",
@@ -20,88 +20,121 @@
       "default": 2,
       "step": 1,
       "unitLabel": "mẫu"
+    },
+    {
+      "var": "w_sample",
+      "label": "Khối lượng mẫu",
+      "type": "number",
+      "default": 5,
+      "step": 0.1,
+      "unitLabel": "g"
+    },
+    {
+      "var": "prepare_curve",
+      "label": "Pha mới 6 điểm chuẩn C0–C5",
+      "type": "checkbox",
+      "default": true
     }
   ],
   "variables": {
-    "total_n": "n_sample + n_qc"
+    "total_n": "n_sample + n_qc",
+    "curve_count": "prepare_curve ? 1 : 0"
   },
   "consumables": [
     {
-      "name": "Acetonitrile",
-      "unit": "ml",
+      "name": "acetonitrile",
+      "_displayName": "Acetonitrile (HPLC)",
+      "type": "simple",
       "formula": "9.9 * total_n",
-      "type": "simple",
-      "base_note": "9.23 • Chiết mẫu và dựng 6 điểm chuẩn"
+      "unit": "ml",
+      "base_note": "6.1 và 7. Dùng 10 mL ACN acid hóa 1% mỗi mẫu, quy đổi theo thể tích danh định."
     },
     {
-      "name": "Acid acetic",
-      "unit": "ml",
+      "name": "acid_acetic",
+      "_displayName": "Acid Acetic (Glacial)",
+      "type": "simple",
       "formula": "0.1 * total_n",
-      "type": "simple",
-      "base_note": "9.23 • Chiết mẫu và dựng 6 điểm chuẩn"
-    },
-    {
-      "name": "Nước cất",
       "unit": "ml",
-      "formula": "10 * total_n",
-      "type": "simple",
-      "base_note": "9.23 • Chiết mẫu và dựng 6 điểm chuẩn"
+      "base_note": "6.1. Acid acetic 1% trong 10 mL dịch chiết mỗi mẫu."
     },
     {
-      "name": "MgSO4 khan",
-      "unit": "g",
-      "formula": "5.7 * total_n",
+      "name": "water_distilled",
+      "_displayName": "Nước cất",
       "type": "simple",
-      "base_note": "9.23 • Chiết mẫu và dựng 6 điểm chuẩn"
+      "formula": "(10 + 5) * total_n",
+      "unit": "ml",
+      "base_note": "10 mL thêm trực tiếp và nước định mức 5 mL NaCl 5% mỗi mẫu (ước tính)."
     },
     {
-      "name": "NaOAc khan",
-      "unit": "g",
+      "name": "recipe_hon_hop_a_mgso4naoac_ti_le_451_ww",
+      "recipeId": "recipe_hon_hop_a_mgso4naoac_ti_le_451_ww",
+      "_displayName": "Hỗn hợp A (MgSO4/NaOAc tỉ lệ 4.5/1 (w/w))",
+      "type": "shared_recipe",
       "formula": "total_n",
-      "type": "simple",
-      "base_note": "9.23 • Chiết mẫu và dựng 6 điểm chuẩn"
+      "unit": "tube",
+      "base_note": "6.2. Một ống A mỗi mẫu.",
+      "ingredients": [
+        {
+          "name": "mgso4_anhydrous",
+          "amount": 4.5,
+          "unit": "g"
+        },
+        {
+          "name": "naoac_anhydrous",
+          "amount": 1,
+          "unit": "g"
+        }
+      ]
     },
     {
-      "name": "C18",
-      "unit": "g",
-      "formula": "0.5 * total_n",
-      "type": "simple",
-      "base_note": "9.23 • Chiết mẫu và dựng 6 điểm chuẩn"
+      "name": "recipe_hon_hop_bot_lam_sach_b1_psac18mgso4_ti_le_2411_www",
+      "recipeId": "recipe_hon_hop_bot_lam_sach_b1_psac18mgso4_ti_le_2411_www",
+      "_displayName": "Hỗn hợp bột làm sạch B1 (MgSO4/PSA/C18 tỉ lệ 2.4/1/1 (w/w/w))",
+      "type": "shared_recipe",
+      "formula": "total_n",
+      "unit": "tube",
+      "base_note": "6.3. Một ống B mỗi mẫu, dùng công thức B1 cùng thành phần.",
+      "ingredients": [
+        {
+          "name": "mgso4_anhydrous",
+          "amount": 1.2,
+          "unit": "g"
+        },
+        {
+          "name": "c18_powder",
+          "amount": 0.5,
+          "unit": "g"
+        },
+        {
+          "name": "psa_powder",
+          "amount": 0.5,
+          "unit": "g"
+        }
+      ]
     },
     {
-      "name": "PSA",
-      "unit": "g",
-      "formula": "0.5 * total_n",
+      "name": "sodium_chloride_nacl",
+      "_displayName": "Sodium Chloride (NaCl)",
       "type": "simple",
-      "base_note": "9.23 • Chiết mẫu và dựng 6 điểm chuẩn"
-    },
-    {
-      "name": "NaCl",
-      "unit": "g",
       "formula": "0.25 * total_n",
-      "type": "simple",
-      "base_note": "9.23 • Chiết mẫu và dựng 6 điểm chuẩn"
+      "unit": "g",
+      "base_note": "6.4. 5 mL dung dịch NaCl 5% mỗi mẫu."
     },
     {
-      "name": "Iso-octane",
+      "name": "iso_octane",
+      "_displayName": "Iso-octane",
+      "type": "simple",
+      "formula": "total_n + 29.51 * curve_count",
       "unit": "ml",
-      "formula": "total_n + 30",
-      "type": "simple",
-      "base_note": "9.23 • Chiết mẫu và dựng 6 điểm chuẩn"
+      "base_note": "1 mL mỗi mẫu. Pha chuẩn định mức 6 × 5 mL trừ 0,120 mL IS và 0,370 mL chuẩn hỗn hợp."
     },
     {
-      "name": "IS hỗn hợp 10 ng/µl",
-      "unit": "µl",
-      "formula": "10 * total_n + 120",
+      "name": "is_fipronil",
+      "_displayName": "Nội chuẩn Fipronil 13C2 15N2 & Chlorpyrifos D10 (10ng/µl)",
       "type": "simple",
-      "base_note": "9.23 • Chiết mẫu và dựng 6 điểm chuẩn"
-    },
-    {
-      "name": "Chuẩn hỗn hợp 5 ng/µl",
+      "formula": "10 * total_n + 120 * curve_count",
       "unit": "µl",
-      "formula": "370 + 10",
-      "type": "simple",
-      "base_note": "9.23 • Chiết mẫu và dựng 6 điểm chuẩn"
+      "base_note": "IS 10 ng/µL. Dùng 10 µL mỗi mẫu và 20 µL mỗi điểm chuẩn. Theo dõi riêng chuẩn hỗn hợp 5 ng/µL tại sổ chuẩn, 370 µL mỗi đường và 10 µL mỗi SP chiết mới."
     }
   ],
   "targets": [
@@ -109,43 +142,52 @@
       "id": "fipronil",
       "name": "Fipronil",
       "unit": "ppb",
-      "lod": "5 ppb",
-      "loq": "10 ppb"
+      "lod": "5",
+      "loq": "10"
     },
     {
       "id": "fipronil_desulfinyl",
-      "name": "Fipronil desulfinyl",
+      "name": "Fipronil-desulfinyl",
       "unit": "ppb",
-      "lod": "5 ppb",
-      "loq": "10 ppb"
+      "lod": "5",
+      "loq": "10"
     },
     {
       "id": "fipronil_sulfide",
-      "name": "Fipronil sulfide",
+      "name": "Fipronil-sulfide",
       "unit": "ppb",
-      "lod": "5 ppb",
-      "loq": "10 ppb"
+      "lod": "5",
+      "loq": "10"
     },
     {
       "id": "fipronil_sulfone",
-      "name": "Fipronil sulfone",
+      "name": "Fipronil-sulfone",
       "unit": "ppb",
-      "lod": "5 ppb",
-      "loq": "10 ppb"
+      "lod": "5",
+      "loq": "10"
     },
     {
       "id": "chlorpyrifos",
       "name": "Chlorpyrifos",
       "unit": "ppb",
-      "lod": "5 ppb",
-      "loq": "10 ppb"
+      "lod": "5",
+      "loq": "10"
     },
     {
       "id": "chlorpyrifos_methyl",
       "name": "Chlorpyrifos-methyl",
       "unit": "ppb",
-      "lod": "5 ppb",
-      "loq": "10 ppb"
+      "lod": "5",
+      "loq": "10"
     }
-  ]
+  ],
+  "device": "GC-MS/MS",
+  "allowedDevices": [
+    "GC-MS/MS"
+  ],
+  "matrixTags": [
+    "tacn"
+  ],
+  "isManualOnly": false,
+  "isArchived": false
 }

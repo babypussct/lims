@@ -2,7 +2,25 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.16-b01
+## Phiên bản hiện tại: v26.12.16-b02
+
+### v26.12.16-b02
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Khi lập mẻ, chọn nền TACN để sử dụng SOP 9.23 cho nhóm Fipronil và Chlorpyrifos.
+
+#### ✨ Tính Năng Mới
+
+- Chọn pha mới hoặc dùng lại đường chuẩn để tính lượng nội chuẩn và dung môi cần cấp.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- SOP 9.23 sử dụng khối lượng mẫu 5 g và hai mẫu kiểm soát chiết riêng theo mặc định.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Liên kết hóa chất và hỗn hợp A, B với kho. Đồng bộ tên hoạt chất trên phiếu với danh mục chỉ tiêu.
 
 ### v26.12.16-b01
 
