@@ -1,7 +1,7 @@
 {
-  "title": "Tự điền khối lượng danh định 5.00 g trên phiếu 9.23",
-  "highlights": ["Phiếu 9.23 tự điền 5.00 g cho BL, SP và mẫu thử. Người dùng không cần nhập khối lượng."],
+  "title": "Khắc phục lỗi đăng nhập Google khi mở lại LIMS",
+  "highlights": ["Trình duyệt tải trực tiếp tệp đăng nhập Google để tránh lỗi đăng nhập trên thiết bị đã dùng LIMS từ trước."],
   "features": [],
-  "improvements": ["Hiển thị khối lượng danh định với hai chữ số thập phân trên phiếu mới và giữ số cân đã nhập trên phiếu cũ."],
-  "fixes": ["Bỏ yêu cầu nhập khối lượng từng dòng khi xuất phiếu 9.23."]
+  "improvements": [],
+  "fixes": ["Khắc phục trường hợp đăng nhập Google không phản hồi khi trình duyệt còn sử dụng chính sách kết nối cũ."]
 }

@@ -2,7 +2,25 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.16-b05
+## Phiên bản hiện tại: v26.12.16-b06
+
+### v26.12.16-b06
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Trình duyệt tải trực tiếp tệp đăng nhập Google để tránh lỗi đăng nhập trên thiết bị đã dùng LIMS từ trước.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Không có thay đổi trong nhóm này.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Khắc phục trường hợp đăng nhập Google không phản hồi khi trình duyệt còn sử dụng chính sách kết nối cũ.
 
 ### v26.12.16-b05
 

@@ -1,3 +1,15 @@
+// Firebase Auth loads this cross-origin script dynamically. Let the browser
+// handle it under script-src instead of re-fetching it under the worker CSP.
+// Register before Angular installs its fetch listener.
+self.addEventListener('fetch', event => {
+    const request = event.request;
+    if (request.method !== 'GET' || request.destination !== 'script') return;
+    const url = new URL(request.url);
+    if (url.protocol === 'https:' && url.host === 'apis.google.com' && url.pathname === '/js/api.js') {
+        event.stopImmediatePropagation();
+    }
+});
+
 importScripts('./ngsw-worker.js');
 importScripts('./vendor/firebase/firebase-app-compat.js');
 importScripts('./vendor/firebase/firebase-messaging-compat.js');

@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -100,4 +101,27 @@ test('offline policy intentionally caches the application shell but not mutable 
   assert.equal(featureChunks?.installMode, 'lazy');
   assert.ok(!config.dataGroups || config.dataGroups.length === 0,
     'transactional LIMS backend data must remain online-first instead of being silently cached');
+});
+
+test('Firebase Auth script uses browser loading before Angular fetch interception', () => {
+  const worker = read('public/firebase-messaging-sw.js');
+  const handlers: ((event: any) => void)[] = [];
+  runInNewContext(worker.split("importScripts('./ngsw-worker.js')")[0], {
+    URL, self: { addEventListener(type: string, fn: (event: any) => void) {
+      if (type === 'fetch') handlers.push(fn);
+    } }
+  });
+  assert.equal(handlers.length, 1);
+  function direct(url: string, destination = 'script', method = 'GET') {
+    let stopped = false;
+    handlers[0]({ request: { url, destination, method }, stopImmediatePropagation() { stopped = true; } });
+    return stopped;
+  }
+  const script = 'https://apis.google.com/js/api.js?onload=__iframefcb544530';
+  assert.equal(direct(script), true);
+  assert.equal(direct(script, 'document'), false);
+  assert.equal(direct(script, 'script', 'POST'), false);
+  assert.equal(direct(script.replace('google.com', 'google.com.example.org')), false);
+  assert.equal(direct(script.replace('api.js', 'other.js')), false);
+  assert.equal(direct('https://nafiqpm6.vercel.app/main.js'), false);
 });
