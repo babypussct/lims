@@ -2,7 +2,25 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.16-b04
+## Phiên bản hiện tại: v26.12.16-b05
+
+### v26.12.16-b05
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Phiếu 9.23 tự điền 5.00 g cho BL, SP và mẫu thử. Người dùng không cần nhập khối lượng.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Hiển thị khối lượng danh định với hai chữ số thập phân trên phiếu mới và giữ số cân đã nhập trên phiếu cũ.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Bỏ yêu cầu nhập khối lượng từng dòng khi xuất phiếu 9.23.
 
 ### v26.12.16-b04
 

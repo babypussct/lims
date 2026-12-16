@@ -251,7 +251,7 @@ import {
                   <label class="block">
                     <span class="text-[10px] font-bold text-slate-400 uppercase block mb-1">{{ massColumnLabel }}</span>
                     <input type="text"
-                           [readOnly]="isReadOnly || row.key === 'QC_FINAL'"
+                           [readOnly]="isReadOnly || lockMass || row.key === 'QC_FINAL'"
                            [(ngModel)]="rowData['khoiLuong']"
                            (ngModelChange)="emitDataChanged()"
                            class="min-h-[42px] w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 text-center text-base font-bold outline-none focus:border-indigo-500" />
@@ -327,7 +327,7 @@ import {
                   </td>
                   <td class="py-1 px-1.5">
                     <input type="text"
-                           [readOnly]="isReadOnly || row.key === 'QC_FINAL'"
+                           [readOnly]="isReadOnly || lockMass || row.key === 'QC_FINAL'"
                            [(ngModel)]="rowData['khoiLuong']"
                            (ngModelChange)="emitDataChanged()"
                            (paste)="onTableCellPaste($event, idx, 0)"
@@ -395,6 +395,7 @@ export class SopFormDonWorkspaceComponent {
   @Input() bulkCalibVialEnd = 5;
   @Input() bulkVialStart = 9;
   @Input() bulkVialEnd = 9;
+  @Input() lockMass = false;
   @Input() massColumnLabel = 'Khối lượng (g)';
   @Input() resultUnit = 'ng/g';
   @Input() isReadOnly = false;
@@ -516,7 +517,7 @@ export class SopFormDonWorkspaceComponent {
           rowLabel: rowKey,
           colKey,
           colLabel: cols.find(c => c.colKey === colKey)?.colLabel || colKey,
-          editable: !this.isReadOnly && !isQcFinalLocked,
+          editable: !this.isReadOnly && !isQcFinalLocked && !(this.lockMass && colKey === 'khoiLuong'),
           assigned,
         };
       },

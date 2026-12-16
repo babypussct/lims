@@ -76,15 +76,6 @@ export function buildPublishPreflightSummary(args: PublishPreflightArgs): Publis
     const active = page?.['activeCompound'];
     const r2 = Number(String(page?.['r2ByCompound']?.[active] ?? '').replace(',', '.'));
     if (!(r2 >= 0.99 && r2 <= 1)) blockers.push('9.23 yêu cầu R² từ 0,99 đến 1 cho target đang chọn.');
-    const invalidMass = ['QC_BLANK', 'QC_SPIKE', ...includedSamples].filter(key => {
-      const raw = String(draft.resultData?.[key]?.['khoiLuong'] ?? '').trim().replace(',', '.');
-      return !/^\d+(?:\.\d+)?$/.test(raw) || Number(raw) < 4.9 || Number(raw) > 5.1;
-    });
-    if (invalidMass.length) {
-      blockers.push('Nhập khối lượng thực cân từ 4,9 đến 5,1 g cho ' + invalidMass.map(key =>
-        key === 'QC_BLANK' ? page['blankName'] || 'BL' : key === 'QC_SPIKE' ? page['spikeName'] || 'SP' : key
-      ).join(', '));
-    }
     if (page?.['calibPoints']?.length !== 6) blockers.push('9.23 yêu cầu 6 điểm chuẩn C0–C5.');
   }
   if (formExposesR2 && needsR2 && !String(draft.page1Data?.['r2'] || '').trim()) {

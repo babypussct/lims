@@ -404,7 +404,7 @@ test('9.23 Form Đơn uses its own target, calibration and R² for all six compo
   const run = { sopId: sop.id, sampleList: ['A1'] };
   const draft = new SopDraftFactoryService().createInitialDraft(run, config, { requestId: '923' });
   assert.equal(draft.page1Data['printFormType'], 'formDon');
-  assert.equal(draft.resultData['A1']['khoiLuong'], '');
+  assert.equal(draft.resultData['A1']['khoiLuong'], '5.00');
   assert.equal(config.compounds?.length, 6);
   assert.equal(draft.page1Data['hasFinal'], false);
   assert.equal(draft.page1Data['blankName'], 'BL');
@@ -437,7 +437,13 @@ test('9.23 allows publishing without FINAL and preserves an explicitly selected 
   const check = () => buildPublishPreflightSummary({
     config, configKey: id, run, draft, activeFilter: 'ALL', unpublishedSamples: ['A1']
   });
-  assert.ok(check().blockers.some(msg => msg.includes('thực cân')));
+  draft.resultData['A1']['khoiLuong'] = '5.0';
+  assert.deepEqual(check().blockers, []);
+  const fixed = buildUnifiedType3bPdfPayload(draft, run, 'ALL', config, formatDate, getRunDate);
+  assert.equal(fixed.metadata.nominalMass923, '5.00');
+  for (const rows of [fixed.samples, fixed.metadata.runSamplesList]) {
+    assert.deepEqual(rows.map((row: any) => row.khoiLuong), ['5.00', '5.00', '5.00']);
+  }
   draft.resultData['QC_BLANK'] = { khoiLuong: '5,03' };
   draft.resultData['QC_SPIKE'] = { khoiLuong: '5.075' };
   draft.resultData['A1']['khoiLuong'] = '5.026';

@@ -2,12 +2,12 @@
   "$schema": "./node_modules/@angular/service-worker/config/schema.json",
   "index": "/index.html",
   "appData": {
-    "version": "v26.12.16-b04",
-    "title": "Sửa cách ghi R² và ND trên phiếu kết quả 9.23",
+    "version": "v26.12.16-b05",
+    "title": "Tự điền khối lượng danh định 5.00 g trên phiếu 9.23",
     "features": [
-      "Phiếu đơn hiển thị ND đã nhập và R² của đúng hoạt chất đang chọn.",
-      "Nhập hoặc dán khối lượng thực cân của từng mẫu, BL và SP. Phiếu mới để trống các ô khối lượng chờ số cân thực tế.",
-      "Giữ kết quả ND trên bản in và kiểm tra khối lượng trong khoảng 4,9 đến 5,1 g trước khi phát hành."
+      "Phiếu 9.23 tự điền 5.00 g cho BL, SP và mẫu thử. Người dùng không cần nhập khối lượng.",
+      "Hiển thị khối lượng danh định với hai chữ số thập phân trên phiếu mới và giữ số cân đã nhập trên phiếu cũ.",
+      "Bỏ yêu cầu nhập khối lượng từng dòng khi xuất phiếu 9.23."
     ]
   },
   "assetGroups": [

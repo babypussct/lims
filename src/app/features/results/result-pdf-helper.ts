@@ -1,4 +1,4 @@
-import { SOP923_NAMES } from './config/sop-configs';
+import { mass923, SOP923_MASS, SOP923_NAMES } from './config/sop-configs';
 /**
  * Helper utility to build action payload for generating PDF reports for different SOPs.
  * Isolates complex QC sequencing and formatting from the main ResultEntryComponent.
@@ -1901,7 +1901,7 @@ export function buildUnifiedType3bPdfPayload(
 
   /** Lấy sample metadata fields */
   const buildSampleMeta = (resObj: any): Record<string, any> => ({
-    khoiLuong: resObj['khoiLuong'] || (is923 ? '' : '10.0'),
+    khoiLuong: is923 ? mass923(resObj['khoiLuong']) : resObj['khoiLuong'] || '10.0',
     heSoPhaLoang: resObj['heSoPhaLoang'] || '1',
     hSoPhaLoang: resObj['hSoPhaLoang'] || '1',
     loSo: resObj['loSo'] || '',
@@ -2175,6 +2175,7 @@ export function buildUnifiedType3bPdfPayload(
         acc[`calib_hamLuong_${index}`] = pt.hamLuong ?? '';
         return acc;
       }, {}),
+      ...(is923 ? { nominalMass923: SOP923_MASS } : {}),
       r2: is923 ? (currentDraft.page1Data['r2ByCompound']?.[active] ?? '') : currentDraft.page1Data['r2'] ?? '',
       R2: is923 ? (currentDraft.page1Data['r2ByCompound']?.[active] ?? '') : currentDraft.page1Data['r2'] ?? '',
       heSoR2: is923 ? (currentDraft.page1Data['r2ByCompound']?.[active] ?? '') : currentDraft.page1Data['r2'] ?? '',

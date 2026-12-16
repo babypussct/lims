@@ -487,6 +487,14 @@ export function resolveConfigKey(
 }
 
 
+export const SOP923_MASS = '5.00';
+
+// Preserve distinct measured values in existing drafts.
+export function mass923(value: unknown): string {
+  const text = String(value ?? '').trim();
+  return !text || /^5([.,]0+)?$/.test(text) ? SOP923_MASS : text;
+}
+
 export const SOP923_NAMES: Record<string, string> = {
   "fipronil": "Fipronil",
   "fipronil_desulfinyl": "Fipronil-desulfinyl",
