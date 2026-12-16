@@ -2,7 +2,25 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.16-b02
+## Phiên bản hiện tại: v26.12.16-b03
+
+### v26.12.16-b03
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Phiếu SOP 9.23 mới mặc định kết thúc ở mẫu thử cuối cùng. Có thể thêm FINAL khi cần.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Giữ nguyên lựa chọn FINAL trên các phiếu đã lưu.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Bỏ cảnh báo bắt buộc có mẫu kiểm soát cuối dãy khi phát hành phiếu 9.23.
 
 ### v26.12.16-b02
 

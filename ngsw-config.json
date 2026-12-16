@@ -2,13 +2,12 @@
   "$schema": "./node_modules/@angular/service-worker/config/schema.json",
   "index": "/index.html",
   "appData": {
-    "version": "v26.12.16-b02",
-    "title": "Cập nhật định mức và nền mẫu TACN cho SOP 9.23",
+    "version": "v26.12.16-b03",
+    "title": "Cho phép xuất phiếu SOP 9.23 khi không có FINAL",
     "features": [
-      "Khi lập mẻ, chọn nền TACN để sử dụng SOP 9.23 cho nhóm Fipronil và Chlorpyrifos.",
-      "Chọn pha mới hoặc dùng lại đường chuẩn để tính lượng nội chuẩn và dung môi cần cấp.",
-      "SOP 9.23 sử dụng khối lượng mẫu 5 g và hai mẫu kiểm soát chiết riêng theo mặc định.",
-      "Liên kết hóa chất và hỗn hợp A, B với kho. Đồng bộ tên hoạt chất trên phiếu với danh mục chỉ tiêu."
+      "Phiếu SOP 9.23 mới mặc định kết thúc ở mẫu thử cuối cùng. Có thể thêm FINAL khi cần.",
+      "Giữ nguyên lựa chọn FINAL trên các phiếu đã lưu.",
+      "Bỏ cảnh báo bắt buộc có mẫu kiểm soát cuối dãy khi phát hành phiếu 9.23."
     ]
   },
   "assetGroups": [

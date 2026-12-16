@@ -1,5 +1,21 @@
 [
   {
+    "version": "v26.12.16-b03",
+    "date": "16/12/2026",
+    "title": "Cho phép xuất phiếu SOP 9.23 khi không có FINAL",
+    "highlights": [
+      "Phiếu SOP 9.23 mới mặc định kết thúc ở mẫu thử cuối cùng. Có thể thêm FINAL khi cần."
+    ],
+    "features": [],
+    "improvements": [
+      "Giữ nguyên lựa chọn FINAL trên các phiếu đã lưu."
+    ],
+    "fixes": [
+      "Bỏ cảnh báo bắt buộc có mẫu kiểm soát cuối dãy khi phát hành phiếu 9.23."
+    ],
+    "releaseOrder": 26121600003
+  },
+  {
     "version": "v26.12.16-b02",
     "date": "16/12/2026",
     "title": "Cập nhật định mức và nền mẫu TACN cho SOP 9.23",

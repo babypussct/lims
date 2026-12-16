@@ -125,7 +125,7 @@ export class SopDraftFactoryService {
       if (is923) Object.assign(defaultPage1, {
         printFormType: 'formDon', loaiMau: 'Thức ăn chăn nuôi', checkGopInChung: false,
         r2: '0.999', r2ByCompound: Object.fromEntries(sopConf.compounds.map((id: string) => [id, '0.999'])),
-        hasFinal: true, blankName: 'BL', spikeName: 'SP', calibPoints: calibration923()
+        hasFinal: false, blankName: 'BL', spikeName: 'SP', calibPoints: calibration923()
       });
     }
 

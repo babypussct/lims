@@ -77,7 +77,6 @@ export function buildPublishPreflightSummary(args: PublishPreflightArgs): Publis
     const r2 = Number(String(page?.['r2ByCompound']?.[active] ?? '').replace(',', '.'));
     if (!(r2 >= 0.99 && r2 <= 1)) blockers.push('9.23 yêu cầu R² từ 0,99 đến 1 cho target đang chọn.');
     if (page?.['calibPoints']?.length !== 6) blockers.push('9.23 yêu cầu 6 điểm chuẩn C0–C5.');
-    if (!page?.['hasFinal']) blockers.push('9.23 yêu cầu mẫu kiểm soát cuối dãy.');
   }
   if (formExposesR2 && needsR2 && !String(draft.page1Data?.['r2'] || '').trim()) {
     warnings.push('Chưa nhập hệ số xác định R².');

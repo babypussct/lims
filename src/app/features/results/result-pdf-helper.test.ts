@@ -394,6 +394,7 @@ test('SOP 9.14 compact PDF excludes unselected samples from the current chunk', 
 });
 
 import { ANGULAR_SOP_CONFIG, SOP_ID_MAP } from './config/sop-configs';
+import { buildPublishPreflightSummary } from './result-preflight';
 import { SopDraftFactoryService } from './services/sop-draft-factory.service';
 import { readFileSync } from 'node:fs';
 
@@ -405,6 +406,7 @@ test('9.23 Form Đơn uses its own target, calibration and R² for all six compo
   assert.equal(draft.page1Data['printFormType'], 'formDon');
   assert.equal(draft.resultData['A1']['khoiLuong'], '5.0');
   assert.equal(config.compounds?.length, 6);
+  assert.equal(draft.page1Data['hasFinal'], false);
   assert.equal(draft.page1Data['blankName'], 'BL');
   assert.equal(draft.page1Data['spikeName'], 'SP');
   assert.equal(draft.page1Data['r2'], '0.999');
@@ -413,6 +415,8 @@ test('9.23 Form Đơn uses its own target, calibration and R² for all six compo
     draft.page1Data['activeCompound'] = target.id;
     draft.page1Data['r2ByCompound'][target.id] = '0.998';
     const {metadata} = buildUnifiedType3bPdfPayload(draft, run, 'ALL', config, formatDate, getRunDate);
+    assert.equal(metadata.hasFinal, false);
+    assert.deepEqual(metadata.runSamplesList.map((row: any) => row.key), ['QC_BLANK', 'QC_SPIKE', 'A1']);
     assert.deepEqual(metadata.compoundsToPrint, [target.id]);
     assert.equal(metadata.targetInfo[target.id].displayName, target.name);
     assert.equal(metadata.r2, '0.998');
@@ -420,4 +424,23 @@ test('9.23 Form Đơn uses its own target, calibration and R² for all six compo
     assert.equal(metadata.calibPoints[5].vialNo, '6');
     assert.deepEqual(metadata.calibPoints.map((p: any) => p.hamLuong), ['0','10','20','40','100','200']);
   }
+});
+
+test('9.23 allows publishing without FINAL and preserves an explicitly selected FINAL', () => {
+  const id = '9.23-fip-tacn';
+  const config = { ...ANGULAR_SOP_CONFIG[id], id };
+  const run = { sopId: id, sampleList: ['A1'], sampleTargetMap: { A1: ['fipronil'] } };
+  const draft = new SopDraftFactoryService().createInitialDraft(run, config, { requestId: '923' });
+  draft.page1Data['activeCompound'] = 'fipronil';
+  draft.resultData['A1']['fipronil'] = 'ND';
+  const check = () => buildPublishPreflightSummary({
+    config, configKey: id, run, draft, activeFilter: 'ALL', unpublishedSamples: ['A1']
+  });
+  assert.deepEqual(check().blockers, []);
+  delete draft.page1Data['hasFinal'];
+  assert.deepEqual(check().blockers, []);
+  draft.page1Data['hasFinal'] = true;
+  draft.resultData['QC_FINAL'] = { fipronil: '10.1' };
+  const { metadata } = buildUnifiedType3bPdfPayload(draft, run, 'ALL', config, formatDate, getRunDate);
+  assert.equal(metadata.runSamplesList.at(-1).key, 'QC_FINAL');
 });
