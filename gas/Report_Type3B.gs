@@ -1192,7 +1192,7 @@ function assertDistinctFormDonHeaderColumns(tableName, columns) {
 function resolveFormDonCalibrationHeaderColumns(headerTexts) {
   const columns = {
     diemChuan: resolveUniqueFormDonHeaderColumn(headerTexts, 'calibration table', 'Điểm chuẩn', function(text) {
-      return text.includes('diem chuan') || text.includes('ten diem');
+      return text === 'chuan' || text.includes('diem chuan') || text.includes('ten diem');
     }, false),
     vial: resolveUniqueFormDonHeaderColumn(headerTexts, 'calibration table', 'Vial/Lọ số', function(text) {
       return text.includes('vial') || text.includes('lo so');
@@ -1262,7 +1262,7 @@ function isFormDonCalibrationTableCandidate(table) {
 
   for (let i = 0; i < headerTexts.length; i++) {
     const text = normalizeFormDonHeaderText(headerTexts[i]);
-    if (text.includes('diem chuan') || text.includes('ten diem')) hasPoint = true;
+    if (text === 'chuan' || text.includes('diem chuan') || text.includes('ten diem')) hasPoint = true;
     if (text.includes('vial') || text.includes('lo so')) hasVial = true;
     if (isFormDonCalibrationConcentrationHeaderText(text)) hasConcentration = true;
     if (text.includes('ma so mau') || text.includes('ma mau') || text.includes('mau thu') || text.includes('khoi luong')) {

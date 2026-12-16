@@ -1,6 +1,7 @@
 // Bảng alias: Firestore SOP document ID → config key nội bộ
 // File form gốc tương ứng ghi chú để tham chiếu khi upload lên Google Drive
 export const SOP_ID_MAP: Record<string, string> = {
+  '9.23-fip-tacn': '9.23-fip-tacn',
   'SOP-01': 'fipronil-chlorpyrifos',  // FORM_GOC_FIP_CHLORFOS_9_21.docx
   'SOP-03': 'trifluralin-gcms',       // FORM_GOC_TRIFLURALIN_9_3.docx
   'sop_1767857760184': 'dichlorvos-gcms', // Dichlorvos/Dipterex(Trichlorfon) (GC-MS & GC-MS/MS)
@@ -16,6 +17,7 @@ export const SOP_ID_MAP: Record<string, string> = {
 
 // ── Bảng fuzzy match: từ khóa trong sopName → config key ────────────────────
 export const SOP_NAME_MAP: { keywords: string[]; configKey: string }[] = [
+  { keywords: ['9.23', 'fipronil tacn', 'chlorpyrifos tacn'], configKey: '9.23-fip-tacn' },
   { keywords: ['trifluralin'], configKey: 'trifluralin-gcms' },
   { keywords: ['chloroform'], configKey: 'chloroform-gcms' },
   { keywords: ['tbvtv trong nước', 'tbvtv_trong_nuoc', 'tbvtv trong nuoc', '9.16-tbvtv-water'], configKey: 'tbvtv-trong-nuoc-gcmsms' },
@@ -153,6 +155,23 @@ export const ANGULAR_SOP_CONFIG: Record<string, {
       'methoxychlor_pp_',
       'mirex',
       'pendimethalin'
+    ]
+  },
+  '9.23-fip-tacn': {
+    "formType": "type3b",
+    "columns": {},
+    "checkboxLines": {},
+    "signaturePlaceholders": {
+      "date1": "ngayNguoiPhanTich",
+      "date2": "ngayNguoiThamTra"
+    },
+    "compounds": [
+      "fipronil",
+      "fipronil_desulfinyl",
+      "fipronil_sulfide",
+      "fipronil_sulfone",
+      "chlorpyrifos",
+      "chlorpyrifos_methyl"
     ]
   },
   'lan-huu-co': {
@@ -465,4 +484,20 @@ export function resolveConfigKey(
   }
 
   return null;
+}
+
+
+export const SOP923_NAMES: Record<string, string> = {
+  "fipronil": "Fipronil",
+  "fipronil_desulfinyl": "Fipronil desulfinyl",
+  "fipronil_sulfide": "Fipronil sulfide",
+  "fipronil_sulfone": "Fipronil sulfone",
+  "chlorpyrifos": "Chlorpyrifos",
+  "chlorpyrifos_methyl": "Chlorpyrifos-methyl"
+};
+
+export function calibration923() {
+  return [0, 10, 20, 40, 100, 200].map((value, i) => ({
+    loSo: 'C' + i, vialNo: String(i + 1), hamLuong: String(value)
+  }));
 }

@@ -2,14 +2,13 @@
   "$schema": "./node_modules/@angular/service-worker/config/schema.json",
   "index": "/index.html",
   "appData": {
-    "version": "v26.12.14-b05",
-    "title": "Bổ sung hình minh họa trực quan cho Trung tâm hướng dẫn sử dụng",
+    "version": "v26.12.16-b01",
+    "title": "Trả kết quả nhóm Fipronil và Chlorpyrifos trong thức ăn chăn nuôi theo SOP 9.23",
     "features": [
-      "Trung tâm hướng dẫn sử dụng có đủ 14 hình minh họa đồng bộ cho 7 danh mục và các bài hướng dẫn nghiệp vụ trọng tâm, giúp tra cứu trực quan và dễ hiểu hơn.",
-      "Bấm trực tiếp vào hình minh họa trong bài viết để phóng to xem rõ chi tiết trên cả máy tính và điện thoại.",
-      "Thêm gợi ý nhanh có biểu tượng ngay đầu trang Trung tâm hướng dẫn để mở nhanh các bài thường dùng theo quyền tài khoản.",
-      "Hỗ trợ phóng to hình minh họa trong bài hướng dẫn và hiển thị thông báo gọn gàng khi đường truyền tải ảnh bị gián đoạn.",
-      "Bổ sung biểu tượng nhận diện riêng cho từng bài hướng dẫn trên trang chủ, danh mục, kết quả tìm kiếm và ngăn trợ giúp nhanh."
+      "SOP 9.23 có phiếu riêng cho từng hoạt chất, tự điền tên chất và sáu điểm chuẩn.",
+      "Nhập kết quả cho sáu hoạt chất của nhóm Fipronil và Chlorpyrifos theo SOP 9.23.",
+      "Phiếu mới điền sẵn BL, SP và R² 0.999 cho từng chất. Kiểm nghiệm viên có thể sửa theo số liệu thực tế.",
+      "Nhận diện cột Chuẩn trong biểu mẫu đơn 9.23 khi xuất phiếu."
     ]
   },
   "assetGroups": [

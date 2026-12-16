@@ -1,5 +1,23 @@
 [
   {
+    "version": "v26.12.16-b01",
+    "date": "16/12/2026",
+    "title": "Trả kết quả nhóm Fipronil và Chlorpyrifos trong thức ăn chăn nuôi theo SOP 9.23",
+    "highlights": [
+      "SOP 9.23 có phiếu riêng cho từng hoạt chất, tự điền tên chất và sáu điểm chuẩn."
+    ],
+    "features": [
+      "Nhập kết quả cho sáu hoạt chất của nhóm Fipronil và Chlorpyrifos theo SOP 9.23."
+    ],
+    "improvements": [
+      "Phiếu mới điền sẵn BL, SP và R² 0.999 cho từng chất. Kiểm nghiệm viên có thể sửa theo số liệu thực tế."
+    ],
+    "fixes": [
+      "Nhận diện cột Chuẩn trong biểu mẫu đơn 9.23 khi xuất phiếu."
+    ],
+    "releaseOrder": 26121600001
+  },
+  {
     "version": "v26.12.14-b05",
     "date": "14/12/2026",
     "title": "Bổ sung hình minh họa trực quan cho Trung tâm hướng dẫn sử dụng",

@@ -1,4 +1,8 @@
 <div class="space-y-5 animate-fade-in">
+  @if (config.id === '9.23-fip-tacn') {
+    <p class="text-sm">9.23 · Fipronil và Chlorpyrifos TACN · Form đơn từng chất · LOD 5, LOQ 10 ppb.
+      Kiểm tra khối lượng thực cân (5,0 ± 0,1 g), R² ≥ 0,99 và QC 10 ppb sau mỗi 10 mẫu và cuối dãy.</p>
+  } @else {
   <!-- Form Selection Switcher -->
   <div class="flex flex-wrap items-center justify-between gap-4 p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm">
     <div class="flex items-center gap-3">
@@ -24,6 +28,7 @@
     </div>
   </div>
 
+  }
   <!-- TAB 1: COMPOUND RESULTS GRID (FORM CHECK) -->
   @if (draft.page1Data['printFormType'] === 'formCheck') {
     <div class="space-y-5">

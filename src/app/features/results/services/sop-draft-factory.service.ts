@@ -1,3 +1,4 @@
+import { calibration923, ANGULAR_SOP_CONFIG } from '../config/sop-configs';
 import { Injectable } from '@angular/core';
 import { AnalysisResultDraft } from '../../../core/models/analysis-result.model';
 import {
@@ -30,6 +31,7 @@ export class SopDraftFactoryService {
     const today = now.toISOString().split('T')[0];
     const masterTargets = options.masterTargets ?? [];
 
+    const is923 = sopConf === ANGULAR_SOP_CONFIG['9.23-fip-tacn'] || sopConf.id === '9.23-fip-tacn' || runDoc.sopId === '9.23-fip-tacn';
     const isTrifluralin = runDoc.sopId === 'SOP-03'
       || (sopConf.columns && sopConf.columns.kqTrifluralin !== undefined);
     const isFipronil = runDoc.sopId === 'SOP-01'
@@ -119,7 +121,12 @@ export class SopDraftFactoryService {
       defaultPage1['printFormType'] = 'formCheck';
       defaultPage1['loaiMau'] = 'Thủy sản';
       defaultPage1['tinhTrangMau'] = 'Bình thường';
-      defaultPage1['khoiLuong'] = '10.0';
+      defaultPage1['khoiLuong'] = is923 ? '5.0' : '10.0';
+      if (is923) Object.assign(defaultPage1, {
+        printFormType: 'formDon', loaiMau: 'Thức ăn chăn nuôi', checkGopInChung: false,
+        r2: '0.999', r2ByCompound: Object.fromEntries(sopConf.compounds.map((id: string) => [id, '0.999'])),
+        hasFinal: true, blankName: 'BL', spikeName: 'SP', calibPoints: calibration923()
+      });
     }
 
     const defaultResultData: Record<string, Record<string, any>> = {};
@@ -206,7 +213,7 @@ export class SopDraftFactoryService {
 
           // Các mặc định chung mà AbstractSopEntry áp dụng khi component mount.
           row['selected'] = true;
-          row['khoiLuong'] = '10.0';
+          row['khoiLuong'] = is923 ? '5.0' : '10.0';
           row['heSoPhaLoang'] = '1';
           row['hSoPhaLoang'] = '1';
           row['loSo'] = String(9 + idx);

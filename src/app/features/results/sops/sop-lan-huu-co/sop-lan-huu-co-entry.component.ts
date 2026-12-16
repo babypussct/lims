@@ -1,3 +1,4 @@
+import { calibration923 } from '../../config/sop-configs';
 import { Component, signal, computed, OnChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -30,6 +31,12 @@ export class SopLanHuuCoEntryComponent extends AbstractSopEntry implements OnCha
 
   // ── SOP-specific initialization ───────────────────────────────────────────
   protected override onSopSpecificInit() {
+    if (this.config.id === '9.23-fip-tacn') {
+      this.draft.page1Data['printFormType'] = 'formDon';
+      this.initCalibrationPoints(6, calibration923());
+      this.initActiveCompound();
+      return;
+    }
     // Lân hữu cơ dùng 5 điểm chuẩn (C0–C4)
     this.initCalibrationPoints(5);
     this.initActiveCompound();

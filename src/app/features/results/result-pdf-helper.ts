@@ -1,3 +1,4 @@
+import { SOP923_NAMES } from './config/sop-configs';
 /**
  * Helper utility to build action payload for generating PDF reports for different SOPs.
  * Isolates complex QC sequencing and formatting from the main ResultEntryComponent.
@@ -1836,6 +1837,11 @@ export function buildUnifiedType3bPdfPayload(
   const isExplicitNd = (resObj: any, compound: string): boolean =>
     hasEffectiveNdFlag(resObj, compound) || rawResultText(resObj?.[compound]).trim().toUpperCase() === 'ND';
 
+  const is923 = sopId === '9.23-fip-tacn';
+  const active = currentDraft.page1Data['activeCompound'];
+  if (is923 && (currentDraft.page1Data['printFormType'] !== 'formDon' || !currentConf.compounds.includes(active))) {
+    throw new Error('9.23 yêu cầu chọn target trên Form Đơn.');
+  }
   const isDon = (currentDraft.page1Data['printFormType'] || 'formCheck') === 'formDon';
   // Chỉ ghép mã mẫu vào kết quả khi một phiếu thực sự có nhiều mẫu.
   // Nếu luồng tách phiếu chỉ còn một mẫu, kết quả phải là "8.565", không phải
@@ -1853,7 +1859,9 @@ export function buildUnifiedType3bPdfPayload(
         displayName = 'Fipronil';
       }
     }
-    targetInfo[canonicalId] = {
+    targetInfo[canonicalId] = is923 ? {
+      displayName: SOP923_NAMES[canonicalId] || displayName, unit: 'ppb', lod: '5', loq: '10'
+    } : {
       displayName: displayName,
       unit: master?.default_unit || 'ppb',
       lod: master?.default_lod ?? '',
@@ -1893,7 +1901,7 @@ export function buildUnifiedType3bPdfPayload(
 
   /** Lấy sample metadata fields */
   const buildSampleMeta = (resObj: any): Record<string, any> => ({
-    khoiLuong: resObj['khoiLuong'] || '10.0',
+    khoiLuong: resObj['khoiLuong'] || (is923 ? '' : '10.0'),
     heSoPhaLoang: resObj['heSoPhaLoang'] || '1',
     hSoPhaLoang: resObj['hSoPhaLoang'] || '1',
     loSo: resObj['loSo'] || '',
@@ -2146,7 +2154,7 @@ export function buildUnifiedType3bPdfPayload(
         return {
           ...pt,
           loSo_old: pt.loSo,
-          loSo: pt.vialNo || pt.loSo,
+          loSo: is923 ? (pt.tenDiem || pt.loSo) : pt.vialNo || pt.loSo,
           tenDiem: pt.tenDiem || pt.loSo,
           vialNo: pt.vialNo || pt.loSo,
           hamLuong: pt.hamLuong ?? ''
@@ -2160,9 +2168,9 @@ export function buildUnifiedType3bPdfPayload(
         acc[`calib_hamLuong_${index}`] = pt.hamLuong ?? '';
         return acc;
       }, {}),
-      r2: currentDraft.page1Data['r2'] ?? '',
-      R2: currentDraft.page1Data['r2'] ?? '',
-      heSoR2: currentDraft.page1Data['r2'] ?? '',
+      r2: is923 ? (currentDraft.page1Data['r2ByCompound']?.[active] ?? '') : currentDraft.page1Data['r2'] ?? '',
+      R2: is923 ? (currentDraft.page1Data['r2ByCompound']?.[active] ?? '') : currentDraft.page1Data['r2'] ?? '',
+      heSoR2: is923 ? (currentDraft.page1Data['r2ByCompound']?.[active] ?? '') : currentDraft.page1Data['r2'] ?? '',
       compoundsToPrint,
       targetInfo,
       prefix: prefixForReport,

@@ -3886,6 +3886,11 @@ test('Form Don header contract resolves required columns without hard-coded inde
   ) => Record<string, number>;
 
   assert.deepEqual(
+    { ...resolveCalibrationColumns(['Chuẩn', 'Số vial', 'Nồng độ (ppb)']) },
+    { loSoCol: 0, vialCol: 1, kqCol: 2, areaCol: -1 },
+  );
+  assert.equal(resolveResultColumns(['Mã số mẫu', 'Khối lượng (g)', 'Hệ số pha loãng F', 'Số vial', 'Kết quả, (ng/g)']).kqCol, 4);
+  assert.deepEqual(
     { ...resolveCalibrationColumns(['Area', 'Nồng độ (ng/ml)', 'Điểm chuẩn', 'Vial No']) },
     { loSoCol: 2, vialCol: 3, kqCol: 1, areaCol: 0 },
   );

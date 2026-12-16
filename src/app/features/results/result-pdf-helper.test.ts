@@ -392,3 +392,32 @@ test('SOP 9.14 compact PDF excludes unselected samples from the current chunk', 
   assert.deepEqual(regularSamples, ['A001']);
   assert.equal(payload.samples.find((row: any) => row.maSoMau === 'A001').kqFip, '2.3');
 });
+
+import { ANGULAR_SOP_CONFIG, SOP_ID_MAP } from './config/sop-configs';
+import { SopDraftFactoryService } from './services/sop-draft-factory.service';
+import { readFileSync } from 'node:fs';
+
+test('9.23 Form Đơn uses its own target, calibration and R² for all six compounds', () => {
+  const sop = JSON.parse(readFileSync('sop-9.23.json', 'utf8'));
+  const config = { ...ANGULAR_SOP_CONFIG[SOP_ID_MAP[sop.id]], id: sop.id };
+  const run = { sopId: sop.id, sampleList: ['A1'] };
+  const draft = new SopDraftFactoryService().createInitialDraft(run, config, { requestId: '923' });
+  assert.equal(draft.page1Data['printFormType'], 'formDon');
+  assert.equal(draft.resultData['A1']['khoiLuong'], '5.0');
+  assert.equal(config.compounds?.length, 6);
+  assert.equal(draft.page1Data['blankName'], 'BL');
+  assert.equal(draft.page1Data['spikeName'], 'SP');
+  assert.equal(draft.page1Data['r2'], '0.999');
+  for (const target of sop.targets) {
+    assert.equal(draft.page1Data['r2ByCompound'][target.id], '0.999');
+    draft.page1Data['activeCompound'] = target.id;
+    draft.page1Data['r2ByCompound'][target.id] = '0.998';
+    const {metadata} = buildUnifiedType3bPdfPayload(draft, run, 'ALL', config, formatDate, getRunDate);
+    assert.deepEqual(metadata.compoundsToPrint, [target.id]);
+    assert.equal(metadata.targetInfo[target.id].displayName, target.name);
+    assert.equal(metadata.r2, '0.998');
+    assert.equal(metadata.calibPoints[5].loSo, 'C5');
+    assert.equal(metadata.calibPoints[5].vialNo, '6');
+    assert.deepEqual(metadata.calibPoints.map((p: any) => p.hamLuong), ['0','10','20','40','100','200']);
+  }
+});

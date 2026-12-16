@@ -422,6 +422,7 @@ function publicationSourceDigest(meta, detail) {
 
 function resolvePublicationSopId(meta, sop) {
   const aliases = {
+    '9.23-fip-tacn': '9.23-fip-tacn',
     'SOP-01': 'fipronil-chlorpyrifos', 'SOP-03': 'trifluralin-gcms',
     'sop_1767857760184': 'dichlorvos-gcms', '9.20-chloroform': 'chloroform-gcms',
     'nhom_lan_huu_co_gc-msms_copy_1768036876719': 'chlor-huu-co', 'SOP-02': 'lan-huu-co',
@@ -441,6 +442,7 @@ function resolvePublicationSopId(meta, sop) {
     ['trifluralin-gcms', ['trifluralin']], ['chloroform-gcms', ['chloroform']],
     ['tbvtv-trong-nuoc-gcmsms', ['tbvtv trong nước', 'tbvtv_trong_nuoc', 'tbvtv trong nuoc', '9.16-tbvtv-water']],
     ['tbvtv-thuc-pham-gcmsms', ['9.14', 'usda', 'thực phẩm', 'thuc pham', 'tbvtv thực phẩm', 'tbvtv thuc pham', 'xác định dư lượng tbvtv', 'xac dinh du luong tbvtv']],
+    ['9.23-fip-tacn', ['9.23', 'fipronil tacn', 'chlorpyrifos tacn']],
     ['fipronil-chlorpyrifos', ['fipronil', 'chlorpyrifos']], ['dichlorvos-gcms', ['dichlorvos']],
     ['chlor-huu-co', ['chlor hữu cơ', 'clo hữu cơ', 'chlor hc']],
     ['lan-huu-co', ['lân hữu cơ', 'lan hữu cơ', 'lan hc']],

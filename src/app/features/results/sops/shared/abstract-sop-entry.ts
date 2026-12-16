@@ -1141,7 +1141,7 @@ export abstract class AbstractSopEntry implements OnInit, OnChanges {
     return {
       loSo,
       selected: true,
-      khoiLuong: isDon ? (10.01 + Math.random() * 0.09).toFixed(2) : '10.0',
+      khoiLuong: this.config?.id === '9.23-fip-tacn' ? '5.0' : isDon ? (10.01 + Math.random() * 0.09).toFixed(2) : '10.0',
       heSoPhaLoang: '1',
       checkBoSungNuoc: 'không',
       checkHonHopLamSach: 'B1'

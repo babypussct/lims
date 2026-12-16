@@ -2,7 +2,25 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.14-b05
+## Phiên bản hiện tại: v26.12.16-b01
+
+### v26.12.16-b01
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- SOP 9.23 có phiếu riêng cho từng hoạt chất, tự điền tên chất và sáu điểm chuẩn.
+
+#### ✨ Tính Năng Mới
+
+- Nhập kết quả cho sáu hoạt chất của nhóm Fipronil và Chlorpyrifos theo SOP 9.23.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Phiếu mới điền sẵn BL, SP và R² 0.999 cho từng chất. Kiểm nghiệm viên có thể sửa theo số liệu thực tế.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Nhận diện cột Chuẩn trong biểu mẫu đơn 9.23 khi xuất phiếu.
 
 ### v26.12.14-b05
 

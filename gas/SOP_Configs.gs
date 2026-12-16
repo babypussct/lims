@@ -276,6 +276,7 @@ const CONFIG = {
     'chloroform-gcms':        '1Qfg1k_Y3GLWhOj9oCoQW6sahMNoVN7GhU6u5NMSYrBo',   // Chloroform (GC-MS/MS)
     'chlor-huu-co':           '1xQNkNRcPtfmQjwyv5F2qx1E2VbCmeuPbnfCK3_AgAGQ',   // (filebieumau_FORM_TRANG4.docx)
     'chlor-huu-co-don':       '1JhO-qVV6-KFw9zq2ARCYyVwlQoj6xFjFHlrBsjNGbH8',   // Nhóm Chlor hữu cơ - Form Đơn
+    '9.23-fip-tacn': '1Qr7oMUbKktrwRnOiPYiftUxLSIOWg0LOR_n1f2xcQvA',
     'lan-huu-co':             '1nSWI-KDXhcnzZK3k0X5o0Wn2rXQ2XeRx87jx8WJAM60',   // SOP-02 | TÊN Nhóm Lân hữu cơ (GC-MS/MS)
     'lan-huu-co-don':         '1kR2sljh1LPoXj8jkmYq5f3ZZapkBg4XlWqQTO5Z3c1Y',   // Nhóm Lân hữu cơ - Form Đơn
     'nhom-cuc':               '1ugk8Xx-LHYD7xrarxE01pG96fIA5Po7OMdjQ8htrys0',   // Nhóm Cúc (GC-MS/MS) - Form Check
@@ -449,6 +450,45 @@ const CONFIG = {
         'Dieldrin', 'Endosulfan-I', 'Endosulfan-II', 'Endosulfan-sulfate', 'Endrin',
         'Heptachlor', 'Heptachlor-epoxide-trans', 'Heptachlor-epoxide-cis',
         'Hexachlorobenzene', 'Isodrin', 'Methoxychlor', 'Mirex', 'Pendimethalin'
+      ]
+    },
+    '9.23-fip-tacn': {
+      "formType": "type3b",
+      "columns": {},
+      "checkboxLines": {},
+      "signaturePlaceholders": {
+        "date1": "ngayNguoiPhanTich",
+        "date2": "ngayNguoiThamTra"
+      },
+      "compounds": [
+        "Fipronil",
+        "Fipronil desulfinyl",
+        "Fipronil sulfide",
+        "Fipronil sulfone",
+        "Chlorpyrifos",
+        "Chlorpyrifos-methyl"
+      ],
+      "folderName": "9.23 Fipronil và Chlorpyrifos TACN",
+      "defaultFontSize": 12,
+      "resultColumns": [
+        {
+          "key": "fipronil"
+        },
+        {
+          "key": "fipronil_desulfinyl"
+        },
+        {
+          "key": "fipronil_sulfide"
+        },
+        {
+          "key": "fipronil_sulfone"
+        },
+        {
+          "key": "chlorpyrifos"
+        },
+        {
+          "key": "chlorpyrifos_methyl"
+        }
       ]
     },
     'lan-huu-co': {

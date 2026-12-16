@@ -144,7 +144,7 @@ export class SopEntryOutletComponent implements OnChanges, OnDestroy {
           inputs: ['run', 'draft', 'config', 'isReadOnly', 'publishedSampleSet']
         };
       }
-      if (key === 'lan-huu-co') {
+      if (key === '9.23-fip-tacn' || key === 'lan-huu-co') {
         return {
           load: () => import('../sops/sop-lan-huu-co/sop-lan-huu-co-entry.component').then(m => m.SopLanHuuCoEntryComponent),
           inputs: ['run', 'draft', 'config', 'isReadOnly', 'publishedSampleSet']
