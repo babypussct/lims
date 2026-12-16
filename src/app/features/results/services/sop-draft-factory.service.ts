@@ -198,7 +198,7 @@ export class SopDraftFactoryService {
           (sopConf.compounds || []).forEach((compound: string) => {
             if (isAssigned(compound)) {
               row[compound] = '';
-              row[`${compound}_nd`] = true;
+              row[`${compound}_nd`] = !is923;
               row[`${compound}_qc1`] = 'Đạt';
               row[`${compound}_qc2`] = 'Đạt';
               row[`${compound}_qc3`] = 'Đạt';
@@ -213,7 +213,7 @@ export class SopDraftFactoryService {
 
           // Các mặc định chung mà AbstractSopEntry áp dụng khi component mount.
           row['selected'] = true;
-          row['khoiLuong'] = is923 ? '5.0' : '10.0';
+          row['khoiLuong'] = is923 ? '' : '10.0';
           row['heSoPhaLoang'] = '1';
           row['hSoPhaLoang'] = '1';
           row['loSo'] = String(9 + idx);

@@ -404,7 +404,7 @@ test('9.23 Form Đơn uses its own target, calibration and R² for all six compo
   const run = { sopId: sop.id, sampleList: ['A1'] };
   const draft = new SopDraftFactoryService().createInitialDraft(run, config, { requestId: '923' });
   assert.equal(draft.page1Data['printFormType'], 'formDon');
-  assert.equal(draft.resultData['A1']['khoiLuong'], '5.0');
+  assert.equal(draft.resultData['A1']['khoiLuong'], '');
   assert.equal(config.compounds?.length, 6);
   assert.equal(draft.page1Data['hasFinal'], false);
   assert.equal(draft.page1Data['blankName'], 'BL');
@@ -433,9 +433,19 @@ test('9.23 allows publishing without FINAL and preserves an explicitly selected 
   const draft = new SopDraftFactoryService().createInitialDraft(run, config, { requestId: '923' });
   draft.page1Data['activeCompound'] = 'fipronil';
   draft.resultData['A1']['fipronil'] = 'ND';
+  draft.resultData['A1']['fipronil_nd'] = true;
   const check = () => buildPublishPreflightSummary({
     config, configKey: id, run, draft, activeFilter: 'ALL', unpublishedSamples: ['A1']
   });
+  assert.ok(check().blockers.some(msg => msg.includes('thực cân')));
+  draft.resultData['QC_BLANK'] = { khoiLuong: '5,03' };
+  draft.resultData['QC_SPIKE'] = { khoiLuong: '5.075' };
+  draft.resultData['A1']['khoiLuong'] = '5.026';
+  const payload = buildUnifiedType3bPdfPayload(draft, run, 'ALL', config, formatDate, getRunDate);
+  assert.equal(payload.samples[2].compoundResults.fipronil, 'ND');
+  assert.equal(payload.samples[2].fipronil, 'ND');
+  assert.equal(payload.samples[2].khoiLuong, '5.026');
+  assert.equal(payload.metadata.r2, '0.999');
   assert.deepEqual(check().blockers, []);
   delete draft.page1Data['hasFinal'];
   assert.deepEqual(check().blockers, []);

@@ -217,7 +217,7 @@ export abstract class AbstractSopEntry implements OnInit, OnChanges {
       const sRes = this.draft.resultData[sampleCode];
 
       if (sRes['selected'] === undefined) sRes['selected'] = true;
-      if (!sRes['khoiLuong']) sRes['khoiLuong'] = '10.0';
+      if (this.config?.id !== '9.23-fip-tacn' && !sRes['khoiLuong']) sRes['khoiLuong'] = '10.0';
       if (!sRes['heSoPhaLoang']) sRes['heSoPhaLoang'] = '1';
       if (!sRes['hSoPhaLoang']) sRes['hSoPhaLoang'] = '1';
       if (!sRes['loSo']) sRes['loSo'] = (9 + idx).toString();
@@ -539,7 +539,7 @@ export abstract class AbstractSopEntry implements OnInit, OnChanges {
         }
 
         if (hasColon && allNegative) {
-          row[c] = '';
+          row[c] = this.config?.id === '9.23-fip-tacn' ? 'ND' : '';
           row[`${c}_nd`] = true;
           row[`${c}_qc1`] = 'Đạt';
           row[`${c}_qc2`] = 'Đạt';
@@ -763,6 +763,7 @@ export abstract class AbstractSopEntry implements OnInit, OnChanges {
 
   /** Ngẫu nhiên hoá khối lượng mẫu (dùng cho formDon thực tế) */
   bulkRandomizeMasses() {
+    if (this.config?.id === '9.23-fip-tacn') return;
     if (this.isReadOnly) return;
     (this.run?.sampleList || []).forEach((sampleCode: string) => {
       if (this.draft.resultData[sampleCode]) {
@@ -817,7 +818,7 @@ export abstract class AbstractSopEntry implements OnInit, OnChanges {
     if (row && this.config?.compounds) {
       (this.config.compounds as string[]).forEach((c: string) => {
         if (this.isTargetAssigned(active, c)) {
-          row[c] = '';
+          row[c] = this.config?.id === '9.23-fip-tacn' ? 'ND' : '';
           row[`${c}_nd`] = true;
           row[`${c}_qc1`] = 'Đạt';
           row[`${c}_qc2`] = 'Đạt';
@@ -867,7 +868,7 @@ export abstract class AbstractSopEntry implements OnInit, OnChanges {
         destRow[`${c}_qc3`] = srcAssigned ? (sourceData[`${c}_qc3`] || 'Đạt') : 'Đạt';
       });
       // Sync sample metadata
-      destRow['khoiLuong'] = sourceData['khoiLuong'] || '10.0';
+      destRow['khoiLuong'] = sourceData['khoiLuong'] || (this.config?.id === '9.23-fip-tacn' ? '' : '10.0');
       destRow['heSoPhaLoang'] = sourceData['heSoPhaLoang'] || '1';
       destRow['hSoPhaLoang'] = sourceData['hSoPhaLoang'] || '1';
       destRow['checkBoSungNuoc'] = sourceData['checkBoSungNuoc'] || 'không';
@@ -986,7 +987,7 @@ export abstract class AbstractSopEntry implements OnInit, OnChanges {
       this.draft.resultData['QC_FINAL'] = {
         loSo: spike?.['loSo'] || '8',
         selected: true,
-        khoiLuong: spike?.['khoiLuong'] || '10.0',
+        khoiLuong: spike?.['khoiLuong'] || (this.config?.id === '9.23-fip-tacn' ? '' : '10.0'),
         heSoPhaLoang: spike?.['heSoPhaLoang'] || '1',
         checkBoSungNuoc: spike?.['checkBoSungNuoc'] || 'không',
         checkHonHopLamSach: spike?.['checkHonHopLamSach'] || 'B1'
@@ -1015,7 +1016,7 @@ export abstract class AbstractSopEntry implements OnInit, OnChanges {
       this.draft.resultData['QC_BLANK'] = this.createQcRow(defaultBlankVial, isDon);
     } else {
       this.draft.resultData['QC_BLANK']['loSo'] ||= defaultBlankVial;
-      if (isDon && (!this.draft.resultData['QC_BLANK']['khoiLuong'] || this.draft.resultData['QC_BLANK']['khoiLuong'] === '10.0')) {
+      if (this.config?.id !== '9.23-fip-tacn' && isDon && (!this.draft.resultData['QC_BLANK']['khoiLuong'] || this.draft.resultData['QC_BLANK']['khoiLuong'] === '10.0')) {
         this.draft.resultData['QC_BLANK']['khoiLuong'] = (10.01 + Math.random() * 0.09).toFixed(2);
       }
     }
@@ -1027,7 +1028,7 @@ export abstract class AbstractSopEntry implements OnInit, OnChanges {
       this.draft.resultData['QC_SPIKE'] = this.createQcRow(defaultSpikeVial, isDon);
     } else {
       this.draft.resultData['QC_SPIKE']['loSo'] ||= defaultSpikeVial;
-      if (isDon && (!this.draft.resultData['QC_SPIKE']['khoiLuong'] || this.draft.resultData['QC_SPIKE']['khoiLuong'] === '10.0')) {
+      if (this.config?.id !== '9.23-fip-tacn' && isDon && (!this.draft.resultData['QC_SPIKE']['khoiLuong'] || this.draft.resultData['QC_SPIKE']['khoiLuong'] === '10.0')) {
         this.draft.resultData['QC_SPIKE']['khoiLuong'] = (10.01 + Math.random() * 0.09).toFixed(2);
       }
     }
@@ -1045,7 +1046,7 @@ export abstract class AbstractSopEntry implements OnInit, OnChanges {
         if (!sRow['loSo']) sRow['loSo'] = (9 + idx).toString();
         if (!sRow['heSoPhaLoang']) sRow['heSoPhaLoang'] = '1';
         if (!sRow['hSoPhaLoang']) sRow['hSoPhaLoang'] = '1';
-        if (isDon && (!sRow['khoiLuong'] || sRow['khoiLuong'] === '10.0')) {
+        if (this.config?.id !== '9.23-fip-tacn' && isDon && (!sRow['khoiLuong'] || sRow['khoiLuong'] === '10.0')) {
           sRow['khoiLuong'] = (10.01 + Math.random() * 0.09).toFixed(2);
         }
       }
@@ -1059,7 +1060,7 @@ export abstract class AbstractSopEntry implements OnInit, OnChanges {
         this.draft.resultData['QC_FINAL'] = {
           loSo: spike?.['loSo'] || defaultSpikeVial,
           selected: true,
-          khoiLuong: spike?.['khoiLuong'] || (isDon ? (10.01 + Math.random() * 0.09).toFixed(2) : '10.0'),
+          khoiLuong: spike?.['khoiLuong'] || (this.config?.id === '9.23-fip-tacn' ? '' : isDon ? (10.01 + Math.random() * 0.09).toFixed(2) : '10.0'),
           heSoPhaLoang: spike?.['heSoPhaLoang'] || '1',
           checkBoSungNuoc: 'không',
           checkHonHopLamSach: 'B1'
@@ -1068,7 +1069,7 @@ export abstract class AbstractSopEntry implements OnInit, OnChanges {
         const spike = this.draft.resultData['QC_SPIKE'];
         if (spike) {
           this.draft.resultData['QC_FINAL']['loSo'] = spike['loSo'] || defaultSpikeVial;
-          this.draft.resultData['QC_FINAL']['khoiLuong'] = spike['khoiLuong'] || '10.0';
+          this.draft.resultData['QC_FINAL']['khoiLuong'] = spike['khoiLuong'] || (this.config?.id === '9.23-fip-tacn' ? '' : '10.0');
           this.draft.resultData['QC_FINAL']['heSoPhaLoang'] = spike['heSoPhaLoang'] || '1';
         }
       }
@@ -1141,7 +1142,7 @@ export abstract class AbstractSopEntry implements OnInit, OnChanges {
     return {
       loSo,
       selected: true,
-      khoiLuong: this.config?.id === '9.23-fip-tacn' ? '5.0' : isDon ? (10.01 + Math.random() * 0.09).toFixed(2) : '10.0',
+      khoiLuong: this.config?.id === '9.23-fip-tacn' ? '' : isDon ? (10.01 + Math.random() * 0.09).toFixed(2) : '10.0',
       heSoPhaLoang: '1',
       checkBoSungNuoc: 'không',
       checkHonHopLamSach: 'B1'

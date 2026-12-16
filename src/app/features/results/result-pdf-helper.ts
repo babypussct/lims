@@ -1997,6 +1997,13 @@ export function buildUnifiedType3bPdfPayload(
         Object.assign(rowData, buildCompoundFields(resObj, c, sampleCode));
       });
 
+      if (is923) {
+        // Form Đơn reads samples directly. An empty input is not an ND measurement.
+        const value = isAssigned(sampleCode, active) ? rawResultText(resObj[active]).trim() : '';
+        rowData[active] = value.toUpperCase() === 'ND' ? 'ND' : value;
+        rowData[active + '_nd'] = rowData[active] === 'ND';
+        rowData['compoundResults'] = { [active]: rowData[active] };
+      }
       samplesPayload.push(rowData);
     });
   }
@@ -2008,7 +2015,7 @@ export function buildUnifiedType3bPdfPayload(
     const results: Record<string, string> = {};
     const notes: Record<string, string> = {};
     (currentConf.compounds as string[]).forEach(c => {
-      let finalResultStr = isExplicitNd(resObj, c) ? 'ND' : rawResultText(resObj[c]);
+      let finalResultStr = is923 ? rawResultText(resObj[c]).trim() : isExplicitNd(resObj, c) ? 'ND' : rawResultText(resObj[c]);
       
       let note = (resObj[`${c}_ghiChu`] || resObj['ghiChu'] || '').trim();
       if (note) {

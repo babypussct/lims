@@ -1380,6 +1380,19 @@ function _fillFormDonTablesDynamically(pageElements, metadata, samples, compound
         }
       }
       
+      // SOP 9.23: the R2 value belongs to the merged second cell, not the last grid column.
+      if (sopConfig.folderName === '9.23 Fipronil và Chlorpyrifos TACN') {
+        const row = table.getRow(numRows - 1);
+        const value = valueOrEmpty(firstDefinedValue(
+          (metadata.r2ByCompound || {})[compoundName], metadata.r2, metadata.R2
+        )).toString().trim();
+        if (!value || row.getNumCells() < 2 || numRows !== 8) {
+          throw new Error('9.23: thiếu R² hoặc sai cấu trúc bảng đường chuẩn.');
+        }
+        setCellText(row, 1, value, null, sopConfig.defaultFontSize);
+        if (row.getCell(1).getText().trim() !== value) throw new Error('9.23: không ghi được R².');
+        continue;
+      }
       for (let r = 0; r < numRows; r++) {
         const text = table.getRow(r).getText().toLowerCase();
         if (text.includes('r2') || text.includes('r²')) {

@@ -2,7 +2,25 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.16-b03
+## Phiên bản hiện tại: v26.12.16-b04
+
+### v26.12.16-b04
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Phiếu đơn hiển thị ND đã nhập và R² của đúng hoạt chất đang chọn.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Nhập hoặc dán khối lượng thực cân của từng mẫu, BL và SP. Phiếu mới để trống các ô khối lượng chờ số cân thực tế.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Giữ kết quả ND trên bản in và kiểm tra khối lượng trong khoảng 4,9 đến 5,1 g trước khi phát hành.
 
 ### v26.12.16-b03
 

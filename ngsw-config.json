@@ -2,12 +2,12 @@
   "$schema": "./node_modules/@angular/service-worker/config/schema.json",
   "index": "/index.html",
   "appData": {
-    "version": "v26.12.16-b03",
-    "title": "Cho phép xuất phiếu SOP 9.23 khi không có FINAL",
+    "version": "v26.12.16-b04",
+    "title": "Sửa cách ghi R² và ND trên phiếu kết quả 9.23",
     "features": [
-      "Phiếu SOP 9.23 mới mặc định kết thúc ở mẫu thử cuối cùng. Có thể thêm FINAL khi cần.",
-      "Giữ nguyên lựa chọn FINAL trên các phiếu đã lưu.",
-      "Bỏ cảnh báo bắt buộc có mẫu kiểm soát cuối dãy khi phát hành phiếu 9.23."
+      "Phiếu đơn hiển thị ND đã nhập và R² của đúng hoạt chất đang chọn.",
+      "Nhập hoặc dán khối lượng thực cân của từng mẫu, BL và SP. Phiếu mới để trống các ô khối lượng chờ số cân thực tế.",
+      "Giữ kết quả ND trên bản in và kiểm tra khối lượng trong khoảng 4,9 đến 5,1 g trước khi phát hành."
     ]
   },
   "assetGroups": [
