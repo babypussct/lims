@@ -1,4 +1,4 @@
-import { mass923, SOP923_MASS, SOP923_NAMES } from './config/sop-configs';
+import { randomMass923, SOP923_NAMES } from './config/sop-configs';
 /**
  * Helper utility to build action payload for generating PDF reports for different SOPs.
  * Isolates complex QC sequencing and formatting from the main ResultEntryComponent.
@@ -1899,9 +1899,23 @@ export function buildUnifiedType3bPdfPayload(
     };
   };
 
+  const resolved923MassByKey = new Map<string, string>();
+  const resolve923Mass = (rowKey: string, resObj: any): string => {
+    const existing = String(resObj?.['khoiLuong'] ?? '').trim();
+    if (existing) return existing;
+    if (rowKey === 'QC_FINAL') {
+      return resolve923Mass('QC_SPIKE', currentDraft.resultData['QC_SPIKE'] || {});
+    }
+    const cached = resolved923MassByKey.get(rowKey);
+    if (cached) return cached;
+    const generated = randomMass923();
+    resolved923MassByKey.set(rowKey, generated);
+    return generated;
+  };
+
   /** Lấy sample metadata fields */
-  const buildSampleMeta = (resObj: any): Record<string, any> => ({
-    khoiLuong: is923 ? mass923(resObj['khoiLuong']) : resObj['khoiLuong'] || '10.0',
+  const buildSampleMeta = (resObj: any, rowKey: string): Record<string, any> => ({
+    khoiLuong: is923 ? resolve923Mass(rowKey, resObj) : resObj['khoiLuong'] || '10.0',
     heSoPhaLoang: resObj['heSoPhaLoang'] || '1',
     hSoPhaLoang: resObj['hSoPhaLoang'] || '1',
     loSo: resObj['loSo'] || '',
@@ -1923,7 +1937,7 @@ export function buildUnifiedType3bPdfPayload(
     const firstRes = currentDraft.resultData[filteredSamples[0]] || {};
     const rowData: Record<string, any> = {
       maSoMau: mergedMaSoMau,
-      ...buildSampleMeta(firstRes)
+      ...buildSampleMeta(firstRes, filteredSamples[0])
     };
 
     const isAssignedToAny = (compound: string): boolean =>
@@ -1990,7 +2004,7 @@ export function buildUnifiedType3bPdfPayload(
       const resObj = currentDraft.resultData[sampleCode] || {};
       const rowData: Record<string, any> = {
         maSoMau: getDisplayLabel(sampleCode),
-        ...buildSampleMeta(resObj)
+        ...buildSampleMeta(resObj, sampleCode)
       };
 
       (currentConf.compounds as string[]).forEach(c => {
@@ -2037,7 +2051,7 @@ export function buildUnifiedType3bPdfPayload(
     return {
       key,
       maSoMau: label,
-      ...buildSampleMeta({ ...resObj, loSo: resObj['loSo'] || loSoDefault }),
+      ...buildSampleMeta({ ...resObj, loSo: resObj['loSo'] || loSoDefault }, key),
       summaryResult: 'N/A',
       compoundResults: maps.results,
       compoundNotes: maps.notes
@@ -2104,7 +2118,7 @@ export function buildUnifiedType3bPdfPayload(
     runSamplesList.push({
       key: 'GROUPED',
       maSoMau: filteredSamples.join('; '),
-      ...buildSampleMeta(resObj0),
+      ...buildSampleMeta(resObj0, s0),
       summaryResult: detected.length > 0 ? detected.join('; ') : 'N/A',
       compoundResults,
       compoundNotes
@@ -2122,7 +2136,7 @@ export function buildUnifiedType3bPdfPayload(
       runSamplesList.push({
         key: s,
         maSoMau: s,
-        ...buildSampleMeta(resObj),
+        ...buildSampleMeta(resObj, s),
         summaryResult: detected.length > 0 ? detected.join('; ') : 'N/A',
         compoundResults: maps.results,
         compoundNotes: maps.notes
@@ -2175,7 +2189,6 @@ export function buildUnifiedType3bPdfPayload(
         acc[`calib_hamLuong_${index}`] = pt.hamLuong ?? '';
         return acc;
       }, {}),
-      ...(is923 ? { nominalMass923: SOP923_MASS } : {}),
       r2: is923 ? (currentDraft.page1Data['r2ByCompound']?.[active] ?? '') : currentDraft.page1Data['r2'] ?? '',
       R2: is923 ? (currentDraft.page1Data['r2ByCompound']?.[active] ?? '') : currentDraft.page1Data['r2'] ?? '',
       heSoR2: is923 ? (currentDraft.page1Data['r2ByCompound']?.[active] ?? '') : currentDraft.page1Data['r2'] ?? '',

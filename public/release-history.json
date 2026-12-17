@@ -1,5 +1,23 @@
 [
   {
+    "version": "v26.12.17-b01",
+    "date": "17/12/2026",
+    "title": "Theo dõi QC Spike và cập nhật biểu mẫu phân tích",
+    "highlights": [
+      "Xem xu hướng nồng độ Spike theo chỉ tiêu và chia sẻ bộ dữ liệu cơ sở giữa các máy."
+    ],
+    "features": [
+      "Tổng hợp các mẻ hoàn thành, vẽ biểu đồ Shewhart tham khảo từ 20 kết quả và đồng bộ các điều chỉnh qua Firebase."
+    ],
+    "improvements": [
+      "SOP 9.23 tự điền khối lượng ngẫu nhiên từ 5,00 đến 5,10 g khi thiếu dữ liệu. Kiểm tra lại theo số cân thực tế trước khi xuất báo cáo."
+    ],
+    "fixes": [
+      "Cập nhật cách hiển thị khối lượng trên biểu mẫu và báo cáo phân tích."
+    ],
+    "releaseOrder": 26121700001
+  },
+  {
     "version": "v26.12.16-b06",
     "date": "16/12/2026",
     "title": "Khắc phục lỗi đăng nhập Google khi mở lại LIMS",

@@ -50,6 +50,7 @@ export const ROUTE_TITLES: Record<string, string> = {
   'smart-batch': 'Lập Mẻ Phân Tích',
   'traceability': 'Truy Xuất Nguồn Gốc',
   'documents': 'Giao Nhận Mẫu',
+  'qc-spike': 'Theo Dõi QC Spike',
   'results': 'Kết Quả Phân Tích',
   'labels': 'In Tem Nhãn',
   'standard-requests': 'Yêu Cầu Chất Chuẩn',
@@ -82,6 +83,7 @@ export const ROUTE_ICONS: Record<string, string> = {
   'smart-batch': 'fa-layer-group',
   'traceability': 'fa-route',
   'documents': 'fa-file-signature',
+  'qc-spike': 'fa-chart-line',
   'results': 'fa-square-poll-vertical',
   'labels': 'fa-barcode',
   'standard-requests': 'fa-clipboard-check',
@@ -113,6 +115,7 @@ export const ROUTE_ACCESS: Partial<Record<string, NavigationAccess>> = {
   'master-devices': PERMISSIONS.MASTER_DATA_MANAGE,
   'sample-description-master': PERMISSIONS.MASTER_DATA_MANAGE,
   'requests': PERMISSIONS.SOP_VIEW,
+  'qc-spike': PERMISSIONS.SOP_VIEW,
   'results': PERMISSIONS.SOP_VIEW,
   'results-view': PERMISSIONS.SOP_VIEW,
   'result-explorer': PERMISSIONS.RESULT_VIEW,
@@ -191,6 +194,10 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
       { id: 'smart-batch', name: 'Lập Mẻ Phân Tích', icon: 'fa-layer-group', path: 'smart-batch', activeMatch: ['/smart-batch'], access: PERMISSIONS.BATCH_RUN, lockPermission: PERMISSIONS.BATCH_RUN },
       { id: 'prep', name: 'Chuẩn bị dung dịch', icon: 'fa-flask-vial', path: 'prep', activeMatch: ['/prep'] },
       { id: 'daily-checklist', name: 'Theo Dõi Mẫu Ngày', icon: 'fa-calendar-check', path: 'daily-checklist', activeMatch: ['/daily-checklist'], access: PERMISSIONS.SOP_VIEW, lockPermission: PERMISSIONS.SOP_VIEW, menuHidden: true },
+      {
+        id: 'qc-spike', name: 'Theo Dõi QC Spike', icon: 'fa-chart-line', path: 'qc-spike',
+        activeMatch: ['/qc-spike'], access: PERMISSIONS.SOP_VIEW, lockPermission: PERMISSIONS.SOP_VIEW
+      },
       { id: 'results', name: 'Kết Quả Phân Tích', icon: 'fa-square-poll-vertical', path: 'results', activeMatch: ['/results', '/results-view'], access: PERMISSIONS.SOP_VIEW, lockPermission: PERMISSIONS.SOP_VIEW }
     ]
   },

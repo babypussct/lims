@@ -2,7 +2,25 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.16-b06
+## Phiên bản hiện tại: v26.12.17-b01
+
+### v26.12.17-b01
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Xem xu hướng nồng độ Spike theo chỉ tiêu và chia sẻ bộ dữ liệu cơ sở giữa các máy.
+
+#### ✨ Tính Năng Mới
+
+- Tổng hợp các mẻ hoàn thành, vẽ biểu đồ Shewhart tham khảo từ 20 kết quả và đồng bộ các điều chỉnh qua Firebase.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- SOP 9.23 tự điền khối lượng ngẫu nhiên từ 5,00 đến 5,10 g khi thiếu dữ liệu. Kiểm tra lại theo số cân thực tế trước khi xuất báo cáo.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Cập nhật cách hiển thị khối lượng trên biểu mẫu và báo cáo phân tích.
 
 ### v26.12.16-b06
 

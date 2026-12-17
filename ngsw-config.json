@@ -2,11 +2,13 @@
   "$schema": "./node_modules/@angular/service-worker/config/schema.json",
   "index": "/index.html",
   "appData": {
-    "version": "v26.12.16-b06",
-    "title": "Khắc phục lỗi đăng nhập Google khi mở lại LIMS",
+    "version": "v26.12.17-b01",
+    "title": "Theo dõi QC Spike và cập nhật biểu mẫu phân tích",
     "features": [
-      "Trình duyệt tải trực tiếp tệp đăng nhập Google để tránh lỗi đăng nhập trên thiết bị đã dùng LIMS từ trước.",
-      "Khắc phục trường hợp đăng nhập Google không phản hồi khi trình duyệt còn sử dụng chính sách kết nối cũ."
+      "Xem xu hướng nồng độ Spike theo chỉ tiêu và chia sẻ bộ dữ liệu cơ sở giữa các máy.",
+      "Tổng hợp các mẻ hoàn thành, vẽ biểu đồ Shewhart tham khảo từ 20 kết quả và đồng bộ các điều chỉnh qua Firebase.",
+      "SOP 9.23 tự điền khối lượng ngẫu nhiên từ 5,00 đến 5,10 g khi thiếu dữ liệu. Kiểm tra lại theo số cân thực tế trước khi xuất báo cáo.",
+      "Cập nhật cách hiển thị khối lượng trên biểu mẫu và báo cáo phân tích."
     ]
   },
   "assetGroups": [

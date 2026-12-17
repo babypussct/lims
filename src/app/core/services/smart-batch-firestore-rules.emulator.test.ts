@@ -4040,3 +4040,57 @@ test('staff with assigned roleId cannot read requests via stale profile.permissi
   await assertFails(getDoc(doc(legacyResultOnlyDb, `artifacts/${APP_ID}/requests/${reqId}`)));
   await assertSucceeds(getDoc(doc(legacyUnionDb, `artifacts/${APP_ID}/requests/${reqId}`)));
 });
+
+import { baselineStore, sharedSource } from '../../features/quality-control/spike-baseline.store';
+import { emptyEdits, SpikeSeries } from '../../features/quality-control/engine/spike-history';
+
+test('shared Spike baseline synchronizes two writers, rejects stale edits and protects sources', async () => {
+  const series: SpikeSeries = { id: 'qc-µg', method: 'm', label: 'test', analyte: 'a',
+    points: Array.from({ length: 20 }, (_, i) => ({ id: String(i), batch: String(i), analysisDate: '2026-01-01',
+      value: i, sourceRevision: 'r1', seriesId: 'qc-µg', baselineVersion: 'preview', validity: 'VALID' })) };
+  const key = await sharedSource(series);
+  const path = 'artifacts/' + APP_ID + '/qc_spike_baselines/' + key.id;
+  const a = dbFor(users.batchA);
+  const b = dbFor(users.batchB);
+  const viewer = dbFor(users.viewer);
+  const readOnly = dbFor(users.staffDefault);
+  await env.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), 'artifacts/' + APP_ID + '/users/' + users.staffDefault.uid),
+      { customPermissions: ['sop_view'] });
+  });
+  const storeA = baselineStore(a as never, APP_ID, series, key);
+  const storeB = baselineStore(b as never, APP_ID, series, key);
+  await storeA.save(users.batchA.uid, 0, null);
+  await storeB.save(users.batchB.uid, 0, null);
+  await assertFails(getDoc(doc(viewer, path)));
+  assert.equal((await getDoc(doc(readOnly, path))).data()?.version, 1);
+  await assertFails(updateDoc(doc(readOnly, path), { version: 2, updatedAt: serverTimestamp(), updatedBy: users.staffDefault.uid }));
+  assert.equal((await getDoc(doc(b, path))).data()?.version, 1);
+  const edit = emptyEdits();
+  edit.values[0] = 4;
+  let stop = () => {};
+  let timeout: ReturnType<typeof setTimeout>;
+  const received = new Promise<void>((resolve, reject) => {
+    timeout = setTimeout(() => reject(new Error('listener timeout')), 10000);
+    stop = storeA.listen((value, cached) => {
+      if (!cached && value?.version === 2 && value.edits?.values[0] === 4) resolve();
+    }, reject);
+  });
+  try {
+    await storeB.save(users.batchB.uid, 1, edit);
+    await received;
+  } finally {
+    clearTimeout(timeout!);
+    stop();
+  }
+  await assert.rejects(storeA.save(users.batchA.uid, 1, null), /VERSION_CONFLICT/);
+  assert.equal((await getDoc(doc(a, path))).data()?.edits.values[0], 4);
+  const patch = { version: 3, updatedAt: serverTimestamp(), updatedBy: users.batchA.uid };
+  await assertFails(updateDoc(doc(viewer, path), { ...patch, updatedBy: users.viewer.uid }));
+  await assertFails(updateDoc(doc(a, path), { ...patch, source: 'fake' }));
+  await assertFails(updateDoc(doc(a, path), { ...patch, updatedBy: users.batchB.uid }));
+  await assertFails(updateDoc(doc(a, path), { ...patch, edits: { ...edit, df: -1 } }));
+  await assertFails(deleteDoc(doc(a, path)));
+  await storeA.save(users.batchA.uid, 2, null);
+  assert.equal((await getDoc(doc(b, path))).data()?.edits, null);
+});

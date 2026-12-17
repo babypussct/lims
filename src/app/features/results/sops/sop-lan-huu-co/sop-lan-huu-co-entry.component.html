@@ -1,7 +1,7 @@
 <div class="space-y-5 animate-fade-in">
   @if (config.id === '9.23-fip-tacn') {
     <p class="text-sm">9.23 · Fipronil và Chlorpyrifos TACN · Form đơn từng chất · LOD 5, LOQ 10 ppb.
-      Khối lượng danh định 5.00 g. Kiểm tra R² ≥ 0,99 và QC 10 ppb sau mỗi 10 mẫu.</p>
+      Khối lượng mẫu tự động 5.00–5.10 g (có thể chỉnh sửa). Kiểm tra R² ≥ 0,99 và QC 10 ppb sau mỗi 10 mẫu.</p>
   } @else {
   <!-- Form Selection Switcher -->
   <div class="flex flex-wrap items-center justify-between gap-4 p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm">
@@ -136,7 +136,6 @@
         (draftChanged)="onDataChanged()" />
 
       <app-sop-form-don-workspace
-        [lockMass]="config.id === '9.23-fip-tacn'"
         [run]="run"
         [draft]="draft"
         [chromatographyRows]="getChromatographyRows()"

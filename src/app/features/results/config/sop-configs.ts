@@ -487,12 +487,25 @@ export function resolveConfigKey(
 }
 
 
-export const SOP923_MASS = '5.00';
+export const SOP923_MASS_MIN = 5.0;
+export const SOP923_MASS_MAX = 5.1;
 
-// Preserve distinct measured values in existing drafts.
-export function mass923(value: unknown): string {
+// Auto-fill sample/QC mass uniformly in [5.00, 5.10] g with 2 decimal places.
+export function randomMass923(rng: () => number = Math.random): string {
+  const step = Math.min(10, Math.max(0, Math.floor(rng() * 11)));
+  return (SOP923_MASS_MIN + step / 100).toFixed(2);
+}
+
+// Empty or unrandomized legacy placeholder masses (excluding explicit 5.00 edits).
+export function isLegacyDefaultMass923(value: unknown): boolean {
   const text = String(value ?? '').trim();
-  return !text || /^5([.,]0+)?$/.test(text) ? SOP923_MASS : text;
+  return !text || text === '5' || text === '5.0' || text === '5,0' || text === '10.0';
+}
+
+// Legacy drafts locked at nominal 5.00 g before auto-fill randomization.
+export function isLegacyNominalMass923(value: unknown): boolean {
+  const text = String(value ?? '').trim();
+  return isLegacyDefaultMass923(text) || /^5[.,]0+$/.test(text);
 }
 
 export const SOP923_NAMES: Record<string, string> = {

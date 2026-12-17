@@ -393,30 +393,75 @@ test('SOP 9.14 compact PDF excludes unselected samples from the current chunk', 
   assert.equal(payload.samples.find((row: any) => row.maSoMau === 'A001').kqFip, '2.3');
 });
 
-import { ANGULAR_SOP_CONFIG, SOP_ID_MAP } from './config/sop-configs';
+import { ANGULAR_SOP_CONFIG, SOP_ID_MAP, isLegacyDefaultMass923, isLegacyNominalMass923, randomMass923 } from './config/sop-configs';
 import { buildPublishPreflightSummary } from './result-preflight';
 import { SopDraftFactoryService } from './services/sop-draft-factory.service';
 import { readFileSync } from 'node:fs';
 
-test('9.23 Form Đơn uses its own target, calibration and R² for all six compounds', () => {
+function assertMassIn923Range(value: unknown, label = 'khoiLuong'): void {
+  assert.equal(typeof value, 'string', `${label} should be a string`);
+  assert.match(value as string, /^5\.(0\d|10)$/, `${label} (${value}) must be 2-decimal in 5.00–5.10`);
+  const num = Number(value);
+  assert.ok(num >= 5.0 && num <= 5.1, `${label} (${value}) must be between 5.00 and 5.10`);
+}
+
+test('randomMass923 generates 2-decimal masses uniformly within 5.00–5.10 g', () => {
+  assert.equal(randomMass923(() => 0), '5.00');
+  assert.equal(randomMass923(() => 0.5), '5.05');
+  assert.equal(randomMass923(() => 0.9999), '5.10');
+  assert.equal(randomMass923(() => -1), '5.00');
+  assert.equal(randomMass923(() => 2), '5.10');
+
+  const seen = new Set<string>();
+  for (let i = 0; i < 11; i++) {
+    const generated = randomMass923(() => (i + 0.5) / 11);
+    assertMassIn923Range(generated);
+    seen.add(generated);
+  }
+  assert.equal(seen.size, 11);
+
+  assert.equal(isLegacyDefaultMass923(''), true);
+  assert.equal(isLegacyDefaultMass923('5.0'), true);
+  assert.equal(isLegacyDefaultMass923('10.0'), true);
+  assert.equal(isLegacyDefaultMass923('5.00'), false);
+  assert.equal(isLegacyNominalMass923('5.00'), true);
+  assert.equal(isLegacyNominalMass923('5.03'), false);
+});
+
+test('9.23 Form Đơn uses its own target, calibration, auto-filled 5.00–5.10 g masses, and R² for all six compounds', () => {
   const sop = JSON.parse(readFileSync('sop-9.23.json', 'utf8'));
   const config = { ...ANGULAR_SOP_CONFIG[SOP_ID_MAP[sop.id]], id: sop.id };
-  const run = { sopId: sop.id, sampleList: ['A1'] };
+  const run = { sopId: sop.id, sampleList: ['A1', 'A2'] };
   const draft = new SopDraftFactoryService().createInitialDraft(run, config, { requestId: '923' });
   assert.equal(draft.page1Data['printFormType'], 'formDon');
-  assert.equal(draft.resultData['A1']['khoiLuong'], '5.00');
+  assert.equal(draft.page1Data['mass923AutoFilled'], true);
+  assertMassIn923Range(draft.resultData['QC_BLANK']?.['khoiLuong'], 'QC_BLANK');
+  assertMassIn923Range(draft.resultData['QC_SPIKE']?.['khoiLuong'], 'QC_SPIKE');
+  assertMassIn923Range(draft.resultData['A1']?.['khoiLuong'], 'A1');
+  assertMassIn923Range(draft.resultData['A2']?.['khoiLuong'], 'A2');
   assert.equal(config.compounds?.length, 6);
   assert.equal(draft.page1Data['hasFinal'], false);
   assert.equal(draft.page1Data['blankName'], 'BL');
   assert.equal(draft.page1Data['spikeName'], 'SP');
   assert.equal(draft.page1Data['r2'], '0.999');
+
+  const expectedMasses = [
+    draft.resultData['QC_BLANK']['khoiLuong'],
+    draft.resultData['QC_SPIKE']['khoiLuong'],
+    draft.resultData['A1']['khoiLuong'],
+    draft.resultData['A2']['khoiLuong'],
+  ];
+
   for (const target of sop.targets) {
     assert.equal(draft.page1Data['r2ByCompound'][target.id], '0.999');
     draft.page1Data['activeCompound'] = target.id;
     draft.page1Data['r2ByCompound'][target.id] = '0.998';
-    const {metadata} = buildUnifiedType3bPdfPayload(draft, run, 'ALL', config, formatDate, getRunDate);
+    const { metadata, samples } = buildUnifiedType3bPdfPayload(draft, run, 'ALL', config, formatDate, getRunDate);
     assert.equal(metadata.hasFinal, false);
-    assert.deepEqual(metadata.runSamplesList.map((row: any) => row.key), ['QC_BLANK', 'QC_SPIKE', 'A1']);
+    assert.equal(metadata.nominalMass923, undefined);
+    assert.deepEqual(samples.map((row: any) => row.khoiLuong), expectedMasses);
+    assert.deepEqual(metadata.runSamplesList.map((row: any) => row.khoiLuong), expectedMasses);
+    assert.deepEqual(metadata.runSamplesList.map((row: any) => row.key), ['QC_BLANK', 'QC_SPIKE', 'A1', 'A2']);
     assert.deepEqual(metadata.compoundsToPrint, [target.id]);
     assert.equal(metadata.targetInfo[target.id].displayName, target.name);
     assert.equal(metadata.r2, '0.998');
@@ -424,9 +469,12 @@ test('9.23 Form Đơn uses its own target, calibration and R² for all six compo
     assert.equal(metadata.calibPoints[5].vialNo, '6');
     assert.deepEqual(metadata.calibPoints.map((p: any) => p.hamLuong), ['0','10','20','40','100','200']);
   }
+
+  const templateHtml = readFileSync('src/app/features/results/sops/sop-lan-huu-co/sop-lan-huu-co-entry.component.html', 'utf8');
+  assert.doesNotMatch(templateHtml, /\[lockMass\]="config\.id === '9\.23-fip-tacn'"/);
 });
 
-test('9.23 allows publishing without FINAL and preserves an explicitly selected FINAL', () => {
+test('9.23 allows publishing without FINAL, preserves edited masses, and auto-fills missing masses consistently between samples and runSamplesList', () => {
   const id = '9.23-fip-tacn';
   const config = { ...ANGULAR_SOP_CONFIG[id], id };
   const run = { sopId: id, sampleList: ['A1'], sampleTargetMap: { A1: ['fipronil'] } };
@@ -437,26 +485,39 @@ test('9.23 allows publishing without FINAL and preserves an explicitly selected 
   const check = () => buildPublishPreflightSummary({
     config, configKey: id, run, draft, activeFilter: 'ALL', unpublishedSamples: ['A1']
   });
-  draft.resultData['A1']['khoiLuong'] = '5.0';
+
+  // Missing masses on legacy drafts fall back to a consistent 5.00–5.10 g value across both payload tables
+  draft.resultData['QC_BLANK'] = { khoiLuong: '' };
+  draft.resultData['QC_SPIKE'] = { khoiLuong: '' };
+  draft.resultData['A1']['khoiLuong'] = '';
   assert.deepEqual(check().blockers, []);
-  const fixed = buildUnifiedType3bPdfPayload(draft, run, 'ALL', config, formatDate, getRunDate);
-  assert.equal(fixed.metadata.nominalMass923, '5.00');
-  for (const rows of [fixed.samples, fixed.metadata.runSamplesList]) {
-    assert.deepEqual(rows.map((row: any) => row.khoiLuong), ['5.00', '5.00', '5.00']);
+  const fallback = buildUnifiedType3bPdfPayload(draft, run, 'ALL', config, formatDate, getRunDate);
+  assert.equal(fallback.metadata.nominalMass923, undefined);
+  assert.deepEqual(
+    fallback.samples.map((row: any) => row.khoiLuong),
+    fallback.metadata.runSamplesList.map((row: any) => row.khoiLuong)
+  );
+  for (const row of fallback.samples) {
+    assertMassIn923Range(row.khoiLuong, row.maSoMau);
   }
+
+  // Explicit edited masses (including 5.00 and 3-decimal measured weights) are preserved verbatim
   draft.resultData['QC_BLANK'] = { khoiLuong: '5,03' };
   draft.resultData['QC_SPIKE'] = { khoiLuong: '5.075' };
   draft.resultData['A1']['khoiLuong'] = '5.026';
   const payload = buildUnifiedType3bPdfPayload(draft, run, 'ALL', config, formatDate, getRunDate);
   assert.equal(payload.samples[2].compoundResults.fipronil, 'ND');
   assert.equal(payload.samples[2].fipronil, 'ND');
-  assert.equal(payload.samples[2].khoiLuong, '5.026');
+  assert.deepEqual(payload.samples.map((row: any) => row.khoiLuong), ['5,03', '5.075', '5.026']);
+  assert.deepEqual(payload.metadata.runSamplesList.map((row: any) => row.khoiLuong), ['5,03', '5.075', '5.026']);
   assert.equal(payload.metadata.r2, '0.999');
   assert.deepEqual(check().blockers, []);
   delete draft.page1Data['hasFinal'];
   assert.deepEqual(check().blockers, []);
   draft.page1Data['hasFinal'] = true;
   draft.resultData['QC_FINAL'] = { fipronil: '10.1' };
-  const { metadata } = buildUnifiedType3bPdfPayload(draft, run, 'ALL', config, formatDate, getRunDate);
-  assert.equal(metadata.runSamplesList.at(-1).key, 'QC_FINAL');
+  const withFinal = buildUnifiedType3bPdfPayload(draft, run, 'ALL', config, formatDate, getRunDate);
+  assert.equal(withFinal.metadata.runSamplesList.at(-1).key, 'QC_FINAL');
+  assert.equal(withFinal.samples.at(-1).khoiLuong, '5.075');
+  assert.equal(withFinal.metadata.runSamplesList.at(-1).khoiLuong, '5.075');
 });

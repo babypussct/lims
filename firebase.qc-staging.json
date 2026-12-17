@@ -1,0 +1,14 @@
+{
+  "hosting": {
+    "site": "lims-activity-stg-260825",
+    "public": ".angular/qc-staging/browser",
+    "ignore": ["**/*.map", "**/.*", "__/**", "firebase-messaging-sw.js", "googled3706a1849577c3a.html"],
+    "headers": [
+      { "source": "**", "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "Cache-Control", "value": "no-cache" }
+      ]}
+    ],
+    "rewrites": [{ "source": "**", "destination": "/index.html" }]
+  }
+}

@@ -35,6 +35,7 @@ export class SopLanHuuCoEntryComponent extends AbstractSopEntry implements OnCha
       this.draft.page1Data['printFormType'] = 'formDon';
       this.initCalibrationPoints(6, calibration923());
       this.initActiveCompound();
+      this.ensureSop923AutoMasses();
       return;
     }
     // Lân hữu cơ dùng 5 điểm chuẩn (C0–C4)

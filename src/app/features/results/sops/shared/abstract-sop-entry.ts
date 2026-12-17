@@ -1,4 +1,4 @@
-import { mass923, SOP923_MASS } from '../../config/sop-configs';
+import { isLegacyDefaultMass923, isLegacyNominalMass923, randomMass923 } from '../../config/sop-configs';
 /**
  * AbstractSopEntry — Base class cho tất cả SOP Entry Components dạng type-3b
  * (Lân hữu cơ, Chlor hữu cơ, Nhóm Cúc, Nhóm I, v.v.)
@@ -186,7 +186,7 @@ export abstract class AbstractSopEntry implements OnInit, OnChanges {
       p['is10gChecked'] = true;
 
     if (!p['khoiLuong'])
-      p['khoiLuong'] = '10.0';
+      p['khoiLuong'] = this.config?.id === '9.23-fip-tacn' ? '5.00' : '10.0';
 
     if (p['r2'] === undefined)
       p['r2'] = '';
@@ -764,17 +764,68 @@ export abstract class AbstractSopEntry implements OnInit, OnChanges {
 
   /** Ngẫu nhiên hoá khối lượng mẫu (dùng cho formDon thực tế) */
   bulkRandomizeMasses() {
-    if (this.config?.id === '9.23-fip-tacn') return;
     if (this.isReadOnly) return;
+    const is923 = this.config?.id === '9.23-fip-tacn';
+    const nextMass = () => is923 ? randomMass923() : (10.01 + Math.random() * 0.08).toFixed(3);
+    if (is923 && this.draft.resultData['QC_BLANK']) {
+      this.draft.resultData['QC_BLANK']['khoiLuong'] = nextMass();
+    }
     (this.run?.sampleList || []).forEach((sampleCode: string) => {
       if (this.draft.resultData[sampleCode]) {
-        this.draft.resultData[sampleCode]['khoiLuong'] = (10.01 + Math.random() * 0.08).toFixed(3);
+        this.draft.resultData[sampleCode]['khoiLuong'] = nextMass();
       }
     });
     if (this.draft.resultData['QC_SPIKE']) {
-      this.draft.resultData['QC_SPIKE']['khoiLuong'] = (10.01 + Math.random() * 0.08).toFixed(3);
+      this.draft.resultData['QC_SPIKE']['khoiLuong'] = nextMass();
     }
     this.onDataChanged();
+  }
+
+  /** Tự động điền khối lượng 5.00–5.10 g cho BL, SP và mẫu thử SOP 9.23 */
+  protected ensureSop923AutoMasses() {
+    if (this.config?.id !== '9.23-fip-tacn' || this.isReadOnly) return;
+
+    const ensureRow = (key: string, loSo: string) => {
+      if (!this.draft.resultData[key]) {
+        this.draft.resultData[key] = {
+          loSo,
+          selected: true,
+          heSoPhaLoang: '1',
+          hSoPhaLoang: '1',
+          checkBoSungNuoc: 'không',
+          checkHonHopLamSach: 'B1'
+        };
+      }
+      const row = this.draft.resultData[key];
+      row['loSo'] ||= loSo;
+      row['heSoPhaLoang'] ||= '1';
+      row['hSoPhaLoang'] ||= row['heSoPhaLoang'];
+      return row;
+    };
+
+    ensureRow('QC_BLANK', '7');
+    ensureRow('QC_SPIKE', '8');
+    (this.run?.sampleList || []).forEach((sampleCode: string, idx: number) => {
+      ensureRow(sampleCode, String(9 + idx));
+    });
+
+    const rowKeys = ['QC_BLANK', 'QC_SPIKE', ...(this.run?.sampleList || [])];
+    const shouldMigrateLegacyNominal = !this.draft.page1Data['mass923AutoFilled']
+      && rowKeys.every((key: string) => isLegacyNominalMass923(this.draft.resultData[key]?.['khoiLuong']));
+
+    for (const key of rowKeys) {
+      const row = this.draft.resultData[key];
+      if (!row) continue;
+      if (shouldMigrateLegacyNominal || isLegacyDefaultMass923(row['khoiLuong'])) {
+        row['khoiLuong'] = randomMass923();
+      }
+    }
+
+    this.draft.page1Data['mass923AutoFilled'] = true;
+
+    if (this.draft.page1Data['hasFinal'] && this.draft.resultData['QC_FINAL']) {
+      this.draft.resultData['QC_FINAL']['khoiLuong'] = this.draft.resultData['QC_SPIKE']['khoiLuong'];
+    }
   }
 
   // ── Compound QC Actions ───────────────────────────────────────────────────
@@ -869,7 +920,7 @@ export abstract class AbstractSopEntry implements OnInit, OnChanges {
         destRow[`${c}_qc3`] = srcAssigned ? (sourceData[`${c}_qc3`] || 'Đạt') : 'Đạt';
       });
       // Sync sample metadata
-      destRow['khoiLuong'] = sourceData['khoiLuong'] || (this.config?.id === '9.23-fip-tacn' ? SOP923_MASS : '10.0');
+      destRow['khoiLuong'] = sourceData['khoiLuong'] || (this.config?.id === '9.23-fip-tacn' ? randomMass923() : '10.0');
       destRow['heSoPhaLoang'] = sourceData['heSoPhaLoang'] || '1';
       destRow['hSoPhaLoang'] = sourceData['hSoPhaLoang'] || '1';
       destRow['checkBoSungNuoc'] = sourceData['checkBoSungNuoc'] || 'không';
@@ -988,7 +1039,7 @@ export abstract class AbstractSopEntry implements OnInit, OnChanges {
       this.draft.resultData['QC_FINAL'] = {
         loSo: spike?.['loSo'] || '8',
         selected: true,
-        khoiLuong: spike?.['khoiLuong'] || (this.config?.id === '9.23-fip-tacn' ? SOP923_MASS : '10.0'),
+        khoiLuong: spike?.['khoiLuong'] || (this.config?.id === '9.23-fip-tacn' ? randomMass923() : '10.0'),
         heSoPhaLoang: spike?.['heSoPhaLoang'] || '1',
         checkBoSungNuoc: spike?.['checkBoSungNuoc'] || 'không',
         checkHonHopLamSach: spike?.['checkHonHopLamSach'] || 'B1'
@@ -1012,12 +1063,17 @@ export abstract class AbstractSopEntry implements OnInit, OnChanges {
     const defaultSpikeVial = '8';
 
     // 1. QC_BLANK
+    const is923 = this.config?.id === '9.23-fip-tacn';
     const blankName = this.draft.page1Data['blankName'] || 'BLANK';
     if (!this.draft.resultData['QC_BLANK']) {
       this.draft.resultData['QC_BLANK'] = this.createQcRow(defaultBlankVial, isDon);
     } else {
       this.draft.resultData['QC_BLANK']['loSo'] ||= defaultBlankVial;
-      if (this.config?.id !== '9.23-fip-tacn' && isDon && (!this.draft.resultData['QC_BLANK']['khoiLuong'] || this.draft.resultData['QC_BLANK']['khoiLuong'] === '10.0')) {
+      if (is923) {
+        if (this.draft.resultData['QC_BLANK']['khoiLuong'] === undefined) {
+          this.draft.resultData['QC_BLANK']['khoiLuong'] = randomMass923();
+        }
+      } else if (isDon && (!this.draft.resultData['QC_BLANK']['khoiLuong'] || this.draft.resultData['QC_BLANK']['khoiLuong'] === '10.0')) {
         this.draft.resultData['QC_BLANK']['khoiLuong'] = (10.01 + Math.random() * 0.09).toFixed(2);
       }
     }
@@ -1029,7 +1085,11 @@ export abstract class AbstractSopEntry implements OnInit, OnChanges {
       this.draft.resultData['QC_SPIKE'] = this.createQcRow(defaultSpikeVial, isDon);
     } else {
       this.draft.resultData['QC_SPIKE']['loSo'] ||= defaultSpikeVial;
-      if (this.config?.id !== '9.23-fip-tacn' && isDon && (!this.draft.resultData['QC_SPIKE']['khoiLuong'] || this.draft.resultData['QC_SPIKE']['khoiLuong'] === '10.0')) {
+      if (is923) {
+        if (this.draft.resultData['QC_SPIKE']['khoiLuong'] === undefined) {
+          this.draft.resultData['QC_SPIKE']['khoiLuong'] = randomMass923();
+        }
+      } else if (isDon && (!this.draft.resultData['QC_SPIKE']['khoiLuong'] || this.draft.resultData['QC_SPIKE']['khoiLuong'] === '10.0')) {
         this.draft.resultData['QC_SPIKE']['khoiLuong'] = (10.01 + Math.random() * 0.09).toFixed(2);
       }
     }
@@ -1047,7 +1107,11 @@ export abstract class AbstractSopEntry implements OnInit, OnChanges {
         if (!sRow['loSo']) sRow['loSo'] = (9 + idx).toString();
         if (!sRow['heSoPhaLoang']) sRow['heSoPhaLoang'] = '1';
         if (!sRow['hSoPhaLoang']) sRow['hSoPhaLoang'] = '1';
-        if (this.config?.id !== '9.23-fip-tacn' && isDon && (!sRow['khoiLuong'] || sRow['khoiLuong'] === '10.0')) {
+        if (is923) {
+          if (sRow['khoiLuong'] === undefined) {
+            sRow['khoiLuong'] = randomMass923();
+          }
+        } else if (isDon && (!sRow['khoiLuong'] || sRow['khoiLuong'] === '10.0')) {
           sRow['khoiLuong'] = (10.01 + Math.random() * 0.09).toFixed(2);
         }
       }
@@ -1061,7 +1125,7 @@ export abstract class AbstractSopEntry implements OnInit, OnChanges {
         this.draft.resultData['QC_FINAL'] = {
           loSo: spike?.['loSo'] || defaultSpikeVial,
           selected: true,
-          khoiLuong: spike?.['khoiLuong'] || (this.config?.id === '9.23-fip-tacn' ? SOP923_MASS : isDon ? (10.01 + Math.random() * 0.09).toFixed(2) : '10.0'),
+          khoiLuong: spike?.['khoiLuong'] || (is923 ? randomMass923() : isDon ? (10.01 + Math.random() * 0.09).toFixed(2) : '10.0'),
           heSoPhaLoang: spike?.['heSoPhaLoang'] || '1',
           checkBoSungNuoc: 'không',
           checkHonHopLamSach: 'B1'
@@ -1070,19 +1134,13 @@ export abstract class AbstractSopEntry implements OnInit, OnChanges {
         const spike = this.draft.resultData['QC_SPIKE'];
         if (spike) {
           this.draft.resultData['QC_FINAL']['loSo'] = spike['loSo'] || defaultSpikeVial;
-          this.draft.resultData['QC_FINAL']['khoiLuong'] = spike['khoiLuong'] || (this.config?.id === '9.23-fip-tacn' ? SOP923_MASS : '10.0');
+          this.draft.resultData['QC_FINAL']['khoiLuong'] = spike['khoiLuong'] || (is923 ? randomMass923() : '10.0');
           this.draft.resultData['QC_FINAL']['heSoPhaLoang'] = spike['heSoPhaLoang'] || '1';
         }
       }
       list.push({ key: 'QC_FINAL', label: 'FINAL', type: 'QC' });
     }
 
-    if (this.config?.id === '9.23-fip-tacn') {
-      for (const { key } of list) {
-        const row = this.draft.resultData[key];
-        row['khoiLuong'] = mass923(row['khoiLuong']);
-      }
-    }
     return list;
   }
 
@@ -1149,7 +1207,7 @@ export abstract class AbstractSopEntry implements OnInit, OnChanges {
     return {
       loSo,
       selected: true,
-      khoiLuong: this.config?.id === '9.23-fip-tacn' ? SOP923_MASS : isDon ? (10.01 + Math.random() * 0.09).toFixed(2) : '10.0',
+      khoiLuong: this.config?.id === '9.23-fip-tacn' ? randomMass923() : isDon ? (10.01 + Math.random() * 0.09).toFixed(2) : '10.0',
       heSoPhaLoang: '1',
       checkBoSungNuoc: 'không',
       checkHonHopLamSach: 'B1'

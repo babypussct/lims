@@ -17,6 +17,12 @@ const developmentOnlyRoutes: Routes = environment.production ? [] : [
 ];
 
 export const routes: Routes = [
+  {
+    path: 'qc-spike',
+    loadComponent: () => import('./features/quality-control/spike-monitor.component').then(m => m.SpikeMonitorComponent),
+    canActivate: [permissionGuard],
+    data: { permission: PERMISSIONS.SOP_VIEW }
+  },
   { 
     path: '', 
     redirectTo: 'dashboard', 

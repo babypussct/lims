@@ -2708,6 +2708,52 @@ service cloud.firestore {
         allow update, delete: if false;
       }
     }
+    match /artifacts/{appId}/qc_spike_baselines/{key} {
+      function validValue(v) {
+        return v == null || (v is number && v - v == 0);
+      }
+      function validEdits(e) {
+        return e == null || (e is map && e.keys().hasOnly(['values', 'sigma', 'df']) &&
+          (e.df == null || (e.df is int && e.df >= 1 && e.df <= 100000)) &&
+          (e.sigma == null || (validValue(e.sigma) && e.sigma > 0)) &&
+          e.values is list && e.values.size() == 20 &&
+          validValue(e.values[0]) &&
+          validValue(e.values[1]) &&
+          validValue(e.values[2]) &&
+          validValue(e.values[3]) &&
+          validValue(e.values[4]) &&
+          validValue(e.values[5]) &&
+          validValue(e.values[6]) &&
+          validValue(e.values[7]) &&
+          validValue(e.values[8]) &&
+          validValue(e.values[9]) &&
+          validValue(e.values[10]) &&
+          validValue(e.values[11]) &&
+          validValue(e.values[12]) &&
+          validValue(e.values[13]) &&
+          validValue(e.values[14]) &&
+          validValue(e.values[15]) &&
+          validValue(e.values[16]) &&
+          validValue(e.values[17]) &&
+          validValue(e.values[18]) &&
+          validValue(e.values[19]));
+      }
+      function validWrite(d) {
+        return canUseSopWorkspace(appId) && hasPermission(appId, 'batch_run') &&
+          d.keys().hasOnly(['source', 'version', 'updatedBy', 'updatedAt', 'edits']) &&
+          d.updatedBy == request.auth.uid && d.updatedAt == request.time &&
+          d.version is int && validEdits(d.edits);
+      }
+      allow get: if canUseSopWorkspace(appId);
+      allow create: if validWrite(request.resource.data) && request.resource.data.version == 1 &&
+        request.resource.data.edits == null && request.resource.data.source is string &&
+        request.resource.data.source.size() < 64000 &&
+        key == hashing.sha256(request.resource.data.source.toUtf8()).toHexString().lower();
+      allow update: if validWrite(request.resource.data) &&
+        request.resource.data.source == resource.data.source &&
+        request.resource.data.version == resource.data.version + 1;
+    }
+
     match /artifacts/{appId}/results_details/{docId} {
       allow read: if canUseSopWorkspace(appId);
       allow create, update: if isActiveUser(appId) && hasPermission(appId, 'batch_run') &&

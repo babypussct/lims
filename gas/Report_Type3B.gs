@@ -1439,9 +1439,6 @@ function _fillFormDonTablesDynamically(pageElements, metadata, samples, compound
       const kqCol = resultColumns.kqCol;
       const ghiChuCol = resultColumns.ghiChuCol;
       
-      if (metadata.nominalMass923 === '5.00' && samples.every(s => s.khoiLuong === '5.00')) {
-        setCellText(table.getRow(0), khoiLuongCol, 'Khối lượng danh định (g)', null, 10);
-      }
       const backendKey = (compoundName || '').replace(/[^a-zA-Z0-9_]/g, '');
       let rowIdx = 1;
       for (let sIdx = 0; sIdx < samples.length; sIdx++) {

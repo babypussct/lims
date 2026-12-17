@@ -4031,3 +4031,97 @@ test('GAS cell text normalization renders numeric zero as 0 instead of blank', (
   assert.equal(normalizeCellText('N/A'), 'N/A');
   assert.equal(normalizeCellText(''), '');
 });
+
+test('SOP 9.23 Form Don writes per-row 5.00–5.10 g masses, preserves mass header, and writes merged R² cell', () => {
+  const context = loadGasFiles(['gas/SOP_Configs.gs', 'gas/LIMS_ReportGenerator.gs', 'gas/Report_Type3B.gs']);
+  const makeMutableTable = (initialRows: string[][]) => {
+    const rows = initialRows.map((cells) => [...cells]);
+    const wrapRow = (rowIdx: number) => ({
+      getNumCells: () => rows[rowIdx].length,
+      getCell: (cellIdx: number) => ({
+        getText: () => rows[rowIdx][cellIdx] ?? '',
+        setText: (value: unknown) => {
+          rows[rowIdx][cellIdx] = value === undefined || value === null ? '' : String(value);
+        },
+      }),
+      getText: () => rows[rowIdx].join(' '),
+      copy: () => [...rows[rowIdx]],
+    });
+    const table: any = {
+      getType: () => 'TABLE',
+      asTable: () => table,
+      getNumRows: () => rows.length,
+      getRow: (rowIdx: number) => wrapRow(rowIdx),
+      appendTableRow: (copiedCells: string[]) => {
+        rows.push([...copiedCells]);
+        return wrapRow(rows.length - 1);
+      },
+      snapshot: () => rows.map((r) => [...r]),
+    };
+    return table;
+  };
+
+  context['DocumentApp'] = { ElementType: { TABLE: 'TABLE' } };
+  context['setCellText'] = (row: any, col: number, value: unknown) => {
+    row.getCell(col).setText(value === undefined || value === null ? '' : String(value));
+  };
+
+  const calibTable = makeMutableTable([
+    ['Điểm chuẩn', 'Vial No', 'Nồng độ (ppb)'],
+    ['', '', ''],
+    ['', '', ''],
+    ['', '', ''],
+    ['', '', ''],
+    ['', '', ''],
+    ['', '', ''],
+    ['Hệ số R²', ''],
+  ]);
+  const resultTable = makeMutableTable([
+    ['Mã số mẫu', 'Khối lượng (g)', 'Hệ số pha loãng F', 'Số vial', 'Kết quả (ng/g)', 'Ghi chú'],
+    ['', '', '', '', '', ''],
+  ]);
+
+  const fillFormDonTables = context['_fillFormDonTablesDynamically'] as (
+    pageElements: unknown[],
+    metadata: Record<string, unknown>,
+    samples: Record<string, unknown>[],
+    compoundName: string,
+    sopConfig: Record<string, unknown>,
+  ) => { resultTableCount: number; resultRowsWritten: number };
+
+  const sopConfig = vm.runInContext("CONFIG.SOP_CONFIG['9.23-fip-tacn']", context as vm.Context) as Record<string, unknown>;
+  const stats = fillFormDonTables(
+    [calibTable, resultTable],
+    {
+      calibPoints: [
+        { loSo: 'C0', vialNo: '1', hamLuong: '0' },
+        { loSo: 'C1', vialNo: '2', hamLuong: '10' },
+        { loSo: 'C2', vialNo: '3', hamLuong: '20' },
+        { loSo: 'C3', vialNo: '4', hamLuong: '40' },
+        { loSo: 'C4', vialNo: '5', hamLuong: '100' },
+        { loSo: 'C5', vialNo: '6', hamLuong: '200' },
+      ],
+      r2ByCompound: { fipronil: '0.9994' },
+      r2: '0.9994',
+    },
+    [
+      { maSoMau: 'BL', khoiLuong: '5.02', heSoPhaLoang: '1', loSo: '7', fipronil: 'ND', compoundResults: { fipronil: 'ND' } },
+      { maSoMau: 'SP', khoiLuong: '5.08', heSoPhaLoang: '1', loSo: '8', fipronil: '9.8', compoundResults: { fipronil: '9.8' } },
+      { maSoMau: 'A001', khoiLuong: '5.04', heSoPhaLoang: '1', loSo: '9', fipronil: 'ND', compoundResults: { fipronil: 'ND' } },
+    ],
+    'fipronil',
+    sopConfig,
+  );
+
+  assert.deepEqual({ ...stats }, { resultTableCount: 1, resultRowsWritten: 3 });
+  assert.equal(calibTable.snapshot()[7][1], '0.9994');
+  assert.equal(resultTable.snapshot()[0][1], 'Khối lượng (g)');
+  assert.deepEqual(
+    resultTable.snapshot().slice(1).map((row: string[]) => [row[0], row[1], row[4]]),
+    [
+      ['BL', '5.02', 'ND'],
+      ['SP', '5.08', '9.8'],
+      ['A001', '5.04', 'ND'],
+    ],
+  );
+});

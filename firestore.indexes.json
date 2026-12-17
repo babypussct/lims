@@ -586,6 +586,7 @@
       "fieldPath": "inputs",
       "indexes": []
     },
+    { "collectionGroup": "qc_spike_baselines", "fieldPath": "*", "indexes": [] },
     {
       "collectionGroup": "requests",
       "fieldPath": "targetScopeSnapshots",
