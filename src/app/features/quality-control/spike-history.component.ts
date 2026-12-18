@@ -2,6 +2,7 @@ import { baselineStore, sharedSource, SharedBaseline } from './spike-baseline.st
 import { PERMISSIONS } from '../../core/auth/permission-catalog';
 import { AuthService } from '../../core/services/auth.service';
 import { FirebaseService } from '../../core/services/firebase.service';
+import { FirestoreReadMonitor } from '../../core/services/firestore-read-monitor.service';
 import { Component, computed, effect, ElementRef, inject, input, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { SpikeReaderService } from './adapters/spike-reader.service';
@@ -111,6 +112,10 @@ export class SpikeHistoryComponent {
   readonly runs = input.required<readonly HistoryRun[]>();
   readonly partial = input.required<boolean>();
   readonly refresh = input.required<number>();
+  /** Optional pre-computed groups supplied by cache-first archive mode (0 Firestore history reads). */
+  readonly archiveGroups = input<ReturnType<typeof groupHistory> | null>(null);
+  readonly archiveBaselineReady = input<boolean | null>(null);
+  readonly archiveSummary = input<string>('');
   private generation = -1;
   private readonly reader = inject(SpikeReaderService);
   private readonly canvas = viewChild<ElementRef<HTMLCanvasElement>>('plot');
@@ -123,6 +128,7 @@ export class SpikeHistoryComponent {
   readonly selected = computed(() => this.choices().find(s => s.id === this.series()) ?? this.choices().at(0));
   private readonly auth = inject(AuthService);
   private readonly fb = inject(FirebaseService);
+  private readonly readMonitor = inject(FirestoreReadMonitor);
   readonly remote = signal<SharedBaseline | null>(null);
   readonly saved = computed(() => this.remote()?.edits ?? null);
   readonly writable = computed(() => this.auth.hasPermission(PERMISSIONS.BATCH_RUN));
@@ -231,7 +237,9 @@ export class SpikeHistoryComponent {
       this.sync.set('Đang kiểm tra bản chung…');
       void sharedSource(series).then(key => {
         if (!active) return;
-        const ref = baselineStore(this.fb.db, this.fb.APP_ID, series, key);
+        const ref = baselineStore(this.fb.db, this.fb.APP_ID, series, key, (operation, documents, fromCache) =>
+          this.readMonitor.record(operation, `artifacts/${this.fb.APP_ID}/qc_spike_baselines`, documents,
+            { phase: 'qc-baseline', fromCache }));
         this.storeRef = ref;
         stop = ref.listen((value, cached) => {
           if (!active) return;
@@ -249,6 +257,22 @@ export class SpikeHistoryComponent {
       }).catch(error);
     });
     effect(cleanup => {
+      const precomputed = this.archiveGroups();
+      if (precomputed !== null) {
+        const baselineReady = this.archiveBaselineReady();
+        const prevMethod = this.method();
+        const prevSeries = this.series();
+        this.failures.set(baselineReady === false ? 1 : 0);
+        this.groups.set(precomputed);
+        const keepMethod = prevMethod && precomputed.some(g => g.method === prevMethod);
+        if (!keepMethod) {
+          this.selectMethod(precomputed[0]?.method ?? '');
+        } else if (prevSeries && !precomputed.some(g => g.method === prevMethod && g.id === prevSeries)) {
+          this.selectSeries('');
+        }
+        this.progress.set(this.archiveSummary() || `${precomputed.length} chuỗi Spike từ kho lịch sử cục bộ (0 lượt đọc Firestore lịch sử).`);
+        return;
+      }
       const runs = this.runs();
       let cancelled = false;
       cleanup(() => { cancelled = true; });
@@ -268,7 +292,7 @@ export class SpikeHistoryComponent {
         while (!cancelled && index < pending.length) {
           const run = pending[index++];
           try {
-            const data = await this.reader.read(run);
+            const data = await this.reader.read(run, 'qc-history');
             if (cancelled) return;
             if (data?.status === 'completed') this.cache.set(run.id, data);
             else failed++;

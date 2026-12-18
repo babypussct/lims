@@ -34,6 +34,7 @@ import { Router } from '@angular/router';
 import { FirebaseService } from './firebase.service';
 
 import { buildDeltaAuthScope, DeltaSyncService } from './delta-sync.service';
+import { QcSpikeIndexedDb } from '../../features/quality-control/archive/qc-spike-indexeddb';
 import { PERMISSIONS, PERMISSION_NAMES } from '../auth/permission-catalog';
 import { isManagerProfile, isSuperAdminProfile, resolveEffectiveUserPermissions, type UserRole } from '../auth/access-control';
 import {
@@ -267,6 +268,7 @@ export class AuthService {
         this.stopRolesConfigListener();
         // Bao phủ cả trường hợp token hết hạn / phiên bị thu hồi ngoài nút Logout.
         this.deltaSync.destroyAll(true);
+        void QcSpikeIndexedDb.purgeAllSafe();
         this.clearQrLoginCache();
         this.authProviderIds.set([]);
         this.passwordSetupRequested.set(false);
@@ -810,6 +812,7 @@ export class AuthService {
         // Hủy listener và xóa mọi cache DeltaSync đã đăng ký trước khi đổi phiên.
         // Điều này ngăn dữ liệu của tài khoản trước xuất hiện trong phiên kế tiếp.
         this.deltaSync.destroyAll(true);
+        void QcSpikeIndexedDb.purgeAllSafe();
     } catch (e) {
         console.warn('[Auth] Failed to destroy DeltaSync singletons:', e);
     }

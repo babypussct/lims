@@ -1,6 +1,6 @@
 {
   "name": "lims-cloud-pro",
-  "version": "26.12.17-b01",
+  "version": "26.12.18-b01",
   "packageManager": "npm@10.9.8",
   "engines": {
     "node": "22.x"
@@ -31,7 +31,7 @@
     "watch": "ng build --watch --configuration development",
     "test": "npm run test:reachability-audit && npm run test:qc-shewhart && npm run test:activity && npm run test:core-utils && npm run test:standards && npm run test:inventory && npm run test:notifications && npm run test:backup && npm run test:ui-contracts && npm run test:ui-guardrails && npm run test:service-worker && npm run test:documents && npm run test:results && npm run test:excel-import && npm run test:smart-batch && npm run test:daily-checklists && npm run test:gas && npm run test:prep && npm run test:changelog",
     "test:reachability-audit": "node scripts/test-file-coverage.js",
-    "test:qc-shewhart": "tsx --test src/app/features/quality-control/engine/*.test.ts src/app/features/quality-control/adapters/*.test.ts",
+    "test:qc-shewhart": "tsx --test src/app/features/quality-control/engine/*.test.ts src/app/features/quality-control/adapters/*.test.ts src/app/features/quality-control/archive/*.test.ts api/_lib/qc-spike/qc-spike-archive.test.ts",
     "test:coverage-audit": "npm run test:reachability-audit",
     "test:core-utils": "tsx --test src/app/core/auth/access-control.test.ts src/app/core/auth/device-mode.test.ts src/app/core/auth/shared-device-cache.contract.test.ts src/app/core/services/user-directory.contract.test.ts src/app/core/services/firebase-telemetry.contract.test.ts src/app/core/services/firebase-emulator.utils.test.ts src/app/core/utils/viewport.utils.test.ts src/app/shared/utils/format-num.test.ts src/app/shared/utils/report-url.test.ts src/app/shared/utils/external-script-loader.test.ts src/app/shared/utils/avatar-url.test.ts && node --test scripts/ios-camera-permission.test.js",
     "test:activity": "tsx --test src/app/core/activity/*.test.ts src/app/core/services/activity-event.service.test.ts src/app/core/services/feature-rollout.test.ts scripts/activity-backfill-utils.test.ts",

@@ -12,9 +12,18 @@ import { FirebaseService } from '../../core/services/firebase.service';
 import { FirestoreReadMonitor } from '../../core/services/firestore-read-monitor.service';
 import { ToastService } from '../../core/services/toast.service';
 import {
-  collection, doc, documentId, getDocs, query, serverTimestamp,
+  collection, doc, documentId, getDocs, query, runTransaction, serverTimestamp,
   where, writeBatch
 } from 'firebase/firestore';
+import {
+  applyDocMutation,
+  applyQcSpikeCaptureInTransaction,
+  createMutationId,
+  pairFromTransactionSnapshots,
+  pairFromVerifiedData,
+  prepareQcSpikeCaptureInTransaction,
+  type TransactionCaptureInput,
+} from '../quality-control/archive/qc-spike-capture';
 import { PrintService } from '../../core/services/print.service';
 import { RequestHistoryLoaderComponent } from '../../shared/components/request-history-loader/request-history-loader.component';
 import { timestampToLocalDateKey } from '../../shared/utils/timestamp';
@@ -1908,21 +1917,9 @@ export class ResultListComponent implements OnInit, OnDestroy {
         updatedBy: this.state.getCurrentUserName()
       };
 
-      // 5. Save directly to Firestore via Batch
-      const batch = writeBatch(this.fb.db);
+      // 5. Save directly to Firestore via Batch (or atomic Transaction when QC capture is enabled)
       const metaRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', masterId);
       const detailRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'results_details', masterId);
-      
-      batch.set(metaRef, masterPayload);
-      batch.set(detailRef, detailPayload);
-      
-      // 6. Set parentMasterId on all child requests
-      sops.forEach(r => {
-        const childRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', r.id);
-        batch.update(childRef, { parentMasterId: masterId });
-      });
-      
-      // 7. Tạo nhật ký kiểm tra
       const logId = `TRC-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
       const logRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'logs', logId);
       const activityEvent = this.activityEvents.build({
@@ -1942,9 +1939,65 @@ export class ResultListComponent implements OnInit, OnDestroy {
           }
         }
       });
-      this.activityEvents.setInBatch(batch, logRef, activityEvent);
 
-      await batch.commit();
+      if (this.state.qcSpikeArchiveCapture?.() === true) {
+        const mutationId = createMutationId('merge-master');
+        const capturedAt = new Date().toISOString();
+        const actorUid = this.auth.currentUser()?.uid || '';
+        const childLinkPatch = { parentMasterId: masterId, lastUpdated: serverTimestamp() };
+        await runTransaction(this.fb.db, async transaction => {
+          const childPairs = await Promise.all(sops.map(async r => {
+            const cMetaRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', r.id);
+            const cDetailRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'results_details', r.id);
+            const [cMetaSnap, cDetailSnap] = await Promise.all([transaction.get(cMetaRef), transaction.get(cDetailRef)]);
+            return { id: r.id, cMetaRef, cMetaSnap, cDetailSnap };
+          }));
+          const changes: TransactionCaptureInput[] = [{
+            requestId: masterId,
+            before: pairFromVerifiedData(masterId, null, null),
+            after: pairFromVerifiedData(
+              masterId,
+              applyDocMutation(null, masterPayload, 'set'),
+              applyDocMutation(null, detailPayload, 'set'),
+            ),
+          }];
+          for (const child of childPairs) {
+            if (!child.cMetaSnap.exists()) continue;
+            changes.push({
+              requestId: child.id,
+              before: pairFromTransactionSnapshots(child.id, child.cMetaSnap, child.cDetailSnap),
+              after: pairFromVerifiedData(
+                child.id,
+                applyDocMutation(child.cMetaSnap.data(), childLinkPatch, 'update'),
+                child.cDetailSnap.exists() ? child.cDetailSnap.data() : null,
+              ),
+            });
+          }
+          const stagedCapture = await prepareQcSpikeCaptureInTransaction(this.fb.db, transaction, {
+            appId: this.fb.APP_ID,
+            actorUid,
+            mutationId,
+            capturedAt,
+            changes,
+          });
+          transaction.set(metaRef, masterPayload);
+          transaction.set(detailRef, detailPayload);
+          childPairs.forEach(child => transaction.update(child.cMetaRef, childLinkPatch));
+          this.activityEvents.setInTransaction(transaction, logRef, activityEvent);
+          applyQcSpikeCaptureInTransaction(this.fb.db, transaction, this.fb.APP_ID, stagedCapture);
+        });
+      } else {
+        const batch = writeBatch(this.fb.db);
+        batch.set(metaRef, masterPayload);
+        batch.set(detailRef, detailPayload);
+        // 6. Set parentMasterId on all child requests
+        sops.forEach(r => {
+          const childRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', r.id);
+          batch.update(childRef, { parentMasterId: masterId, lastUpdated: serverTimestamp() });
+        });
+        this.activityEvents.setInBatch(batch, logRef, activityEvent);
+        await batch.commit();
+      }
       
       // Close modal and deselect
       this.closeMergeModal();

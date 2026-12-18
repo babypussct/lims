@@ -1,5 +1,26 @@
 [
   {
+    "version": "v26.12.18-b01",
+    "date": "18/12/2026",
+    "title": "Nâng cấp kho lịch sử QC Spike và xuất dữ liệu kiểm tra",
+    "highlights": [
+      "Bổ sung hạ tầng lưu trữ dài hạn cho dữ liệu QC Spike để tra cứu nhiều năm nhanh và ổn định hơn khi quản trị viên kích hoạt.",
+      "Hỗ trợ xuất bảng theo dõi QC Spike ra tệp CSV và Excel kèm thông tin truy xuất nguồn gốc để phục vụ kiểm tra và đối chiếu."
+    ],
+    "features": [
+      "Bổ sung kho lưu trữ lịch sử QC Spike tách biệt trên Google Drive và cơ chế đồng bộ tăng dần giữa các máy, không làm gián đoạn thao tác nhập kết quả hay xuất báo cáo.",
+      "Cho phép xem lịch sử phiên bản đã lưu, mở nhanh hồ sơ gốc của từng mẻ phân tích và xuất dữ liệu QC Spike ra CSV hoặc Excel theo bộ lọc hoặc toàn bộ."
+    ],
+    "improvements": [
+      "Tăng cường bảo vệ dữ liệu trên máy dùng chung bằng cách tự động xóa dữ liệu tạm của QC Spike khi đăng xuất hoặc đổi tài khoản.",
+      "Giữ nguyên toàn bộ biểu đồ Shewhart, bộ 20 điểm chuẩn cơ sở và quy trình lưu kết quả hiện tại trong thời gian chuẩn bị chuyển đổi."
+    ],
+    "fixes": [
+      "Đảm bảo các mẻ gộp ảo đã hủy bỏ hoặc các mẻ bị chỉnh sửa, đổi SOP không làm sai lệch lịch sử theo dõi QC Spike."
+    ],
+    "releaseOrder": 26121800001
+  },
+  {
     "version": "v26.12.17-b01",
     "date": "17/12/2026",
     "title": "Theo dõi QC Spike và cập nhật biểu mẫu phân tích",

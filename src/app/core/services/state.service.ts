@@ -33,6 +33,15 @@ import { resolveMetadataSyncToast } from './notification-policy';
 import { ActivityEventService } from './activity-event.service';
 import { NotificationService } from './notification.service';
 import { isFeatureEnabledForUser, normalizeFeatureCanaryUids, resolveActivityFeedEnabled } from './feature-rollout';
+import { QcSpikeArchiveFlagsService } from '../../features/quality-control/archive/qc-spike-archive-flags.service';
+import {
+  applyDocMutation,
+  applyQcSpikeCaptureInTransaction,
+  createMutationId,
+  pairFromTransactionSnapshots,
+  pairFromVerifiedData,
+  prepareQcSpikeCaptureInTransaction,
+} from '../../features/quality-control/archive/qc-spike-capture';
 import { resolveRequestStatsCounts } from './request-stats.utils';
 import { canEditWorksheet } from '../../shared/utils/batch-worksheet';
 import { RequestDateBasis, requestDateKey } from '../../shared/utils/request-history-page';
@@ -299,7 +308,7 @@ export class StateService implements OnDestroy {
     protectedAdmin: boolean;
   }>>(new Map());
 
-  systemVersion = signal<string>('v26.12.17-b01');
+  systemVersion = signal<string>('v26.12.18-b01');
   maintenanceMode = signal<boolean>(false);
   maintenanceMessage = signal<string>('Hệ thống đang được bảo trì. Vui lòng quay lại sau ít phút.');
   maintenanceScheduledTime = signal<string | null>(null);
@@ -316,6 +325,7 @@ export class StateService implements OnDestroy {
   private activityFeedV2CanaryUids = signal<string[]>([]);
   private notificationEventSyncV2Configured = signal<boolean>(false);
   private notificationEventSyncV2CanaryUids = signal<string[]>([]);
+  private qcSpikeArchiveFlags = inject(QcSpikeArchiveFlagsService);
   activityFeedV2 = computed(() => isFeatureEnabledForUser(
     this.activityFeedV2Configured(),
     this.activityFeedV2CanaryUids(),
@@ -326,6 +336,8 @@ export class StateService implements OnDestroy {
     this.notificationEventSyncV2CanaryUids(),
     this.auth.currentUserUid(),
   ));
+  qcSpikeArchiveCapture = this.qcSpikeArchiveFlags.captureEnabled;
+  qcSpikeArchiveRead = this.qcSpikeArchiveFlags.readEnabled;
   private sysConfigSub?: Unsubscribe;
 
   selectedSop = signal<Sop | null>(null);
@@ -1267,6 +1279,7 @@ export class StateService implements OnDestroy {
     this.notificationEventSyncV2CanaryUids.set(
       normalizeFeatureCanaryUids(config['notificationEventSyncV2CanaryUids']),
     );
+    this.qcSpikeArchiveFlags.applySystemConfig(config);
   }
 
   private applySystemConfig(config: Record<string, unknown>): void {
@@ -2364,6 +2377,10 @@ export class StateService implements OnDestroy {
           targetNames: req.targetNames ?? this.buildSopTraceability(currentSop).targetNames
         } : {})
       };
+      const captureEnabled = this.qcSpikeArchiveFlags?.captureEnabled?.() === true;
+      const captureMutationId = captureEnabled ? createMutationId('approve') : '';
+      const captureAt = captureEnabled ? new Date().toISOString() : '';
+      const captureUid = this.auth.currentUser()?.uid || '';
       await runTransaction(this.fb.db, async (transaction) => {
         const freshRequest = await transaction.get(doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', req.id));
         if (!freshRequest.exists() || freshRequest.data()['status'] !== 'pending'
@@ -2372,6 +2389,33 @@ export class StateService implements OnDestroy {
         }
         const invRefs = req.items.map(item => doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'inventory', item.name));
         const invSnaps = await Promise.all(invRefs.map(ref => transaction.get(ref)));
+        const approveUpdate: Record<string, unknown> = {
+          status: 'approved',
+          analysisDate: req.analysisDate,
+          inputs: { ...(req.inputs || {}), analysisDate: req.analysisDate },
+          approvedAt: serverTimestamp(),
+          currentPrintJobId: printJobRef?.id ?? deleteField(),
+          lastUpdated: serverTimestamp(),
+          targetScopeSnapshots,
+          ...(currentSop ? {
+            sopVersion: req.sopVersion ?? currentSop.version ?? 1,
+            sopRef: req.sopRef ?? currentSop.ref ?? '',
+            targetNames: req.targetNames ?? this.buildSopTraceability(currentSop).targetNames
+          } : {})
+        };
+        const stagedCapture = captureEnabled ? await (async () => {
+          const detailSnap = await transaction.get(doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'results_details', req.id));
+          const before = pairFromTransactionSnapshots(req.id, freshRequest, detailSnap);
+          const afterMeta = applyDocMutation(freshRequest.data(), approveUpdate, 'update');
+          const after = pairFromVerifiedData(req.id, afterMeta, detailSnap.exists() ? detailSnap.data() : null);
+          return prepareQcSpikeCaptureInTransaction(this.fb.db, transaction, {
+            appId: this.fb.APP_ID,
+            actorUid: captureUid,
+            mutationId: captureMutationId,
+            capturedAt: captureAt,
+            changes: [{ requestId: req.id, before, after }],
+          });
+        })() : [];
 
         for (let i = 0; i < req.items.length; i++) {
           const item = req.items[i];
@@ -2385,20 +2429,8 @@ export class StateService implements OnDestroy {
         }
 
         const reqRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', req.id);
-        transaction.update(reqRef, {
-          status: 'approved',
-          analysisDate: req.analysisDate,
-          inputs: { ...(req.inputs || {}), analysisDate: req.analysisDate },
-          approvedAt: serverTimestamp(),
-          currentPrintJobId: printJobRef?.id ?? deleteField(),
-          lastUpdated: serverTimestamp(),
-          targetScopeSnapshots,
-          ...(currentSop ? {
-            sopVersion: req.sopVersion ?? currentSop.version ?? 1,
-            sopRef: req.sopRef ?? currentSop.ref ?? '',
-            targetNames: req.targetNames ?? this.buildSopTraceability(currentSop).targetNames
-          } : {})
-        });
+        transaction.update(reqRef, approveUpdate);
+        applyQcSpikeCaptureInTransaction(this.fb.db, transaction, this.fb.APP_ID, stagedCapture);
         const sop = currentSop;
 
         if (sop && req.inputs && printJobRef) {
@@ -2511,19 +2543,22 @@ export class StateService implements OnDestroy {
     const activityRef = this.activityEvents.createRef();
 
     try {
+      const captureEnabled = this.qcSpikeArchiveFlags?.captureEnabled?.() === true;
+      const captureMutationId = captureEnabled ? createMutationId('revoke') : '';
+      const captureAt = captureEnabled ? new Date().toISOString() : '';
+      const captureUid = this.auth.currentUser()?.uid || '';
       await runTransaction(this.fb.db, async (transaction) => {
         const invRefs: DocumentReference[] = []; const existingItems: RequestItem[] = [];
         const readPromises = req.items.map(item => { const ref = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'inventory', item.name); return transaction.get(ref); });
         const publicTraceabilityRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'public_traceability', req.id);
-        const [invSnaps, publicTraceabilitySnap] = await Promise.all([
-          Promise.all(readPromises),
-          transaction.get(publicTraceabilityRef)
-        ]);
-        for (let i = 0; i < invSnaps.length; i++) { if (invSnaps[i].exists()) { invRefs.push(invSnaps[i].ref); existingItems.push(req.items[i]); } }
-        for (let i = 0; i < existingItems.length; i++) { transaction.update(invRefs[i], { stock: increment(existingItems[i].amount), lastUpdated: serverTimestamp() }); }
-
         const reqRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', req.id);
-
+        const detailRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'results_details', req.id);
+        const [invSnaps, publicTraceabilitySnap, freshReqSnap, freshDetailSnap] = await Promise.all([
+          Promise.all(readPromises),
+          transaction.get(publicTraceabilityRef),
+          captureEnabled ? transaction.get(reqRef) : Promise.resolve(null),
+          captureEnabled ? transaction.get(detailRef) : Promise.resolve(null),
+        ]);
         const updates: any = {
           status: targetStatus,
           currentPrintJobId: deleteField(),
@@ -2533,7 +2568,28 @@ export class StateService implements OnDestroy {
         if (targetStatus === 'rejected') {
           updates.rejectedAt = serverTimestamp();
         }
+        const stagedCapture = captureEnabled && freshReqSnap?.exists()
+          ? await prepareQcSpikeCaptureInTransaction(this.fb.db, transaction, {
+              appId: this.fb.APP_ID,
+              actorUid: captureUid,
+              mutationId: captureMutationId,
+              capturedAt: captureAt,
+              changes: [{
+                requestId: req.id,
+                before: pairFromTransactionSnapshots(req.id, freshReqSnap, freshDetailSnap),
+                after: pairFromVerifiedData(
+                  req.id,
+                  applyDocMutation(freshReqSnap.data(), updates, 'update'),
+                  freshDetailSnap?.exists() ? freshDetailSnap.data() : null,
+                ),
+              }],
+            })
+          : [];
+        for (let i = 0; i < invSnaps.length; i++) { if (invSnaps[i].exists()) { invRefs.push(invSnaps[i].ref); existingItems.push(req.items[i]); } }
+        for (let i = 0; i < existingItems.length; i++) { transaction.update(invRefs[i], { stock: increment(existingItems[i].amount), lastUpdated: serverTimestamp() }); }
+
         transaction.update(reqRef, updates);
+        applyQcSpikeCaptureInTransaction(this.fb.db, transaction, this.fb.APP_ID, stagedCapture);
         const actionText = targetStatus === 'rejected' ? 'Hủy & từ chối trực tiếp' : 'Hoàn tác';
         const activityEvent = this.activityEvents.build({
           eventId: activityRef.id,
@@ -2631,6 +2687,10 @@ export class StateService implements OnDestroy {
         inventoryDiff[key] = Math.round(inventoryDiff[key] * 1000000) / 1000000;
       });
 
+      const captureEnabled = this.qcSpikeArchiveFlags?.captureEnabled?.() === true;
+      const captureMutationId = captureEnabled ? createMutationId('update-req') : '';
+      const captureAt = captureEnabled ? new Date().toISOString() : '';
+      const captureUid = this.auth.currentUser()?.uid || '';
       await runTransaction(this.fb.db, async (transaction) => {
         const freshRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', req.id);
         const freshSnap = await transaction.get(freshRef);
@@ -2659,15 +2719,6 @@ export class StateService implements OnDestroy {
           }
         }
 
-        // 2. Update inventory
-        for (const itemName of Object.keys(inventoryDiff)) {
-          if (inventoryDiff[itemName] !== 0) {
-            transaction.set(invRefs[itemName], { stock: increment(inventoryDiff[itemName]), lastUpdated: serverTimestamp() }, { merge: true });
-          }
-        }
-
-        // 3. Update request document
-        const reqRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', req.id);
         const reqData: any = {
           items: newItems,
           currentPrintJobId: printJobRef.id,
@@ -2691,7 +2742,36 @@ export class StateService implements OnDestroy {
         if (formInputs.sampleDescriptionMap) reqData.sampleDescriptionMap = formInputs.sampleDescriptionMap;
         else if ('sampleDescriptionMap' in formInputs) reqData.sampleDescriptionMap = deleteField();
 
-        transaction.update(reqRef, sanitizeForFirebase(reqData));
+        const sanitizedReqData = sanitizeForFirebase(reqData);
+        const stagedCapture = captureEnabled
+          ? await prepareQcSpikeCaptureInTransaction(this.fb.db, transaction, {
+              appId: this.fb.APP_ID,
+              actorUid: captureUid,
+              mutationId: captureMutationId,
+              capturedAt: captureAt,
+              changes: [{
+                requestId: req.id,
+                before: pairFromTransactionSnapshots(req.id, freshSnap, detailsSnap),
+                after: pairFromVerifiedData(
+                  req.id,
+                  applyDocMutation(freshSnap.data(), sanitizedReqData, 'update'),
+                  null,
+                ),
+              }],
+            })
+          : [];
+
+        // 2. Update inventory
+        for (const itemName of Object.keys(inventoryDiff)) {
+          if (inventoryDiff[itemName] !== 0) {
+            transaction.set(invRefs[itemName], { stock: increment(inventoryDiff[itemName]), lastUpdated: serverTimestamp() }, { merge: true });
+          }
+        }
+
+        // 3. Update request document
+        const reqRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', req.id);
+        transaction.update(reqRef, sanitizedReqData);
+        applyQcSpikeCaptureInTransaction(this.fb.db, transaction, this.fb.APP_ID, stagedCapture);
 
         // 4. Create a new log and print job for the update
         const logId = `TRC-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
@@ -2815,7 +2895,37 @@ export class StateService implements OnDestroy {
     if (!this.auth.canApprove()) return;
     if (!await this.confirmationService.confirm({ message: 'Từ chối yêu cầu này?', confirmText: 'Từ chối', isDangerous: true, })) return;
     try {
-      await updateDoc(doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', req.id), { status: 'rejected', rejectedAt: serverTimestamp(), lastUpdated: serverTimestamp() });
+      const reqRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', req.id);
+      const rejectPatch = { status: 'rejected', rejectedAt: serverTimestamp(), lastUpdated: serverTimestamp() };
+      if (this.qcSpikeArchiveFlags?.captureEnabled?.() === true) {
+        const mutationId = createMutationId('reject');
+        const capturedAt = new Date().toISOString();
+        const actorUid = this.auth.currentUser()?.uid || '';
+        await runTransaction(this.fb.db, async transaction => {
+          const detailRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'results_details', req.id);
+          const [metaSnap, detailSnap] = await Promise.all([transaction.get(reqRef), transaction.get(detailRef)]);
+          if (!metaSnap.exists()) return;
+          const staged = await prepareQcSpikeCaptureInTransaction(this.fb.db, transaction, {
+            appId: this.fb.APP_ID,
+            actorUid,
+            mutationId,
+            capturedAt,
+            changes: [{
+              requestId: req.id,
+              before: pairFromTransactionSnapshots(req.id, metaSnap, detailSnap),
+              after: pairFromVerifiedData(
+                req.id,
+                applyDocMutation(metaSnap.data(), rejectPatch, 'update'),
+                detailSnap.exists() ? detailSnap.data() : null,
+              ),
+            }],
+          });
+          transaction.update(reqRef, rejectPatch);
+          applyQcSpikeCaptureInTransaction(this.fb.db, transaction, this.fb.APP_ID, staged);
+        });
+      } else {
+        await updateDoc(reqRef, rejectPatch);
+      }
       await this.dailyChecklistMaterializer.deleteEntryBestEffort(
         req.analysisDate,
         req.id,

@@ -1,0 +1,121 @@
+import type { ArchiveAccess } from './qc-spike-repository';
+import type { ArchivePointer, IncrementalArchiveTransport } from './qc-spike-sync';
+import type { RevisionEntry } from './qc-spike-manifest';
+
+export interface QcSpikeApiStatus {
+  appId: string;
+  permissionScope: string;
+  pointer: (ArchivePointer & { format?: string; complete?: boolean; publishedAt?: string }) | null;
+  pendingSampleCount?: number;
+  canAdminSync: boolean;
+}
+
+export interface QcSpikeRevisionsResponse {
+  requestId: string;
+  generation: number;
+  revisions: RevisionEntry[];
+}
+
+export class QcSpikeArchiveHttpError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+/**
+ * Authenticated HTTP transport for `/api/qc-spike`.
+ * - Sends Firebase ID token ONLY via Authorization Bearer header (never query string).
+ * - Enforces `cache: 'no-store'` so browsers/Angular SW never cache sensitive QC payloads.
+ * - Has zero Firestore fallback.
+ */
+export class QcSpikeArchiveClient implements IncrementalArchiveTransport {
+  constructor(
+    private readonly getIdToken: () => Promise<string>,
+    private readonly baseUrl = '/api/qc-spike',
+    private readonly fetchFn: typeof fetch = (input, init) => fetch(input, init),
+  ) {}
+
+  private async authHeaders(extra: Record<string, string> = {}): Promise<HeadersInit> {
+    const token = await this.getIdToken();
+    if (!token) throw new QcSpikeArchiveHttpError('Chưa đăng nhập.', 401);
+    return {
+      Authorization: `Bearer ${token}`,
+      ...extra,
+    };
+  }
+
+  async status(): Promise<QcSpikeApiStatus> {
+    const res = await this.fetchFn(`${this.baseUrl}/status`, {
+      method: 'GET',
+      cache: 'no-store',
+      headers: await this.authHeaders({ Accept: 'application/json' }),
+    });
+    if (!res.ok) throw new QcSpikeArchiveHttpError(`Không đọc được trạng thái kho QC (${res.status})`, res.status);
+    return (await res.json()) as QcSpikeApiStatus;
+  }
+
+  async pointer(
+    _access: ArchiveAccess,
+    etag?: string | null,
+  ): Promise<{ notModified: true; etag?: string | null } | { notModified: false; pointer: ArchivePointer; etag?: string | null }> {
+    const extra: Record<string, string> = { Accept: 'application/json' };
+    if (etag) extra['If-None-Match'] = etag;
+    const res = await this.fetchFn(`${this.baseUrl}/manifest`, {
+      method: 'GET',
+      cache: 'no-store',
+      headers: await this.authHeaders(extra),
+    });
+    const nextEtag = res.headers.get('etag');
+    if (res.status === 304) return { notModified: true, etag: nextEtag ?? etag ?? null };
+    if (!res.ok) throw new QcSpikeArchiveHttpError(`Không đọc được manifest pointer (${res.status})`, res.status);
+    const data = (await res.json()) as { pointer: ArchivePointer };
+    return { notModified: false, pointer: data.pointer, etag: nextEtag };
+  }
+
+  async manifest(_access: ArchiveAccess, pointer: Readonly<ArchivePointer>): Promise<Uint8Array<ArrayBuffer>> {
+    return this.blob(_access, pointer, pointer.manifestFileId);
+  }
+
+  async blob(_access: ArchiveAccess, _pointer: Readonly<ArchivePointer>, fileId: string): Promise<Uint8Array<ArrayBuffer>> {
+    const res = await this.fetchFn(`${this.baseUrl}/blob?fileId=${encodeURIComponent(fileId)}`, {
+      method: 'GET',
+      cache: 'no-store',
+      headers: await this.authHeaders(),
+    });
+    if (!res.ok) throw new QcSpikeArchiveHttpError(`Không tải được tệp kho QC (${res.status})`, res.status);
+    const buf = await res.arrayBuffer();
+    return new Uint8Array(buf);
+  }
+
+  async revisions(requestId: string): Promise<QcSpikeRevisionsResponse> {
+    const res = await this.fetchFn(`${this.baseUrl}/revisions?requestId=${encodeURIComponent(requestId)}`, {
+      method: 'GET',
+      cache: 'no-store',
+      headers: await this.authHeaders({ Accept: 'application/json' }),
+    });
+    if (!res.ok) throw new QcSpikeArchiveHttpError(`Không đọc được lịch sử phiên bản (${res.status})`, res.status);
+    return (await res.json()) as QcSpikeRevisionsResponse;
+  }
+
+  async triggerSync(maxBatchSize = 50): Promise<Record<string, unknown>> {
+    const res = await this.fetchFn(`${this.baseUrl}/sync`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: await this.authHeaders({ 'Content-Type': 'application/json', Accept: 'application/json' }),
+      body: JSON.stringify({ maxBatchSize }),
+    });
+    if (!res.ok) throw new QcSpikeArchiveHttpError(`Đồng bộ thất bại (${res.status})`, res.status);
+    return (await res.json()) as Record<string, unknown>;
+  }
+
+  async triggerReconcile(partition = 'all', maxDocs = 100): Promise<Record<string, unknown>> {
+    const res = await this.fetchFn(`${this.baseUrl}/reconcile`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: await this.authHeaders({ 'Content-Type': 'application/json', Accept: 'application/json' }),
+      body: JSON.stringify({ partition, maxDocs }),
+    });
+    if (!res.ok) throw new QcSpikeArchiveHttpError(`Đối chiếu nguồn thất bại (${res.status})`, res.status);
+    return (await res.json()) as Record<string, unknown>;
+  }
+}

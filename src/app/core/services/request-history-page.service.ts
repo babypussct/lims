@@ -30,7 +30,8 @@ export class RequestHistoryPageService {
 
   private currentScope(): string { return `${this.fb.APP_ID}|${this.auth.currentUser()?.uid || ''}|${this.auth.getDeltaCacheScope()}|${this.auth.isStandardAuditMode()}`; }
 
-  async load(start: string, end: string, more = false, refresh = false, basis: RequestDateBasis = 'analysisDate'): Promise<RequestHistoryPage> {
+  async load(start: string, end: string, more = false, refresh = false, basis: RequestDateBasis = 'analysisDate',
+    phase: 'page' | 'qc-history' = 'page'): Promise<RequestHistoryPage> {
     start ||= '0001-01-01';
     end ||= '9999-12-31';
     if (!this.auth.currentUser() || this.auth.isStandardAuditMode()
@@ -39,10 +40,10 @@ export class RequestHistoryPageService {
     }
     const scope = this.currentScope();
     if (scope !== this.scope) { this.ranges.clear(); this.scope = scope; }
-    const key = `${basis}:${start}:${end}`;
+    const key = `${phase}:${basis}:${start}:${end}`;
     let entry = this.ranges.get(key);
     if (!entry || refresh || Date.now() - entry.at > 5 * 60_000) {
-      entry = { at: Date.now(), loaded: false, pager: new RequestHistoryPager(start, end, (field, cursor, size) => this.read(field, start, end, cursor, size), 24, basis) };
+      entry = { at: Date.now(), loaded: false, pager: new RequestHistoryPager(start, end, (field, cursor, size) => this.read(field, start, end, cursor, size, phase), 24, basis) };
       this.ranges.delete(key); this.ranges.set(key, entry);
       while (this.ranges.size > 8) this.ranges.delete(this.ranges.keys().next().value!);
     } else if (!more) {
@@ -55,12 +56,12 @@ export class RequestHistoryPageService {
     return page;
   }
 
-  private async read(field: RequestDateField, start: string, end: string, cursor: unknown, size: number) {
+  private async read(field: RequestDateField, start: string, end: string, cursor: unknown, size: number, phase: 'page' | 'qc-history') {
     const path = `artifacts/${this.fb.APP_ID}/requests`;
     const constraints = buildRequestHistoryConstraints(field, start, end, size);
     if (cursor) constraints.push(startAfter(cursor as QueryDocumentSnapshot));
     const snapshot = await getDocs(query(collection(this.fb.db, path), ...constraints));
-    this.monitor.record('getDocs', path, snapshot.size, { phase: 'page', fromCache: snapshot.metadata.fromCache });
+    this.monitor.record('getDocs', path, snapshot.size, { phase, fromCache: snapshot.metadata.fromCache });
     return { items: snapshot.docs.map(entry => ({ ...entry.data(), id: entry.id } as Request)),
       cursor: snapshot.docs.at(-1), complete: snapshot.size < size };
   }

@@ -3,11 +3,13 @@
 > **Phạm vi hiện hành từ 17/12/2026 theo yêu cầu người dùng — chỉ theo dõi QC (Spike).**
 > Chỉ lấy nồng độ đo của từng chỉ tiêu trên dòng QC_SPIKE của tất cả SOP trong module Nhập kết quả phân tích. QC Spike là module độc lập, chỉ đọc. Giữ lịch sử và đánh giá xu hướng Spike ở chế độ mô phỏng. Không lấy mẫu trắng, QC cuối, mẫu kiểm tra, mẫu khách hàng hoặc dòng Spike đánh số chưa xác minh. Không bổ sung dashboard, quản lý duyệt, ghi chú, chức năng khác hay điều kiện chặn Report.
 > Các hạng mục và tỷ lệ của kế hoạch ban đầu bên dưới được lưu để truy xuất. Mọi nội dung vượt phạm vi Spike đã dừng và không thuộc tiêu chí nghiệm thu hiện hành.
+>
+> **Bổ sung bắt buộc — lịch sử QC Spike trên Spark:** [Kế hoạch triển khai toàn diện kho lịch sử QC Spike](QC_SPIKE_SPARK_ARCHIVE_IMPLEMENTATION_PLAN.md). Tài liệu này là đặc tả hiện hành cho truy vấn lịch sử, lưu trữ, đồng bộ, truy vết, quota, chuyển đổi và nghiệm thu. Thay thế luồng tải lại từng hồ sơ mô tả tại 13.11 khi kho mới được nghiệm thu. Giữ các giới hạn nghiệp vụ, engine mô phỏng và hợp đồng baseline tại 13.12–13.15.
 
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã kế hoạch | QC-SHEWHART-V1 |
-| Phiên bản tài liệu | 1.1 (bổ sung đặc tả UI chi tiết) |
+| Phiên bản tài liệu | 1.2 (bổ sung kế hoạch kho lịch sử Spark) |
 | Ngày lập | 17/12/2026 |
 | Trạng thái | Đang triển khai P0–P1; có engine và adapter mô phỏng, chưa mở thí điểm |
 | Phạm vi | Trả kết quả phân tích |
@@ -765,3 +767,9 @@ Theo yêu cầu người dùng, mở route /qc-spike và menu trên production, 
 ## 14. Kiểm chứng tiếp
 
 Đối chiếu bản lưu thực của các SOP, trạng thái mẻ, mức, nền và đơn vị trước khi dùng cho thống kê. Không mở thêm loại QC khác.
+
+### 14.1. Chuyển sang kho lịch sử tăng dần
+
+Thực hiện các đầu việc SPK-01 đến SPK-32 và cổng nghiệm thu SG0–SG5 trong [QC_SPIKE_SPARK_ARCHIVE_IMPLEMENTATION_PLAN.md](QC_SPIKE_SPARK_ARCHIVE_IMPLEMENTATION_PLAN.md). Ưu tiên đọc IndexedDB, Google Drive lưu lịch sử dùng chung, Firestore giữ dữ liệu nghiệp vụ, outbox, checkpoint và baseline. Dữ liệu nguồn chỉ được đọc khi backfill, kiểm kê có ngân sách hoặc truy xuất hồ sơ gốc. Không tự động fallback quét toàn bộ Firestore.
+
+Trạng thái ngày 17/12/2026 — đã lập đặc tả, chưa thực hiện thay đổi mã nguồn, rules, Drive, dữ liệu hoặc triển khai. Tiến độ lịch sử của mục 13 được bảo toàn, không dùng các tỷ lệ cũ để đánh giá kế hoạch Spark mới.

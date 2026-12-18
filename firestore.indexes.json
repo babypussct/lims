@@ -533,6 +533,20 @@
           "order": "DESCENDING"
         }
       ]
+    },
+    {
+      "collectionGroup": "qc_spike_outbox",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "ASCENDING"
+        }
+      ]
     }
   ],
   "fieldOverrides": [
@@ -586,10 +600,79 @@
       "fieldPath": "inputs",
       "indexes": []
     },
-    { "collectionGroup": "qc_spike_baselines", "fieldPath": "*", "indexes": [] },
+    {
+      "collectionGroup": "qc_spike_baselines",
+      "fieldPath": "*",
+      "indexes": []
+    },
     {
       "collectionGroup": "requests",
       "fieldPath": "targetScopeSnapshots",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "qc_spike_outbox",
+      "fieldPath": "payloadJson",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "qc_spike_outbox",
+      "fieldPath": "payloadHash",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "qc_spike_outbox",
+      "fieldPath": "previousRevision",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "qc_spike_outbox",
+      "fieldPath": "qcRevision",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "qc_spike_outbox",
+      "fieldPath": "mutationId",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "qc_spike_outbox",
+      "fieldPath": "oldPartition",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "qc_spike_outbox",
+      "fieldPath": "newPartition",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "qc_spike_outbox",
+      "fieldPath": "actorUid",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "qc_spike_outbox_heads",
+      "fieldPath": "*",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "qc_spike_sync",
+      "fieldPath": "*",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "qc_spike_sync_runs",
+      "fieldPath": "*",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "qc_spike_ledger",
+      "fieldPath": "*",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "qc_spike_blocks",
+      "fieldPath": "*",
       "indexes": []
     }
   ]

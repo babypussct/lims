@@ -48,6 +48,16 @@ import {
   splitSopStatsForDay,
   transferSopStatsForDay
 } from './sop-reassignment.utils';
+import { QcSpikeArchiveFlagsService } from '../../quality-control/archive/qc-spike-archive-flags.service';
+import {
+  applyDocMutation,
+  applyQcSpikeCaptureInTransaction,
+  createMutationId,
+  pairFromTransactionSnapshots,
+  pairFromVerifiedData,
+  prepareQcSpikeCaptureInTransaction,
+  type TransactionCaptureInput,
+} from '../../quality-control/archive/qc-spike-capture';
 
 export interface SopReassignmentPreview {
   request: Request;
@@ -79,6 +89,7 @@ export class SopReassignmentService {
   private readonly recipes = inject(RecipeService);
   private readonly targetService = inject(TargetService);
   private readonly activityEvents = inject(ActivityEventService);
+  private readonly qcArchiveFlags = inject(QcSpikeArchiveFlagsService);
 
   async getOptions(request: Request, selectedSamples?: readonly string[]): Promise<SopReassignmentOption[]> {
     return getSopReassignmentOptions(partitionSopReassignment(request, selectedSamples).moving, this.state.sops());
@@ -182,6 +193,10 @@ export class SopReassignmentService {
     } : null;
     let retainedDraft: AnalysisResultDraft | null = null;
     const committedStocks: Record<string, number> = {};
+    const captureEnabled = this.qcArchiveFlags?.captureEnabled?.() === true;
+    const captureMutationId = captureEnabled ? createMutationId(isPartial ? 'sop-split' : 'sop-reassign') : '';
+    const captureAt = captureEnabled ? new Date().toISOString() : '';
+    const captureUid = actor?.uid || '';
 
     await runTransaction(this.fb.db, async transaction => {
       const freshSnap = await transaction.get(requestRef);
@@ -237,13 +252,7 @@ export class SopReassignmentService {
         committedStocks[itemId] = nextStock;
       });
 
-      inventoryRefs.forEach((ref, index) => transaction.update(ref, {
-        stock: increment(inventoryDelta[inventoryIds[index]]),
-        lastSopReassignmentRequestId: requestId,
-        lastUpdated: serverTimestamp()
-      }));
-
-      if (remainingProjection) {
+      const sourceSplitUpdate = remainingProjection ? (() => {
         remainingProjection.status = fresh.status;
         remainingProjection.analysisResultSummary = fresh.analysisResultSummary;
         remainingProjection.lockedBy = fresh.lockedBy;
@@ -259,19 +268,19 @@ export class SopReassignmentService {
           explicitGroupId: remainingProjection.inputs?.['explicitGroupId']
         }));
         if (fresh.analysisResult) remainingProjection.analysisResult = retainSopSplitResults(fresh.analysisResult, preview.movingRequest.sampleList || []);
-        transaction.update(requestRef, sanitizeForFirebase({
+        return sanitizeForFirebase({
           sampleList: remainingProjection.sampleList, sampleTargetMap: remainingProjection.sampleTargetMap,
           sampleDescriptionMap: remainingProjection.sampleDescriptionMap, targetIds: remainingProjection.targetIds,
           targetScopeSnapshots: remainingProjection.targetScopeSnapshots, inputs: remainingProjection.inputs,
           items: remainingItems, currentPrintJobId: sourcePrintRef.id, lastSopSplitRequestId: targetRef.id,
           resultStatusReason: 'sop_split_source', lastUpdated: serverTimestamp(),
           ...(fresh.analysisResult ? { analysisResult: remainingProjection.analysisResult } : {})
-        }));
-        transaction.set(targetRef, {
-          ...sanitizeForFirebase(updatedProjection), timestamp: serverTimestamp(), approvedAt: serverTimestamp(), lastUpdated: serverTimestamp()
         });
-        if (retainedDraft) transaction.set(detailRef, sanitizeForFirebase(retainedDraft));
-      } else transaction.update(requestRef, sanitizeForFirebase({
+      })() : null;
+      const targetCreatePayload = remainingProjection ? {
+        ...sanitizeForFirebase(updatedProjection), timestamp: serverTimestamp(), approvedAt: serverTimestamp(), lastUpdated: serverTimestamp()
+      } : null;
+      const fullReassignUpdate = !remainingProjection ? sanitizeForFirebase({
         sopId: preview.targetSop.id,
         currentPrintJobId: printJobRef.id,
         sopName: preview.targetSop.name,
@@ -296,9 +305,59 @@ export class SopReassignmentService {
         lockedAt: deleteField(),
         lastActiveAt: deleteField(),
         lastUpdated: serverTimestamp()
+      }) : null;
+      const sanitizedRetainedDraft = retainedDraft ? sanitizeForFirebase(retainedDraft) : null;
+
+      const stagedCapture = captureEnabled ? await (async () => {
+        const changes: TransactionCaptureInput[] = [];
+        const beforeSource = pairFromTransactionSnapshots(requestId, freshSnap, detailSnap);
+        if (remainingProjection && sourceSplitUpdate && targetCreatePayload) {
+          const afterSourceMeta = applyDocMutation(freshSnap.data(), sourceSplitUpdate, 'update');
+          const afterSourceDetail = sanitizedRetainedDraft
+            ? applyDocMutation(null, sanitizedRetainedDraft as unknown as Record<string, unknown>, 'set')
+            : (detailSnap.exists() ? detailSnap.data() : null);
+          changes.push({
+            requestId,
+            before: beforeSource,
+            after: pairFromVerifiedData(requestId, afterSourceMeta, afterSourceDetail),
+          });
+          changes.push({
+            requestId: targetRef.id,
+            before: pairFromVerifiedData(targetRef.id, null, null),
+            after: pairFromVerifiedData(targetRef.id, applyDocMutation(null, targetCreatePayload, 'set'), null),
+          });
+        } else if (fullReassignUpdate) {
+          changes.push({
+            requestId,
+            before: beforeSource,
+            after: pairFromVerifiedData(requestId, applyDocMutation(freshSnap.data(), fullReassignUpdate, 'update'), null),
+          });
+        }
+        return prepareQcSpikeCaptureInTransaction(this.fb.db, transaction, {
+          appId: this.fb.APP_ID,
+          actorUid: captureUid,
+          mutationId: captureMutationId,
+          capturedAt: captureAt,
+          changes,
+        });
+      })() : [];
+
+      inventoryRefs.forEach((ref, index) => transaction.update(ref, {
+        stock: increment(inventoryDelta[inventoryIds[index]]),
+        lastSopReassignmentRequestId: requestId,
+        lastUpdated: serverTimestamp()
       }));
 
+      if (remainingProjection && sourceSplitUpdate && targetCreatePayload) {
+        transaction.update(requestRef, sourceSplitUpdate);
+        transaction.set(targetRef, targetCreatePayload);
+        if (sanitizedRetainedDraft) transaction.set(detailRef, sanitizedRetainedDraft);
+      } else if (fullReassignUpdate) {
+        transaction.update(requestRef, fullReassignUpdate);
+      }
+
       if (!isPartial && detailSnap.exists()) transaction.delete(detailRef);
+      applyQcSpikeCaptureInTransaction(this.fb.db, transaction, this.fb.APP_ID, stagedCapture);
 
       const sampleCount = sourceRequest.sampleList?.length || Number(sourceRequest.inputs?.n_sample || 1);
       const qcCount = Number(sourceRequest.inputs?.n_qc || 0);

@@ -1906,6 +1906,14 @@ export async function runRestore(input: RestoreInput): Promise<RestoreReport> {
       warnings.push('Password hash của Auth user đang tồn tại được giữ nguyên; chỉ user mới được import đầy đủ hash.');
     }
     if (input.restoreDrive === false && input.mode !== 'DRY_RUN') warnings.push('Drive restore bị tắt theo yêu cầu; các liên kết Drive không được remap.');
+    if (input.mode !== 'DRY_RUN' && (firestore.created + firestore.updated + firestore.deleted > 0)) {
+      const touchedQcSource = records.some(r =>
+        !r.excluded && matchesSelection(r.path, selectedPaths)
+        && (r.path.includes('/requests/') || r.path.includes('/results_details/')));
+      if (touchedQcSource) {
+        warnings.push('Khôi phục Firestore có tác động đến requests/results_details; cần chạy đối chiếu kho lịch sử QC Spike (reconcile) có ngân sách để đồng bộ thay đổi.');
+      }
+    }
     if (checkpoint) {
       await checkpoint.update({
         phase: auth.errors.length ? 'FAILED' : 'COMPLETED',

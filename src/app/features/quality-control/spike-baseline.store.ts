@@ -20,7 +20,8 @@ export async function sharedSource(series: SpikeSeries) {
   return { id, source };
 }
 
-export function baselineStore(db: Firestore, app: string, series: SpikeSeries, key: Awaited<ReturnType<typeof sharedSource>>) {
+export function baselineStore(db: Firestore, app: string, series: SpikeSeries, key: Awaited<ReturnType<typeof sharedSource>>,
+  observeRead?: (operation: 'onSnapshot' | 'getDoc', documents: number, fromCache: boolean) => void) {
   const ref = doc(db, 'artifacts', app, 'qc_spike_baselines', key.id);
   function validate(data: SharedBaseline) {
     if (data.source !== key.source || !Number.isSafeInteger(data.version) || data.version < 1 ||
@@ -32,6 +33,7 @@ export function baselineStore(db: Firestore, app: string, series: SpikeSeries, k
     listen(receive: (value: SharedBaseline | null, cached: boolean) => void, error: (e: unknown) => void) {
       return onSnapshot(ref, { includeMetadataChanges: true }, snap => {
         if (snap.metadata.hasPendingWrites) return;
+        observeRead?.('onSnapshot', Number(snap.exists()), snap.metadata.fromCache);
         try {
           receive(snap.exists() ? validate(snap.data() as SharedBaseline) : null, snap.metadata.fromCache);
         } catch (e) { error(e); }
@@ -42,6 +44,7 @@ export function baselineStore(db: Firestore, app: string, series: SpikeSeries, k
       const next = validate({ source: key.source, version: expected + 1, updatedBy: uid, edits });
       return runTransaction(db, async tx => {
         const snap = await tx.get(ref);
+        observeRead?.('getDoc', Number(snap.exists()), snap.metadata.fromCache);
         const current = snap.exists() ? validate(snap.data() as SharedBaseline) : null;
         if (expected === 0 && current) return;
         if ((current?.version ?? 0) !== expected) throw new Error('VERSION_CONFLICT');

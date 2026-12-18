@@ -2754,6 +2754,139 @@ service cloud.firestore {
         request.resource.data.version == resource.data.version + 1;
     }
 
+    function canWriteQcSpikeOutbox(appId) {
+      return canEditResults(appId) || canReassignSop(appId) || isManager(appId);
+    }
+
+    function validQcSpikePartition(v) {
+      return v == null || (v is string && v.matches('^(undated|[0-9]{4}-(0[1-9]|1[0-2]))$'));
+    }
+
+    function validQcSpikeOutboxSchema(appId, eventId, d) {
+      return d.keys().hasOnly([
+          'schemaVersion', 'eventId', 'appId', 'requestId', 'mutationId',
+          'ordinal', 'operation', 'previousRevision', 'qcRevision',
+          'oldPartition', 'newPartition', 'payloadJson', 'payloadHash',
+          'status', 'actorUid', 'createdAt'
+        ]) &&
+        d.keys().hasAll([
+          'schemaVersion', 'eventId', 'appId', 'requestId', 'mutationId',
+          'ordinal', 'operation', 'previousRevision', 'qcRevision',
+          'oldPartition', 'newPartition', 'payloadJson', 'payloadHash',
+          'status', 'actorUid', 'createdAt'
+        ]) &&
+        d.schemaVersion == 1 &&
+        d.appId == appId &&
+        d.eventId is string && d.eventId == eventId && d.eventId.matches('^[a-f0-9]{64}$') &&
+        d.requestId is string && d.requestId.size() > 0 && d.requestId.size() <= 200 && !d.requestId.matches('.*/.*') &&
+        d.mutationId is string && d.mutationId.size() > 0 && d.mutationId.size() <= 200 && !d.mutationId.matches('.*/.*') &&
+        d.ordinal is int && d.ordinal >= 1 &&
+        ['REPLACE', 'DELETE'].hasAny([d.operation]) &&
+        (d.previousRevision == null || (d.previousRevision is string && d.previousRevision.matches('^[a-f0-9]{64}$'))) &&
+        (d.qcRevision == null || (d.qcRevision is string && d.qcRevision.matches('^[a-f0-9]{64}$'))) &&
+        d.previousRevision != d.qcRevision &&
+        (d.previousRevision == null) == (d.oldPartition == null) &&
+        ((d.operation == 'REPLACE' && d.qcRevision != null && d.newPartition != null) ||
+         (d.operation == 'DELETE' && d.previousRevision != null && d.qcRevision == null && d.newPartition == null)) &&
+        validQcSpikePartition(d.oldPartition) &&
+        validQcSpikePartition(d.newPartition) &&
+        d.payloadJson is string && d.payloadJson.size() >= 2 && d.payloadJson.size() <= 512000 &&
+        d.payloadHash is string && d.payloadHash.matches('^[a-f0-9]{64}$') &&
+        d.payloadHash == hashing.sha256(d.payloadJson.toUtf8()).toHexString().lower() &&
+        d.status == 'PENDING' &&
+        d.actorUid == request.auth.uid &&
+        d.createdAt == request.time;
+    }
+
+    function validQcSpikeOutboxCommitProof(appId, eventId, d) {
+      let reqPath = /databases/$(database)/documents/artifacts/$(appId)/requests/$(d.requestId);
+      let headPath = /databases/$(database)/documents/artifacts/$(appId)/qc_spike_outbox_heads/$(d.requestId);
+      let headAfter = getAfter(headPath).data;
+      return existsAfter(headPath) &&
+        headAfter.updatedAt == request.time &&
+        headAfter.eventId == eventId &&
+        headAfter.ordinal == d.ordinal &&
+        headAfter.payloadHash == d.payloadHash &&
+        headAfter.revision == d.qcRevision &&
+        (
+          (d.operation == 'REPLACE' && existsAfter(reqPath) && getAfter(reqPath).data.get('lastUpdated', null) == request.time) ||
+          (d.operation == 'DELETE' && exists(reqPath) && !existsAfter(reqPath) && isManager(appId))
+        );
+    }
+
+    function validQcSpikeOutboxHeadSchema(appId, requestId, d, isCreate) {
+      return d.keys().hasOnly([
+          'schemaVersion', 'appId', 'requestId', 'ordinal',
+          'revision', 'eventId', 'payloadHash', 'updatedAt'
+        ]) &&
+        d.keys().hasAll([
+          'schemaVersion', 'appId', 'requestId', 'ordinal',
+          'revision', 'eventId', 'payloadHash', 'updatedAt'
+        ]) &&
+        d.schemaVersion == 1 &&
+        d.appId == appId &&
+        d.requestId == requestId &&
+        d.ordinal is int && (isCreate ? d.ordinal == 1 : d.ordinal == resource.data.ordinal + 1) &&
+        (d.revision == null || (d.revision is string && d.revision.matches('^[a-f0-9]{64}$'))) &&
+        d.eventId is string && d.eventId.matches('^[a-f0-9]{64}$') &&
+        d.payloadHash is string && d.payloadHash.matches('^[a-f0-9]{64}$') &&
+        d.updatedAt == request.time;
+    }
+
+    function validQcSpikeOutboxHeadProof(appId, requestId, d) {
+      let outboxPath = /databases/$(database)/documents/artifacts/$(appId)/qc_spike_outbox/$(d.eventId);
+      let outboxAfter = getAfter(outboxPath).data;
+      return !exists(outboxPath) &&
+        existsAfter(outboxPath) &&
+        outboxAfter.requestId == requestId &&
+        outboxAfter.ordinal == d.ordinal &&
+        outboxAfter.eventId == d.eventId &&
+        outboxAfter.payloadHash == d.payloadHash &&
+        outboxAfter.qcRevision == d.revision &&
+        outboxAfter.createdAt == request.time;
+    }
+
+    // QC Spike capture outbox: strictly create-only by authorized source writers
+    // in the same atomic commit as the source mutation and per-run head update.
+    // Delivery acknowledgement, lease control, manifest publishing and ledger
+    // state remain strictly server-only via Admin SDK.
+    match /artifacts/{appId}/qc_spike_outbox/{eventId} {
+      allow get: if canWriteQcSpikeOutbox(appId);
+      allow list: if false;
+      allow create: if canWriteQcSpikeOutbox(appId) &&
+        validQcSpikeOutboxSchema(appId, eventId, request.resource.data) &&
+        validQcSpikeOutboxCommitProof(appId, eventId, request.resource.data);
+      allow update, delete: if false;
+    }
+
+    match /artifacts/{appId}/qc_spike_outbox_heads/{requestId} {
+      allow get: if canWriteQcSpikeOutbox(appId);
+      allow list: if false;
+      allow create: if canWriteQcSpikeOutbox(appId) &&
+        validQcSpikeOutboxHeadSchema(appId, requestId, request.resource.data, true) &&
+        validQcSpikeOutboxHeadProof(appId, requestId, request.resource.data);
+      allow update: if canWriteQcSpikeOutbox(appId) &&
+        validQcSpikeOutboxHeadSchema(appId, requestId, request.resource.data, false) &&
+        validQcSpikeOutboxHeadProof(appId, requestId, request.resource.data);
+      allow delete: if false;
+    }
+
+    match /artifacts/{appId}/qc_spike_sync/{docId} {
+      allow read, write: if false;
+    }
+
+    match /artifacts/{appId}/qc_spike_sync_runs/{runId} {
+      allow read, write: if false;
+    }
+
+    match /artifacts/{appId}/qc_spike_ledger/{eventId} {
+      allow read, write: if false;
+    }
+
+    match /artifacts/{appId}/qc_spike_blocks/{blockId} {
+      allow read, write: if false;
+    }
+
     match /artifacts/{appId}/results_details/{docId} {
       allow read: if canUseSopWorkspace(appId);
       allow create, update: if isActiveUser(appId) && hasPermission(appId, 'batch_run') &&

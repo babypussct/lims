@@ -13,7 +13,13 @@ export type FirestoreReadPhase =
   | 'report-page'
   | 'report-print-data'
   | 'report-legacy-request-fallback'
-  | 'report-inventory';
+  | 'report-inventory'
+  | 'qc-history'
+  | 'qc-source'
+  | 'qc-baseline'
+  | 'qc-auth'
+  | 'qc-archive'
+  | 'qc-worker';
 
 export interface FirestoreReadMetric {
   operation: FirestoreReadOperation;
