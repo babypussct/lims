@@ -439,7 +439,8 @@ export function parseQcSource(id: string, pair: RawQcPair): ParsedQcSource {
     || (Object.hasOwn(data, 'sopId') && data['sopId'] !== run.sopId))) {
     return result({ kind: 'UNKNOWN', reason: 'SPLIT_ID_MISMATCH' }, 'SPLIT_ID_MISMATCH');
   }
-  if (!isPlainObject(data['page1Data']) || !isPlainObject(data['resultData']) || (legacy && typeof data['sopName'] !== 'string')) {
+  const page1Data = !legacy && data['page1Data'] === undefined ? {} : data['page1Data'];
+  if (!isPlainObject(page1Data) || !isPlainObject(data['resultData']) || (legacy && typeof data['sopName'] !== 'string')) {
     return result({ kind: 'UNKNOWN', reason: 'MALFORMED_DETAIL' }, 'MALFORMED_DETAIL');
   }
   const revision = validSourceRevision(data['updatedAt']) ? data['updatedAt'] : null;
@@ -449,7 +450,7 @@ export function parseQcSource(id: string, pair: RawQcPair): ParsedQcSource {
     sopId: run.sopId,
     sopName: legacy && typeof data['sopName'] === 'string' ? data['sopName'] : run.sopName,
     status: run.status,
-    page1Data: data['page1Data'],
+    page1Data,
     resultData: data['resultData'],
     updatedAt: revision,
     updatedBy: '',

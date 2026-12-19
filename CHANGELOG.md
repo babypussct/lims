@@ -2,7 +2,26 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.19-b03
+## Phiên bản hiện tại: v26.12.19-b04
+
+### v26.12.19-b04
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Khắc phục cảnh báo thiếu dữ liệu đối với các mẻ phân tích cũ lưu kết quả nhưng để trống trang thông tin phụ, giúp mở khóa đầy đủ biểu đồ Shewhart và giới hạn kiểm soát.
+- Hỗ trợ đối chiếu riêng các mẻ có cảnh báo thay vì phải quét lại toàn bộ lịch sử phòng thí nghiệm.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Tải song song các phân mảnh kho lịch sử QC Spike giúp rút ngắn thời gian đối chiếu và đóng gói dữ liệu.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Các mẻ phân tích hoàn thành từ giữa năm 2026 không có thông tin trang 1 nay được nhận diện đầy đủ kết quả QC Spike như luồng xem trực tiếp.
 
 ### v26.12.19-b03
 

@@ -68,10 +68,11 @@ export function parseQcSource(id: string, pair: RawQcPair): ParsedQcSource {
   if (!legacy && ((Object.hasOwn(data, 'requestId') && data['requestId'] !== id)
     || (Object.hasOwn(data, 'sopId') && data['sopId'] !== run.sopId)))
     return result({ kind: 'UNKNOWN', reason: 'SPLIT_ID_MISMATCH' }, 'SPLIT_ID_MISMATCH');
-  // Incomplete legacy fields are ambiguous: the old display adapter tolerated
-  // absent maps, but archive coverage must not assert NO_SPIKE in this case.
-  // The split writer also normally saves both maps, even when empty.
-  if (!obj(data['page1Data']) || !obj(data['resultData']) || (legacy && !str(data['sopName'])))
+  // Older split writers omitted page1Data when page 1 had no fields, which
+  // ResultService.getDraft() defaults to {}. Still reject malformed/non-object
+  // page1Data, absent resultData, or incomplete legacy embedded records.
+  const page1Data = !legacy && data['page1Data'] === undefined ? {} : data['page1Data'];
+  if (!obj(page1Data) || !obj(data['resultData']) || (legacy && !str(data['sopName'])))
     return result({ kind: 'UNKNOWN', reason: 'MALFORMED_DETAIL' }, 'MALFORMED_DETAIL');
   // Preserve the exact legacy string when valid so existing baseline keys remain stable.
   // Timestamp objects and absent/invalid revisions require an explicit migration decision.
@@ -82,7 +83,7 @@ export function parseQcSource(id: string, pair: RawQcPair): ParsedQcSource {
     // The legacy adapter exposes request statuses beyond the draft interface.
     // The projector classifies these without producing a completed snapshot.
     status: run.status as AnalysisResultDraft['status'],
-    page1Data: data['page1Data'] as AnalysisResultDraft['page1Data'],
+    page1Data: page1Data as AnalysisResultDraft['page1Data'],
     resultData: data['resultData'] as AnalysisResultDraft['resultData'],
     updatedAt: revision, updatedBy: '',
   };

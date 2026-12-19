@@ -59,9 +59,22 @@ test('absent revision is never replaced with current time or summary timestamp',
   }
 });
 
+test('split detail omitting page1Data defaults to empty map matching ResultService.getDraft', async () => {
+  const withoutPage1 = { updatedAt: stamp, resultData: { QC_SPIKE: { kqFip: 8.5 } } };
+  const parsed = parseQcSource(id, pair(meta, withoutPage1));
+  assert.equal(parsed.kind, 'RUN');
+  if (parsed.kind !== 'RUN') throw new Error('expected run');
+  assert.equal(parsed.diagnostic, null);
+  const record = await projectQcSpike('fixture', parsed.run, parsed.source, stamp);
+  await verifyQcRecord(record, 'fixture');
+  assert.equal(record.inventory, 'ELIGIBLE');
+  assert.equal(record.snapshot?.cells.find(c => c.id === 'fipronil')?.value, 8.5);
+});
+
 test('incomplete detail maps and legacy SOP identity are unresolved, not verified empty QC', async () => {
   const legacy = { ...detail, id, requestId: id, sopId: meta.sopId, sopName: meta.sopName };
-  for (const p of [pair(meta, { ...detail, resultData: null }), pair(meta, { ...detail, page1Data: undefined }),
+  for (const p of [pair(meta, { ...detail, resultData: null }), pair(meta, { ...detail, page1Data: null }),
+    pair({ ...meta, analysisResult: { ...legacy, page1Data: undefined } }),
     pair({ ...meta, analysisResult: { ...legacy, resultData: undefined } }),
     pair({ ...meta, analysisResult: { ...legacy, sopName: undefined } })]) {
     const parsed = parseQcSource(id, p);

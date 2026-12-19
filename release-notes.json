@@ -1,14 +1,14 @@
 {
-  "title": "Tăng tốc đóng gói lịch sử QC Spike và hỗ trợ tiếp tục sau tạm dừng",
+  "title": "Đồng bộ đầy đủ hồ sơ QC Spike cũ và tăng tốc đối chiếu nguồn",
   "highlights": [
-    "Rút ngắn thời gian đóng gói dữ liệu lịch sử QC Spike khi tổng hợp ban đầu bằng cách tải và xử lý song song theo từng lô.",
-    "Hỗ trợ quản trị viên tiếp tục tiến trình tổng hợp lịch sử đã tạm dừng và điều chỉnh giới hạn đọc trong ngưỡng an toàn."
+    "Khắc phục cảnh báo thiếu dữ liệu đối với các mẻ phân tích cũ lưu kết quả nhưng để trống trang thông tin phụ, giúp mở khóa đầy đủ biểu đồ Shewhart và giới hạn kiểm soát.",
+    "Hỗ trợ đối chiếu riêng các mẻ có cảnh báo thay vì phải quét lại toàn bộ lịch sử phòng thí nghiệm."
   ],
   "features": [],
   "improvements": [
-    "Gom gọn tệp tạm theo từng đợt tổng hợp giúp quá trình đóng gói dữ liệu lịch sử QC Spike lên Google Drive nhanh và ổn định hơn."
+    "Tải song song các phân mảnh kho lịch sử QC Spike giúp rút ngắn thời gian đối chiếu và đóng gói dữ liệu."
   ],
   "fixes": [
-    "Khắc phục trạng thái hiển thị khi tiếp tục tiến trình tổng hợp lịch sử QC Spike sau lúc tạm dừng do chạm giới hạn ngày."
+    "Các mẻ phân tích hoàn thành từ giữa năm 2026 không có thông tin trang 1 nay được nhận diện đầy đủ kết quả QC Spike như luồng xem trực tiếp."
   ]
 }

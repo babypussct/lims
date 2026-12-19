@@ -1,5 +1,22 @@
 [
   {
+    "version": "v26.12.19-b04",
+    "date": "19/12/2026",
+    "title": "Đồng bộ đầy đủ hồ sơ QC Spike cũ và tăng tốc đối chiếu nguồn",
+    "highlights": [
+      "Khắc phục cảnh báo thiếu dữ liệu đối với các mẻ phân tích cũ lưu kết quả nhưng để trống trang thông tin phụ, giúp mở khóa đầy đủ biểu đồ Shewhart và giới hạn kiểm soát.",
+      "Hỗ trợ đối chiếu riêng các mẻ có cảnh báo thay vì phải quét lại toàn bộ lịch sử phòng thí nghiệm."
+    ],
+    "features": [],
+    "improvements": [
+      "Tải song song các phân mảnh kho lịch sử QC Spike giúp rút ngắn thời gian đối chiếu và đóng gói dữ liệu."
+    ],
+    "fixes": [
+      "Các mẻ phân tích hoàn thành từ giữa năm 2026 không có thông tin trang 1 nay được nhận diện đầy đủ kết quả QC Spike như luồng xem trực tiếp."
+    ],
+    "releaseOrder": 26121900004
+  },
+  {
     "version": "v26.12.19-b03",
     "date": "19/12/2026",
     "title": "Tăng tốc đóng gói lịch sử QC Spike và hỗ trợ tiếp tục sau tạm dừng",

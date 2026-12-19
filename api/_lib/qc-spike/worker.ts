@@ -333,10 +333,13 @@ export async function loadMaterializedArchive(
   const manifestBytes = await blobStore.downloadBytes(pointer.manifestFileId, 2 * 1024 * 1024);
   const manifest = verifyManifestBytes(manifestBytes, pointer.manifestHash, expectedAppId, expectedScope);
   const records = new Map<string, QcSpikeRecord>();
-  for (const shard of manifest.shards) {
+  const shardPayloads = await mapWithConcurrency(manifest.shards, 12, async shard => {
     const bytes = await blobStore.downloadBytes(shard.fileId, shard.compressedBytes);
     const payload = gunzipVerifiedJson<unknown[]>(bytes, shard.compressedBytes, shard.uncompressedBytes, shard.sha256);
     if (!Array.isArray(payload) || payload.length !== shard.count) throw new Error('ARCHIVE_SHARD_COUNT');
+    return payload;
+  });
+  for (const payload of shardPayloads) {
     for (const item of payload) {
       const rec = verifyQcRecord(item, expectedAppId);
       records.set(rec.run.id, rec);
@@ -1144,7 +1147,7 @@ export async function runBackfillStep(
  * admin console edits with strict budget caps).
  */
 export async function runPartitionReconcile(
-  options: WorkerRuntimeOptions & { partition: string; maxDocs?: number },
+  options: WorkerRuntimeOptions & { partition: string; maxDocs?: number; onlyErrors?: boolean },
 ): Promise<ReconcileResult> {
   const {
     db,
@@ -1152,6 +1155,7 @@ export async function runPartitionReconcile(
     appId,
     partition,
     maxDocs = 200,
+    onlyErrors = false,
     environment = process.env['VERCEL_ENV'] || 'local',
     permissionScope = QC_SPIKE_PERMISSION_SCOPE,
     owner = `reconcile-${process.pid}-${Date.now()}`,
@@ -1166,25 +1170,6 @@ export async function runPartitionReconcile(
   const fence = control.lease!.fence;
 
   try {
-    try {
-      await reserveDailyBudgetTx(
-        db,
-        appId,
-        owner,
-        fence,
-        now(),
-        dailyCap,
-        { reads: maxDocs * 2 + 4, writes: 6 },
-        globalHeadroom,
-      );
-    } catch (error) {
-      if (error instanceof Error && error.message === 'WORKER_BUDGET_EXHAUSTED') {
-        const p = await readCurrentPointer(db, appId);
-        return { status: 'BUDGET_EXHAUSTED', partition, scanned: 0, driftCount: 0, generation: p?.generation ?? 0, corrections: [] };
-      }
-      throw error;
-    }
-
     const currentPointer = await readCurrentPointer(db, appId);
     const { manifest: currentManifest, records: archiveRecords } = await loadMaterializedArchive(
       blobStore,
@@ -1193,10 +1178,51 @@ export async function runPartitionReconcile(
       permissionScope,
     );
 
-    const reqSnap = await db.collection(`artifacts/${appId}/requests`)
-      .orderBy(FieldPath.documentId(), 'asc')
-      .limit(maxDocs)
-      .get();
+    const errorTargetIds = onlyErrors
+      ? [...archiveRecords.values()]
+          .filter(r => ['ERROR', 'MISSING_DETAIL', 'UNSUPPORTED_SOP'].includes(r.inventory))
+          .filter(r => partition === 'all' || (partitionForRecord(r) ?? 'undated') === partition)
+          .map(r => r.run.id)
+          .slice(0, maxDocs)
+      : null;
+
+    if (errorTargetIds && errorTargetIds.length === 0) {
+      return { status: 'CLEAN', partition, scanned: 0, driftCount: 0, generation: currentPointer?.generation ?? 0, corrections: [] };
+    }
+
+    const plannedDocs = errorTargetIds ? errorTargetIds.length : maxDocs;
+    try {
+      await reserveDailyBudgetTx(
+        db,
+        appId,
+        owner,
+        fence,
+        now(),
+        dailyCap,
+        { reads: plannedDocs * 2 + 4, writes: 6 },
+        globalHeadroom,
+        allowCapRaise,
+      );
+    } catch (error) {
+      if (error instanceof Error && error.message === 'WORKER_BUDGET_EXHAUSTED') {
+        return { status: 'BUDGET_EXHAUSTED', partition, scanned: 0, driftCount: 0, generation: currentPointer?.generation ?? 0, corrections: [] };
+      }
+      throw error;
+    }
+
+    let reqDocs: DocumentSnapshot[];
+    let isFullPartitionScan = false;
+    if (errorTargetIds) {
+      const reqRefs = errorTargetIds.map(id => db.doc(`artifacts/${appId}/requests/${id}`));
+      reqDocs = (await db.getAll(...reqRefs)).filter(snap => snap.exists);
+    } else {
+      const reqSnap = await db.collection(`artifacts/${appId}/requests`)
+        .orderBy(FieldPath.documentId(), 'asc')
+        .limit(maxDocs)
+        .get();
+      reqDocs = reqSnap.docs;
+      isFullPartitionScan = reqSnap.size < maxDocs;
+    }
 
     const nowIso = new Date(now()).toISOString();
     const seenLiveIds = new Set<string>();
@@ -1204,13 +1230,23 @@ export async function runPartitionReconcile(
     const revisionEntries: RevisionEntry[] = [];
     const corrections: ReconcileResult['corrections'] = [];
 
-    for (const reqDoc of reqSnap.docs) {
-      const meta = reqDoc.data();
+    const filteredReqDocs = reqDocs.filter(reqDoc => {
+      const meta = reqDoc.data() || {};
       const date = typeof meta['analysisDate'] === 'string' ? meta['analysisDate'] : '';
       const docPart = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date.slice(0, 7) : 'undated';
-      if (partition !== 'all' && docPart !== partition) continue;
+      return partition === 'all' || docPart === partition;
+    });
+    const detailTargets = filteredReqDocs.filter(reqDoc => !(reqDoc.data() || {})['analysisResult']);
+    const detailMap = new Map<string, DocumentSnapshot>();
+    if (detailTargets.length > 0) {
+      const detRefs = detailTargets.map(reqDoc => db.doc(`artifacts/${appId}/results_details/${reqDoc.id}`));
+      const detSnaps = await db.getAll(...detRefs);
+      for (let i = 0; i < detailTargets.length; i++) detailMap.set(detailTargets[i].id, detSnaps[i]);
+    }
+
+    for (const reqDoc of filteredReqDocs) {
       seenLiveIds.add(reqDoc.id);
-      const detailSnap = meta['analysisResult'] ? null : await db.doc(`artifacts/${appId}/results_details/${reqDoc.id}`).get();
+      const detailSnap = detailMap.get(reqDoc.id) ?? null;
       const parsed = parseQcSource(reqDoc.id, pairFromAdminSnapshots(reqDoc.id, reqDoc, detailSnap));
       if (parsed.kind !== 'RUN') continue;
       const liveRec = projectQcSpike(appId, parsed.run, parsed.source, nowIso);
@@ -1246,7 +1282,7 @@ export async function runPartitionReconcile(
     }
 
     // Check archive records in this partition whose source doc no longer exists (only when full scan fit under maxDocs).
-    if (reqSnap.size < maxDocs) {
+    if (isFullPartitionScan) {
       for (const [reqId, archived] of archiveRecords.entries()) {
         const part = partitionForRecord(archived) ?? 'undated';
         if (partition !== 'all' && part !== partition) continue;
@@ -1283,7 +1319,7 @@ export async function runPartitionReconcile(
     }
 
     if (!deltaEntries.length) {
-      return { status: 'CLEAN', partition, scanned: reqSnap.size, driftCount: 0, generation: currentPointer?.generation ?? 0, corrections: [] };
+      return { status: 'CLEAN', partition, scanned: reqDocs.length, driftCount: 0, generation: currentPointer?.generation ?? 0, corrections: [] };
     }
 
     const nextGen = (currentPointer?.generation ?? 0) + 1;
@@ -1370,7 +1406,7 @@ export async function runPartitionReconcile(
       tx.set(manifestPointerRef(db, appId), nextPointer);
     });
 
-    return { status: 'CORRECTED', partition, scanned: reqSnap.size, driftCount: corrections.length, generation: nextGen, corrections };
+    return { status: 'CORRECTED', partition, scanned: reqDocs.length, driftCount: corrections.length, generation: nextGen, corrections };
   } finally {
     await releaseWorkerLeaseTx(db, appId, owner, fence, now()).catch(() => undefined);
   }

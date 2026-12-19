@@ -261,6 +261,10 @@ export function createQcSpikeRouter(deps: QcSpikeApiDeps = {}): QcSpikeHttpHandl
         const partition = typeof body['partition'] === 'string' ? body['partition'].trim() : 'all';
         if (!PARTITION_RE.test(partition)) return res.status(400).json({ error: 'partition không hợp lệ.' });
         const maxDocs = Math.min(250, Math.max(1, Number(body['maxDocs'] ?? 100) || 100));
+        const onlyErrors = body['onlyErrors'] === true;
+        const rawMaxDailyReads = Number(body['maxDailyReads']);
+        const hasCapOverride = Number.isFinite(rawMaxDailyReads) && rawMaxDailyReads >= 500;
+        const maxDailyReads = hasCapOverride ? Math.min(5000, Math.max(500, Math.floor(rawMaxDailyReads))) : undefined;
         const blobStore = await resolveBlobStore(session, deps);
         const result = await runPartitionReconcile({
           db: session.db,
@@ -271,6 +275,8 @@ export function createQcSpikeRouter(deps: QcSpikeApiDeps = {}): QcSpikeHttpHandl
           now,
           partition,
           maxDocs,
+          onlyErrors,
+          ...(maxDailyReads ? { dailyCap: { reads: maxDailyReads, writes: 500 }, allowCapRaise: true } : {}),
         });
         return res.status(200).json(result);
       }
