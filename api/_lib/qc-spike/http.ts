@@ -287,6 +287,9 @@ export function createQcSpikeRouter(deps: QcSpikeApiDeps = {}): QcSpikeHttpHandl
         const dryRun = body['dryRun'] !== false; // Safe default: dryRun = true unless explicitly false.
         const pageSize = Math.min(200, Math.max(1, Number(body['pageSize'] ?? 50) || 50));
         const maxPagesPerStep = Math.min(10, Math.max(1, Number(body['maxPagesPerStep'] ?? 5) || 5));
+        const rawMaxDailyReads = Number(body['maxDailyReads']);
+        const hasCapOverride = Number.isFinite(rawMaxDailyReads) && rawMaxDailyReads >= 500;
+        const maxDailyReads = hasCapOverride ? Math.min(5000, Math.max(500, Math.floor(rawMaxDailyReads))) : undefined;
         const blobStore = dryRun && !deps?.getBlobStore
           ? new InMemoryQcArchiveBlobStore()
           : await resolveBlobStore(session, deps);
@@ -301,6 +304,7 @@ export function createQcSpikeRouter(deps: QcSpikeApiDeps = {}): QcSpikeHttpHandl
           dryRun,
           pageSize,
           maxPagesPerStep,
+          ...(maxDailyReads ? { dailyCap: { reads: maxDailyReads, writes: 500 }, allowCapRaise: true } : {}),
         });
         return res.status(200).json(result);
       }

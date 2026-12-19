@@ -1,14 +1,14 @@
 {
-  "title": "Khắc phục hoàn tất kết nối Google Drive và tăng tốc đồng bộ QC Spike",
+  "title": "Tăng tốc đóng gói lịch sử QC Spike và hỗ trợ tiếp tục sau tạm dừng",
   "highlights": [
-    "Khắc phục tình trạng màn hình quay về trang chủ khi xác nhận kết nối Google Drive, giúp hoàn tất kết nối kho QC Spike chỉ trong một lượt.",
-    "Tăng tốc đáng kể bước quét và tổng hợp dữ liệu lịch sử QC Spike ban đầu."
+    "Rút ngắn thời gian đóng gói dữ liệu lịch sử QC Spike khi tổng hợp ban đầu bằng cách tải và xử lý song song theo từng lô.",
+    "Hỗ trợ quản trị viên tiếp tục tiến trình tổng hợp lịch sử đã tạm dừng và điều chỉnh giới hạn đọc trong ngưỡng an toàn."
   ],
   "features": [],
   "improvements": [
-    "Đọc đồng loạt hồ sơ chi tiết theo từng lô khi tổng hợp lịch sử QC Spike giúp giảm mạnh thời gian chờ."
+    "Gom gọn tệp tạm theo từng đợt tổng hợp giúp quá trình đóng gói dữ liệu lịch sử QC Spike lên Google Drive nhanh và ổn định hơn."
   ],
   "fixes": [
-    "Khắc phục lỗi trình duyệt chặn bước hoàn tất đăng nhập Google Drive khi mở LIMS ở chế độ ứng dụng web."
+    "Khắc phục trạng thái hiển thị khi tiếp tục tiến trình tổng hợp lịch sử QC Spike sau lúc tạm dừng do chạm giới hạn ngày."
   ]
 }

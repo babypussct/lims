@@ -66,6 +66,7 @@ export interface WorkerRuntimeOptions {
   now?: () => number;
   leaseDurationMs?: number;
   dailyCap?: WorkCost;
+  allowCapRaise?: boolean;
   globalHeadroom?: WorkCost;
   maxBatchSize?: number;
   reconcileOnConflict?: boolean;
@@ -247,6 +248,25 @@ export async function releaseWorkerLeaseTx(
   });
 }
 
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const workerCount = Math.min(Math.max(1, limit), items.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (next < items.length) {
+        const idx = next++;
+        results[idx] = await fn(items[idx], idx);
+      }
+    }),
+  );
+  return results;
+}
+
 export async function reserveDailyBudgetTx(
   db: Firestore,
   appId: string,
@@ -256,6 +276,7 @@ export async function reserveDailyBudgetTx(
   cap: WorkCost,
   cost: WorkCost,
   globalHeadroom: WorkCost,
+  allowCapRaise = false,
 ): Promise<DailyBudget> {
   const period = quotaPeriodForTimestamp(nowMs);
   return db.runTransaction(async tx => {
@@ -266,10 +287,15 @@ export async function reserveDailyBudgetTx(
     const existing: DailyBudget = bSnap.exists
       ? (bSnap.data() as DailyBudget)
       : { period, cap, reserved: { reads: 0, writes: 0 } };
-    const effectiveCap: WorkCost = {
-      reads: Math.min(existing.cap.reads, cap.reads),
-      writes: Math.min(existing.cap.writes, cap.writes),
-    };
+    const effectiveCap: WorkCost = allowCapRaise
+      ? {
+          reads: Math.max(existing.cap.reads, cap.reads),
+          writes: Math.max(existing.cap.writes, cap.writes),
+        }
+      : {
+          reads: Math.min(existing.cap.reads, cap.reads),
+          writes: Math.min(existing.cap.writes, cap.writes),
+        };
     if (existing.reserved.reads > effectiveCap.reads || existing.reserved.writes > effectiveCap.writes) {
       throw new Error('WORKER_BUDGET_EXHAUSTED');
     }
@@ -283,7 +309,7 @@ export async function reserveDailyBudgetTx(
       cost,
       globalHeadroom,
     );
-    tx.set(bRef, { period: updated.period, cap: existing.cap, reserved: updated.reserved });
+    tx.set(bRef, { period: updated.period, cap: allowCapRaise ? effectiveCap : existing.cap, reserved: updated.reserved });
     return updated;
   });
 }
@@ -852,6 +878,7 @@ export async function runBackfillStep(
     now = () => Date.now(),
     leaseDurationMs = DEFAULT_LEASE_MS,
     dailyCap = DEFAULT_BACKFILL_DAILY_CAP,
+    allowCapRaise = false,
     globalHeadroom = DEFAULT_GLOBAL_HEADROOM,
   } = options;
 
@@ -882,6 +909,7 @@ export async function runBackfillStep(
   if (checkpoint.status === 'COMPLETED' || checkpoint.status === 'CANCELLED') {
     return checkpoint;
   }
+  checkpoint.status = 'RUNNING';
 
   let control: WorkerControl | null = null;
   if (!dryRun) {
@@ -903,6 +931,7 @@ export async function runBackfillStep(
             dailyCap,
             { reads: pageSize * 2 + 4, writes: 4 },
             globalHeadroom,
+            allowCapRaise,
           );
         } catch (error) {
           if (error instanceof Error && error.message === 'WORKER_BUDGET_EXHAUSTED') {
@@ -970,25 +999,23 @@ export async function runBackfillStep(
         pageRecords.push(record);
       }
 
-      // Stage page shards & verify byte hash BEFORE advancing checkpoint!
+      // Stage the entire page as 1 verified staging blob BEFORE advancing checkpoint
+      // (finalization re-partitions all deduplicated records into clean monthly shards).
       if (!dryRun && pageRecords.length > 0) {
-        const chunks = partitionRecordsForShards(pageRecords);
         const namespace = { environment, appId, permissionScope };
-        for (const chunk of chunks) {
-          const packed = gzipCanonical(chunk.records);
-          const fileName = `backfill-${runId}-${chunk.partition}-p${chunk.part}-${Date.now()}.json.gz`;
-          const uploaded = await blobStore.uploadBytes(namespace, 'snapshots', fileName, packed.compressed, 'application/gzip');
-          const readBack = await blobStore.downloadBytes(uploaded.fileId, packed.compressed.byteLength);
-          if (sha256Bytes(readBack) !== packed.sha256) throw new Error('BACKFILL_SHARD_VERIFY_FAILED');
-          checkpoint.stagedShards.push({
-            fileId: uploaded.fileId,
-            partition: chunk.partition,
-            compressedBytes: packed.compressed.byteLength,
-            uncompressedBytes: packed.uncompressedBytes,
-            count: chunk.records.length,
-            sha256: packed.sha256,
-          });
-        }
+        const packed = gzipCanonical(pageRecords);
+        const fileName = `backfill-${runId}-page${String(checkpoint.stagedShards.length + 1).padStart(4, '0')}-${Date.now()}.json.gz`;
+        const uploaded = await blobStore.uploadBytes(namespace, 'snapshots', fileName, packed.compressed, 'application/gzip');
+        const readBack = await blobStore.downloadBytes(uploaded.fileId, packed.compressed.byteLength);
+        if (sha256Bytes(readBack) !== packed.sha256) throw new Error('BACKFILL_SHARD_VERIFY_FAILED');
+        checkpoint.stagedShards.push({
+          fileId: uploaded.fileId,
+          partition: 'undated',
+          compressedBytes: packed.compressed.byteLength,
+          uncompressedBytes: packed.uncompressedBytes,
+          count: pageRecords.length,
+          sha256: packed.sha256,
+        });
       }
 
       checkpoint.scanned += snap.size;
@@ -1006,11 +1033,13 @@ export async function runBackfillStep(
     if (exhausted) {
       const unresolvedErrors = checkpoint.counters.ERROR + checkpoint.counters.MISSING_DETAIL + checkpoint.counters.UNSUPPORTED_SOP;
       if (!dryRun) {
-        // Materialize staged shards into deduplicated generation shards and publish via CAS.
+        // Materialize staged shards in parallel batches into deduplicated monthly generation shards and publish via CAS.
         const allRecords = new Map<string, QcSpikeRecord>();
-        for (const shard of checkpoint.stagedShards) {
+        const decodedLists = await mapWithConcurrency(checkpoint.stagedShards, 16, async shard => {
           const bytes = await blobStore.downloadBytes(shard.fileId, shard.compressedBytes);
-          const list = gunzipVerifiedJson<QcSpikeRecord[]>(bytes, shard.compressedBytes, shard.uncompressedBytes, shard.sha256);
+          return gunzipVerifiedJson<QcSpikeRecord[]>(bytes, shard.compressedBytes, shard.uncompressedBytes, shard.sha256);
+        });
+        for (const list of decodedLists) {
           for (const rec of list) {
             verifyQcRecord(rec, appId);
             allRecords.set(rec.run.id, rec);
@@ -1019,19 +1048,24 @@ export async function runBackfillStep(
         const finalRecords = [...allRecords.values()];
         const chunks = partitionRecordsForShards(finalRecords);
         const namespace = { environment, appId, permissionScope };
-        const finalShards: SnapshotShard[] = [];
-        for (const chunk of chunks) {
+        const finalShards = await mapWithConcurrency(chunks, 6, async chunk => {
           const packed = gzipCanonical(chunk.records);
-          const uploaded = await blobStore.uploadBytes(namespace, 'snapshots', `${chunk.partition}-part${String(chunk.part).padStart(4, '0')}.json.gz`, packed.compressed, 'application/gzip');
-          finalShards.push({
+          const uploaded = await blobStore.uploadBytes(
+            namespace,
+            'snapshots',
+            `${chunk.partition}-part${String(chunk.part).padStart(4, '0')}.json.gz`,
+            packed.compressed,
+            'application/gzip',
+          );
+          return {
             fileId: uploaded.fileId,
             partition: chunk.partition,
             compressedBytes: packed.compressed.byteLength,
             uncompressedBytes: packed.uncompressedBytes,
             count: chunk.records.length,
             sha256: packed.sha256,
-          });
-        }
+          } satisfies SnapshotShard;
+        });
         const currentPointer = await readCurrentPointer(db, appId);
         const nextGen = (currentPointer?.generation ?? 0) + 1;
         const summary = computeInventorySummary(finalRecords);
@@ -1124,6 +1158,7 @@ export async function runPartitionReconcile(
     now = () => Date.now(),
     leaseDurationMs = DEFAULT_LEASE_MS,
     dailyCap = DEFAULT_BACKFILL_DAILY_CAP,
+    allowCapRaise = false,
     globalHeadroom = DEFAULT_GLOBAL_HEADROOM,
   } = options;
 

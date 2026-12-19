@@ -2,7 +2,26 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.19-b02
+## Phiên bản hiện tại: v26.12.19-b03
+
+### v26.12.19-b03
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Rút ngắn thời gian đóng gói dữ liệu lịch sử QC Spike khi tổng hợp ban đầu bằng cách tải và xử lý song song theo từng lô.
+- Hỗ trợ quản trị viên tiếp tục tiến trình tổng hợp lịch sử đã tạm dừng và điều chỉnh giới hạn đọc trong ngưỡng an toàn.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Gom gọn tệp tạm theo từng đợt tổng hợp giúp quá trình đóng gói dữ liệu lịch sử QC Spike lên Google Drive nhanh và ổn định hơn.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Khắc phục trạng thái hiển thị khi tiếp tục tiến trình tổng hợp lịch sử QC Spike sau lúc tạm dừng do chạm giới hạn ngày.
 
 ### v26.12.19-b02
 
