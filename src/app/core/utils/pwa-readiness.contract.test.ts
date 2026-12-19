@@ -125,3 +125,32 @@ test('Firebase Auth script uses browser loading before Angular fetch interceptio
   assert.equal(direct(script.replace('api.js', 'other.js')), false);
   assert.equal(direct('https://nafiqpm6.vercel.app/main.js'), false);
 });
+
+test('same-origin /api/* navigations and OAuth callbacks bypass Angular Service Worker interception', () => {
+  const worker = read('public/firebase-messaging-sw.js');
+  const handlers: ((event: any) => void)[] = [];
+  runInNewContext(worker.split("importScripts('./ngsw-worker.js')")[0], {
+    URL,
+    self: {
+      location: { origin: 'https://nafiqpm6.vercel.app' },
+      addEventListener(type: string, fn: (event: any) => void) {
+        if (type === 'fetch') handlers.push(fn);
+      },
+    },
+  });
+  assert.equal(handlers.length, 1);
+  function bypassed(url: string, destination = 'document', method = 'GET') {
+    let stopped = false;
+    handlers[0]({ request: { url, destination, method }, stopImmediatePropagation() { stopped = true; } });
+    return stopped;
+  }
+  assert.equal(bypassed('https://nafiqpm6.vercel.app/api/oauth/google/callback?state=abc&code=123', 'document', 'GET'), true);
+  assert.equal(bypassed('https://nafiqpm6.vercel.app/api/qc-spike/status', '', 'GET'), true);
+  assert.equal(bypassed('https://nafiqpm6.vercel.app/api/oauth/google/qc-spike-start', '', 'POST'), true);
+  assert.equal(bypassed('https://nafiqpm6.vercel.app/', 'document', 'GET'), false);
+  assert.equal(bypassed('https://other.example/api/oauth/google/callback', 'document', 'GET'), false);
+
+  const ngsw = JSON.parse(read('ngsw-config.json')) as { navigationUrls?: string[] };
+  assert.ok(Array.isArray(ngsw.navigationUrls) && ngsw.navigationUrls.includes('!/api/**'),
+    'ngsw-config.json must exclude /api/** from SPA navigation fallback');
+});

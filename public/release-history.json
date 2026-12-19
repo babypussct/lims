@@ -1,5 +1,22 @@
 [
   {
+    "version": "v26.12.19-b02",
+    "date": "19/12/2026",
+    "title": "Khắc phục hoàn tất kết nối Google Drive và tăng tốc đồng bộ QC Spike",
+    "highlights": [
+      "Khắc phục tình trạng màn hình quay về trang chủ khi xác nhận kết nối Google Drive, giúp hoàn tất kết nối kho QC Spike chỉ trong một lượt.",
+      "Tăng tốc đáng kể bước quét và tổng hợp dữ liệu lịch sử QC Spike ban đầu."
+    ],
+    "features": [],
+    "improvements": [
+      "Đọc đồng loạt hồ sơ chi tiết theo từng lô khi tổng hợp lịch sử QC Spike giúp giảm mạnh thời gian chờ."
+    ],
+    "fixes": [
+      "Khắc phục lỗi trình duyệt chặn bước hoàn tất đăng nhập Google Drive khi mở LIMS ở chế độ ứng dụng web."
+    ],
+    "releaseOrder": 26121900002
+  },
+  {
     "version": "v26.12.19-b01",
     "date": "19/12/2026",
     "title": "Kết nối nhanh Google Drive cho kho lịch sử QC Spike",

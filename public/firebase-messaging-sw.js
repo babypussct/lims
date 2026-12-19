@@ -1,11 +1,17 @@
 // Firebase Auth loads this cross-origin script dynamically. Let the browser
 // handle it under script-src instead of re-fetching it under the worker CSP.
+// Also never let Angular Service Worker intercept same-origin /api/* routes
+// (especially top-level OAuth redirects such as /api/oauth/google/callback).
 // Register before Angular installs its fetch listener.
 self.addEventListener('fetch', event => {
     const request = event.request;
-    if (request.method !== 'GET' || request.destination !== 'script') return;
     const url = new URL(request.url);
-    if (url.protocol === 'https:' && url.host === 'apis.google.com' && url.pathname === '/js/api.js') {
+    if (request.method === 'GET' && request.destination === 'script'
+        && url.protocol === 'https:' && url.host === 'apis.google.com' && url.pathname === '/js/api.js') {
+        event.stopImmediatePropagation();
+        return;
+    }
+    if (self.location && url.origin === self.location.origin && url.pathname.startsWith('/api/')) {
         event.stopImmediatePropagation();
     }
 });

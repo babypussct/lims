@@ -929,14 +929,21 @@ export async function runBackfillStep(
 
       const pageRecords: QcSpikeRecord[] = [];
       const pageCapturedAt = new Date(now()).toISOString();
-      for (const reqDoc of snap.docs) {
+      const detailTargets = snap.docs.filter(reqDoc => {
         const meta = reqDoc.data();
-        const needsDetail = !meta['analysisResult'] && meta['_isDeleted'] !== true;
-        let detailSnap: DocumentSnapshot | null = null;
-        if (needsDetail) {
-          detailSnap = await db.doc(`artifacts/${appId}/results_details/${reqDoc.id}`).get();
-          checkpoint.detailReads++;
+        return !meta['analysisResult'] && meta['_isDeleted'] !== true;
+      });
+      const detailMap = new Map<string, DocumentSnapshot>();
+      if (detailTargets.length > 0) {
+        const refs = detailTargets.map(reqDoc => db.doc(`artifacts/${appId}/results_details/${reqDoc.id}`));
+        const fetched = await db.getAll(...refs);
+        for (let i = 0; i < detailTargets.length; i++) {
+          detailMap.set(detailTargets[i].id, fetched[i]);
         }
+        checkpoint.detailReads += detailTargets.length;
+      }
+      for (const reqDoc of snap.docs) {
+        const detailSnap = detailMap.get(reqDoc.id) ?? null;
         const pair = pairFromAdminSnapshots(reqDoc.id, reqDoc, detailSnap);
         const parsed = parseQcSource(reqDoc.id, pair);
         if (parsed.kind !== 'RUN') {

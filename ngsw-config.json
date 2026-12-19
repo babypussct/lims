@@ -1,15 +1,21 @@
 {
   "$schema": "./node_modules/@angular/service-worker/config/schema.json",
   "index": "/index.html",
+  "navigationUrls": [
+    "/**",
+    "!/**/*.*",
+    "!/**/*__*",
+    "!/**/*__*/**",
+    "!/api/**"
+  ],
   "appData": {
-    "version": "v26.12.19-b01",
-    "title": "Kết nối nhanh Google Drive cho kho lịch sử QC Spike",
+    "version": "v26.12.19-b02",
+    "title": "Khắc phục hoàn tất kết nối Google Drive và tăng tốc đồng bộ QC Spike",
     "features": [
-      "Quản trị viên có thể kết nối trực tiếp kho Google Drive cho QC Spike ngay trên màn hình Theo dõi QC Spike chỉ với một lần đăng nhập.",
-      "Tự động kiểm tra đúng thư mục riêng tư và chỉ cho phép bật chế độ đọc mới khi dữ liệu lịch sử đã sẵn sàng.",
-      "Bổ sung nút kết nối Google Drive kho QC Spike dành riêng cho quản trị viên tại màn hình Theo dõi QC Spike.",
-      "Cho phép chạy kiểm tra thử khối lượng dữ liệu QC Spike trước khi thực hiện đồng bộ lịch sử chính thức.",
-      "Tăng cường an toàn chuyển đổi: ngăn bật chế độ đọc từ kho mới khi chưa hoàn tất kết nối Google Drive hoặc chưa tạo xong bản sao dữ liệu đầu tiên."
+      "Khắc phục tình trạng màn hình quay về trang chủ khi xác nhận kết nối Google Drive, giúp hoàn tất kết nối kho QC Spike chỉ trong một lượt.",
+      "Tăng tốc đáng kể bước quét và tổng hợp dữ liệu lịch sử QC Spike ban đầu.",
+      "Đọc đồng loạt hồ sơ chi tiết theo từng lô khi tổng hợp lịch sử QC Spike giúp giảm mạnh thời gian chờ.",
+      "Khắc phục lỗi trình duyệt chặn bước hoàn tất đăng nhập Google Drive khi mở LIMS ở chế độ ứng dụng web."
     ]
   },
   "assetGroups": [

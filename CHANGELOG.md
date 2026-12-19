@@ -2,7 +2,26 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.19-b01
+## Phiên bản hiện tại: v26.12.19-b02
+
+### v26.12.19-b02
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Khắc phục tình trạng màn hình quay về trang chủ khi xác nhận kết nối Google Drive, giúp hoàn tất kết nối kho QC Spike chỉ trong một lượt.
+- Tăng tốc đáng kể bước quét và tổng hợp dữ liệu lịch sử QC Spike ban đầu.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Đọc đồng loạt hồ sơ chi tiết theo từng lô khi tổng hợp lịch sử QC Spike giúp giảm mạnh thời gian chờ.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Khắc phục lỗi trình duyệt chặn bước hoàn tất đăng nhập Google Drive khi mở LIMS ở chế độ ứng dụng web.
 
 ### v26.12.19-b01
 
