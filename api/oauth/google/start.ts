@@ -1,19 +1,22 @@
 import { randomBytes } from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '../../_lib/vercel-types.js';
 import { requireBackupAuthorization, type BackupAuthorization } from '../../_lib/backup-auth.js';
+import { authorizeQcSpikeRequest } from '../../_lib/qc-spike/auth.js';
 import {
   BACKUP_OAUTH_SCOPES, buildGoogleAuthorizeUrl, cookieHeader, DRIVE_SCOPES, encryptCookie,
-  getValidGoogleSession, GOOGLE_STATE_COOKIE, OAuthState, safeReturnTo
+  getValidGoogleSession, GOOGLE_STATE_COOKIE, OAuthState, QC_SPIKE_DRIVE_SCOPES, safeReturnTo
 } from '../../_lib/google-oauth.js';
 
 export interface GoogleOAuthStartDeps {
   authorizeBackup: typeof requireBackupAuthorization;
   getSession: typeof getValidGoogleSession;
+  authorizeQcSpike?: typeof authorizeQcSpikeRequest;
 }
 
 const DEFAULT_DEPS: GoogleOAuthStartDeps = {
   authorizeBackup: requireBackupAuthorization,
   getSession: getValidGoogleSession,
+  authorizeQcSpike: authorizeQcSpikeRequest,
 };
 
 function readReturnTo(req: VercelRequest): unknown {
@@ -40,6 +43,12 @@ function isBackupStartRequest(req: VercelRequest): boolean {
   return /\/backup-start\/?$/i.test(path);
 }
 
+function isQcSpikeStartRequest(req: VercelRequest): boolean {
+  if (req.query['mode'] === 'qc-spike') return true;
+  const path = String(req.url || '').split('?')[0];
+  return /\/qc-spike-start\/?$/i.test(path);
+}
+
 export function createGoogleOAuthStartHandler(deps: GoogleOAuthStartDeps = DEFAULT_DEPS) {
   return async function handler(req: VercelRequest, res: VercelResponse) {
     res.setHeader('Allow', 'GET,POST,OPTIONS');
@@ -48,6 +57,7 @@ export function createGoogleOAuthStartHandler(deps: GoogleOAuthStartDeps = DEFAU
     if (req.method === 'OPTIONS') return res.status(204).end();
 
     const backupMode = isBackupStartRequest(req);
+    const qcSpikeMode = isQcSpikeStartRequest(req);
 
     if (req.method === 'GET') {
       if (req.query['action'] === 'status') {
@@ -63,6 +73,12 @@ export function createGoogleOAuthStartHandler(deps: GoogleOAuthStartDeps = DEFAU
       if (backupMode) {
         return res.status(403).json({
           error: 'Luồng OAuth sao lưu yêu cầu xác thực quản trị qua POST.'
+        });
+      }
+
+      if (qcSpikeMode) {
+        return res.status(403).json({
+          error: 'Luồng OAuth kho QC Spike yêu cầu xác thực quản trị qua POST.'
         });
       }
 
@@ -83,6 +99,30 @@ export function createGoogleOAuthStartHandler(deps: GoogleOAuthStartDeps = DEFAU
     }
 
     if (req.method === 'POST') {
+      if (qcSpikeMode) {
+        const authQc = deps.authorizeQcSpike ?? authorizeQcSpikeRequest;
+        const session = await authQc(req, res, { requireAdmin: true });
+        if (!session) return;
+
+        try {
+          const requestedReturnTo = readReturnTo(req);
+          const state: OAuthState = {
+            nonce: randomBytes(24).toString('base64url'),
+            verifier: randomBytes(48).toString('base64url'),
+            returnTo: safeReturnTo(requestedReturnTo ?? '/#/qc-spike'),
+            createdAt: Date.now(),
+            mode: 'qc-spike',
+            actorUid: session.uid,
+            appId: session.appId,
+          };
+          res.setHeader('Set-Cookie', cookieHeader(GOOGLE_STATE_COOKIE, encryptCookie(state), 10 * 60));
+          return res.status(200).json({ authUrl: buildGoogleAuthorizeUrl(req, state, QC_SPIKE_DRIVE_SCOPES) });
+        } catch (error) {
+          console.error('[OAuth] Cannot start QC Spike Google authorization:', error);
+          return res.status(500).json({ error: 'Google OAuth is not configured on the server.' });
+        }
+      }
+
       if (!backupMode) {
         return res.status(405).json({ error: 'Method Not Allowed' });
       }

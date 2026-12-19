@@ -8,6 +8,17 @@ export interface QcSpikeApiStatus {
   pointer: (ArchivePointer & { format?: string; complete?: boolean; publishedAt?: string }) | null;
   pendingSampleCount?: number;
   canAdminSync: boolean;
+  driveOAuth?: {
+    configured: boolean;
+    source: 'env' | 'firestore-encrypted' | 'none';
+    connectedAt?: string;
+    connectedByUid?: string;
+  };
+  flags?: {
+    capture: boolean;
+    read: boolean;
+    canaryUids: string[];
+  };
 }
 
 export interface QcSpikeRevisionsResponse {
@@ -117,5 +128,19 @@ export class QcSpikeArchiveClient implements IncrementalArchiveTransport {
     });
     if (!res.ok) throw new QcSpikeArchiveHttpError(`Đối chiếu nguồn thất bại (${res.status})`, res.status);
     return (await res.json()) as Record<string, unknown>;
+  }
+
+  async startDriveOAuth(returnTo = '/#/qc-spike'): Promise<string> {
+    const res = await this.fetchFn('/api/oauth/google/qc-spike-start', {
+      method: 'POST',
+      cache: 'no-store',
+      headers: await this.authHeaders({ 'Content-Type': 'application/json', Accept: 'application/json' }),
+      body: JSON.stringify({ returnTo }),
+    });
+    const payload = await res.json().catch(() => ({})) as { authUrl?: string; error?: string };
+    if (!res.ok || !payload.authUrl) {
+      throw new QcSpikeArchiveHttpError(payload.error || `Không khởi tạo được đăng nhập Google Drive (${res.status})`, res.status);
+    }
+    return payload.authUrl;
   }
 }

@@ -1,6 +1,24 @@
 import { randomBytes } from 'node:crypto';
+import type { Firestore } from 'firebase-admin/firestore';
+import { decryptCookie, encryptCookie } from '../google-oauth.js';
 import { gunzipVerifiedJson, manifestReferencedFileIds, verifyManifestBytes, type ArchiveManifestV2, type DeltaChangeEntry, type RevisionEntry, type SnapshotManifest } from './manifest.js';
 import { sha256Bytes, verifyQcRecord, type QcSpikeRecord } from './contract.js';
+
+export const QC_SPIKE_OAUTH_DOC_ID = 'oauth_credentials';
+
+export interface QcSpikeDriveOAuthStatus {
+  configured: boolean;
+  source: 'env' | 'firestore-encrypted' | 'none';
+  connectedAt?: string;
+  connectedByUid?: string;
+}
+
+interface StoredQcSpikeOAuthPayload {
+  refreshToken: string;
+  scope?: string;
+  actorUid?: string;
+  connectedAt?: string;
+}
 
 export type ArchiveBlobCategory = 'manifests' | 'snapshots' | 'changes' | 'revisions' | 'inventory' | 'recovery';
 
@@ -63,8 +81,102 @@ export function qcSpikeDriveFolderId(): string {
   return value;
 }
 
-export async function getQcSpikeDriveAccessToken(fetchFn: typeof fetch = fetch): Promise<string> {
-  const refreshToken = process.env['LIMS_QC_SPIKE_DRIVE_REFRESH_TOKEN']?.trim();
+export async function saveEncryptedQcSpikeRefreshToken(
+  db: Firestore,
+  appId: string,
+  params: { refreshToken: string; scope?: string; actorUid: string; connectedAt?: string },
+): Promise<void> {
+  const token = params.refreshToken.trim();
+  if (!token) throw new QcArchiveStorageError('Thiếu refresh token từ Google OAuth.', 'AUTH');
+  const connectedAt = params.connectedAt ?? new Date().toISOString();
+  const encryptedPayload = encryptCookie({
+    refreshToken: token,
+    scope: params.scope,
+    actorUid: params.actorUid,
+    connectedAt,
+  } satisfies StoredQcSpikeOAuthPayload);
+  // Stored strictly inside server-only collection (`allow read, write: if false` in firestore.rules).
+  await db.doc(`artifacts/${appId}/qc_spike_sync/${QC_SPIKE_OAUTH_DOC_ID}`).set({
+    encryptedPayload,
+    scope: params.scope ?? '',
+    connectedByUid: params.actorUid,
+    connectedAt,
+    updatedAt: connectedAt,
+  });
+}
+
+export async function getQcSpikeDriveOAuthStatus(
+  db: Firestore,
+  appId: string,
+): Promise<QcSpikeDriveOAuthStatus> {
+  if (process.env['LIMS_QC_SPIKE_DRIVE_REFRESH_TOKEN']?.trim()) {
+    return { configured: true, source: 'env' };
+  }
+  try {
+    const snap = await db.doc(`artifacts/${appId}/qc_spike_sync/${QC_SPIKE_OAUTH_DOC_ID}`).get();
+    if (!snap.exists) return { configured: false, source: 'none' };
+    const data = snap.data() as Record<string, unknown> | undefined;
+    const encrypted = typeof data?.['encryptedPayload'] === 'string' ? data['encryptedPayload'] : '';
+    const decrypted = decryptCookie<StoredQcSpikeOAuthPayload>(encrypted);
+    if (!decrypted?.refreshToken?.trim()) return { configured: false, source: 'none' };
+    return {
+      configured: true,
+      source: 'firestore-encrypted',
+      ...(typeof data?.['connectedAt'] === 'string' ? { connectedAt: data['connectedAt'] } : {}),
+      ...(typeof data?.['connectedByUid'] === 'string' ? { connectedByUid: data['connectedByUid'] } : {}),
+    };
+  } catch {
+    return { configured: false, source: 'none' };
+  }
+}
+
+export async function verifyDriveFolderWritableAccess(
+  accessToken: string,
+  rootFolderId: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ id: string; name: string }> {
+  if (!FILE_ID_RE.test(rootFolderId)) {
+    throw new QcArchiveStorageError('LIMS_QC_SPIKE_DRIVE_FOLDER_ID không hợp lệ.', 'PERMISSION');
+  }
+  const metaRes = await fetchFn(
+    `${DRIVE_API}/files/${encodeURIComponent(rootFolderId)}?fields=id,name,mimeType,trashed,capabilities(canAddChildren)&supportsAllDrives=true`,
+    { headers: { Authorization: `Bearer ${accessToken}` } },
+  );
+  if (metaRes.status === 401) throw new QcArchiveStorageError('Drive token không hợp lệ (401).', 'AUTH', 401);
+  if (metaRes.status === 403 || metaRes.status === 404) {
+    throw new QcArchiveStorageError('Tài khoản Google vừa chọn không có quyền truy cập thư mục kho QC Spike. Hãy đăng nhập đúng tài khoản sở hữu thư mục.', 'PERMISSION', metaRes.status);
+  }
+  if (!metaRes.ok) throw new QcArchiveStorageError(`Không xác minh được thư mục Drive (${metaRes.status}).`, 'RETRYABLE', metaRes.status);
+  const meta = await metaRes.json() as {
+    id?: string;
+    name?: string;
+    mimeType?: string;
+    trashed?: boolean;
+    capabilities?: { canAddChildren?: boolean };
+  };
+  if (meta.trashed || meta.mimeType !== 'application/vnd.google-apps.folder' || meta.capabilities?.canAddChildren === false) {
+    throw new QcArchiveStorageError('Thư mục kho QC Spike không hợp lệ hoặc không có quyền ghi.', 'PERMISSION');
+  }
+  const store = new DriveQcArchiveStore(accessToken, rootFolderId, fetchFn, 2, 50);
+  const acl = await store.verifyPrivateAcl(rootFolderId);
+  if (!acl.privateOnly) {
+    throw new QcArchiveStorageError(`Thư mục kho QC Spike có quyền chia sẻ công khai không được phép: ${acl.publicPermissions.join(', ')}`, 'ACL_VIOLATION');
+  }
+  return { id: meta.id || rootFolderId, name: meta.name || rootFolderId };
+}
+
+export async function getQcSpikeDriveAccessToken(
+  fetchFn: typeof fetch = fetch,
+  store?: { db: Firestore; appId: string },
+): Promise<string> {
+  let refreshToken = process.env['LIMS_QC_SPIKE_DRIVE_REFRESH_TOKEN']?.trim() || '';
+  if (!refreshToken && store) {
+    const snap = await store.db.doc(`artifacts/${store.appId}/qc_spike_sync/${QC_SPIKE_OAUTH_DOC_ID}`).get();
+    const data = snap.exists ? (snap.data() as Record<string, unknown>) : null;
+    const encrypted = typeof data?.['encryptedPayload'] === 'string' ? data['encryptedPayload'] : '';
+    const decrypted = decryptCookie<StoredQcSpikeOAuthPayload>(encrypted);
+    refreshToken = decrypted?.refreshToken?.trim() || '';
+  }
   const clientId = process.env['GOOGLE_OAUTH_CLIENT_ID']?.trim();
   const clientSecret = process.env['GOOGLE_OAUTH_CLIENT_SECRET']?.trim();
   if (!refreshToken || !clientId || !clientSecret) {

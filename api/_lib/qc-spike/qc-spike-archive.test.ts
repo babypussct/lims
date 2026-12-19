@@ -10,7 +10,16 @@ import {
   verifyQcRecord,
 } from './contract.js';
 import { canAccessQcSpikeArchive, authorizeQcSpikeRequest, QC_SPIKE_PERMISSION_SCOPE } from './auth.js';
-import { DriveQcArchiveStore, InMemoryQcArchiveBlobStore, QcArchiveStorageError, qcSpikeDriveFolderId, verifyAndRestoreArchive } from './storage.js';
+import {
+  DriveQcArchiveStore,
+  InMemoryQcArchiveBlobStore,
+  QcArchiveStorageError,
+  getQcSpikeDriveAccessToken,
+  getQcSpikeDriveOAuthStatus,
+  qcSpikeDriveFolderId,
+  saveEncryptedQcSpikeRefreshToken,
+  verifyAndRestoreArchive,
+} from './storage.js';
 import { gunzipVerifiedJson, gzipCanonical, type ArchiveManifestV2, type RevisionEntry, type SnapshotManifest } from './manifest.js';
 import { createQcSpikeRouter } from './http.js';
 import { safeCleanupOrphans } from './worker.js';
@@ -311,4 +320,140 @@ test('SPK-25 / ST14 independent archive restore and safe orphan cleanup preserve
   // Pacific Time quota period check (UTC 2026-12-18T06:30:00Z is still 2026-12-17 in Los Angeles PST -08:00).
   assert.equal(quotaPeriodForTimestamp(Date.parse('2026-12-18T06:30:00Z')), '2026-12-17');
   assert.equal(quotaPeriodForTimestamp(Date.parse('2026-12-18T08:30:00Z')), '2026-12-18');
+});
+
+test('Encrypted server-side QC Spike Drive OAuth token storage and /api/qc-spike/config safety guards', async () => {
+  const prevSecret = process.env['OAUTH_COOKIE_SECRET'];
+  const prevClientId = process.env['GOOGLE_OAUTH_CLIENT_ID'];
+  const prevClientSecret = process.env['GOOGLE_OAUTH_CLIENT_SECRET'];
+  const prevRefresh = process.env['LIMS_QC_SPIKE_DRIVE_REFRESH_TOKEN'];
+  process.env['OAUTH_COOKIE_SECRET'] = '0123456789abcdef0123456789abcdef';
+  process.env['GOOGLE_OAUTH_CLIENT_ID'] = '498845778988-testclient.apps.googleusercontent.com';
+  process.env['GOOGLE_OAUTH_CLIENT_SECRET'] = 'client-secret';
+  delete process.env['LIMS_QC_SPIKE_DRIVE_REFRESH_TOKEN'];
+
+  const docs = new Map<string, Record<string, unknown>>();
+  const fakeDb = {
+    doc(path: string) {
+      return {
+        async get() {
+          const data = docs.get(path);
+          return { exists: !!data, data: () => data };
+        },
+        async set(payload: Record<string, unknown>, opts?: { merge?: boolean }) {
+          const prev = opts?.merge ? (docs.get(path) ?? {}) : {};
+          docs.set(path, { ...prev, ...payload });
+        },
+      };
+    },
+    collection() {
+      return { where() { return { limit() { return { async get() { return { size: 0 }; } }; } }; } };
+    },
+  } as any;
+
+  try {
+    const appId = 'app-cfg';
+    assert.deepEqual(await getQcSpikeDriveOAuthStatus(fakeDb, appId), { configured: false, source: 'none' });
+
+    const router = createQcSpikeRouter({
+      authorize: async (req, res, opts) => {
+        if (opts?.requireAdmin && req.headers?.authorization !== 'Bearer admin') {
+          res.status(403).json({ error: 'Forbidden' });
+          return null;
+        }
+        return {
+          uid: 'mgr-1',
+          appId,
+          permissionScope: QC_SPIKE_PERMISSION_SCOPE,
+          isManager: true,
+          canAdminSync: req.headers?.authorization === 'Bearer admin',
+          isCron: false,
+          db: fakeDb,
+        };
+      },
+    });
+
+    // Cannot enable capture before Drive OAuth is connected (409).
+    const beforeDrive = mockRes();
+    await router({
+      method: 'POST',
+      url: '/api/qc-spike/config',
+      headers: { authorization: 'Bearer admin' },
+      query: { operation: 'config' },
+      body: { capture: true },
+    } as any, beforeDrive.res);
+    assert.equal(beforeDrive.status, 409);
+
+    // Save encrypted refresh token and confirm plaintext never appears in stored document.
+    await saveEncryptedQcSpikeRefreshToken(fakeDb, appId, {
+      refreshToken: 'top-secret-refresh-token-999',
+      scope: 'https://www.googleapis.com/auth/drive',
+      actorUid: 'mgr-1',
+      connectedAt: STAMP,
+    });
+    const storedRaw = JSON.stringify(docs.get(`artifacts/${appId}/qc_spike_sync/oauth_credentials`));
+    assert.equal(storedRaw.includes('top-secret-refresh-token-999'), false);
+    const status = await getQcSpikeDriveOAuthStatus(fakeDb, appId);
+    assert.equal(status.configured, true);
+    assert.equal(status.source, 'firestore-encrypted');
+
+    // Token exchange reads and decrypts refresh token transparently.
+    let exchangedBody = '';
+    const accessToken = await getQcSpikeDriveAccessToken(async (_url, init) => {
+      exchangedBody = String(init?.body || '');
+      return new Response(JSON.stringify({ access_token: 'fresh-drive-token' }), { status: 200 });
+    }, { db: fakeDb, appId });
+    assert.equal(accessToken, 'fresh-drive-token');
+    assert.ok(exchangedBody.includes('refresh_token=top-secret-refresh-token-999'));
+
+    // Capture can now be enabled (200), while Read is still blocked (409) because no manifest pointer exists yet.
+    const capOk = mockRes();
+    await router({
+      method: 'POST',
+      url: '/api/qc-spike/config',
+      headers: { authorization: 'Bearer admin' },
+      query: { operation: 'config' },
+      body: { capture: true },
+    } as any, capOk.res);
+    assert.equal(capOk.status, 200);
+    assert.equal(docs.get(`artifacts/${appId}/config/system`)?.['qcSpikeArchiveCapture'], true);
+
+    const readBlocked = mockRes();
+    await router({
+      method: 'POST',
+      url: '/api/qc-spike/config',
+      headers: { authorization: 'Bearer admin' },
+      query: { operation: 'config' },
+      body: { read: true },
+    } as any, readBlocked.res);
+    assert.equal(readBlocked.status, 409);
+
+    // Once manifest pointer exists, Read can be enabled (200).
+    docs.set(`artifacts/${appId}/qc_spike_sync/manifest`, {
+      appId,
+      permissionScope: QC_SPIKE_PERMISSION_SCOPE,
+      generation: 1,
+      manifestFileId: 'man_1',
+      manifestHash: 'a'.repeat(64),
+      format: 'archive-v2',
+      complete: true,
+      publishedAt: STAMP,
+      fence: 1,
+    });
+    const readOk = mockRes();
+    await router({
+      method: 'POST',
+      url: '/api/qc-spike/config',
+      headers: { authorization: 'Bearer admin' },
+      query: { operation: 'config' },
+      body: { read: true },
+    } as any, readOk.res);
+    assert.equal(readOk.status, 200);
+    assert.equal(docs.get(`artifacts/${appId}/config/system`)?.['qcSpikeArchiveRead'], true);
+  } finally {
+    if (prevSecret === undefined) delete process.env['OAUTH_COOKIE_SECRET']; else process.env['OAUTH_COOKIE_SECRET'] = prevSecret;
+    if (prevClientId === undefined) delete process.env['GOOGLE_OAUTH_CLIENT_ID']; else process.env['GOOGLE_OAUTH_CLIENT_ID'] = prevClientId;
+    if (prevClientSecret === undefined) delete process.env['GOOGLE_OAUTH_CLIENT_SECRET']; else process.env['GOOGLE_OAUTH_CLIENT_SECRET'] = prevClientSecret;
+    if (prevRefresh === undefined) delete process.env['LIMS_QC_SPIKE_DRIVE_REFRESH_TOKEN']; else process.env['LIMS_QC_SPIKE_DRIVE_REFRESH_TOKEN'] = prevRefresh;
+  }
 });

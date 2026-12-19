@@ -7,6 +7,8 @@ export const GOOGLE_STATE_COOKIE = 'lims_google_oauth_state';
 export const DRIVE_SCOPES = 'https://www.googleapis.com/auth/drive.file';
 /** Full Drive scope is deliberately restricted to the administrator backup flow. */
 export const BACKUP_DRIVE_SCOPES = 'https://www.googleapis.com/auth/drive';
+/** Server-side QC Spike archive scope restricted to manager-authorized connection. */
+export const QC_SPIKE_DRIVE_SCOPES = BACKUP_DRIVE_SCOPES;
 /** Read-only Apps Script scopes used to capture the deployed project, source and deployments. */
 export const BACKUP_APPS_SCRIPT_SCOPES = [
   'https://www.googleapis.com/auth/script.projects.readonly',
@@ -28,8 +30,9 @@ export interface OAuthState {
   verifier: string;
   returnTo: string;
   createdAt: number;
-  mode?: 'drive' | 'backup';
+  mode?: 'drive' | 'backup' | 'qc-spike';
   actorUid?: string;
+  appId?: string;
 }
 
 function requiredEnv(name: string): string {

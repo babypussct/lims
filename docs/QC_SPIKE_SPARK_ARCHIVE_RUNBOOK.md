@@ -22,7 +22,18 @@ Tài liệu áp dụng cho quản trị viên LIMS vận hành kho lịch sử Q
   - Worker đồng bộ thường: tối đa **500 lượt đọc + 500 lượt ghi/ngày**.
   - Đổi bộ lọc / xem lịch sử trên `/qc-spike` (khi bật cache-first): **0 lượt đọc lịch sử Firestore**.
 
-### 1.2. Hướng dẫn lấy `LIMS_QC_SPIKE_DRIVE_REFRESH_TOKEN` (1 lần duy nhất)
+### 1.2. Kết nối Google Drive cho kho QC Spike (1 chạm — khuyến nghị)
+
+Cách nhanh nhất (không cần chỉnh Google Cloud Console hay Vercel Dashboard):
+
+1. Mở màn hình **Theo dõi QC Spike** (`/#/qc-spike`) bằng tài khoản **Quản trị viên (Manager)**.
+2. Bấm nút **Kết nối Google Drive kho QC Spike** trong khung quản trị ở đầu trang.
+3. Chọn đúng tài khoản **`chuannafi6@gmail.com`** (chủ sở hữu thư mục `LIMS_QC_SPIKE_ARCHIVE`) và bấm chấp thuận.
+4. Hệ thống tự động xác minh quyền ghi + quyền riêng tư (0 chia sẻ ngoài) trên thư mục `LIMS_QC_SPIKE_ARCHIVE`, mã hóa token bằng AES-256-GCM và lưu vào tài liệu chỉ-server `artifacts/{appId}/qc_spike_sync/oauth_credentials` (`allow read, write: if false`).
+
+*(Tùy chọn nâng cao: nếu muốn ghi đè bằng biến môi trường Vercel, vẫn có thể cấu hình `LIMS_QC_SPIKE_DRIVE_REFRESH_TOKEN` trên Vercel — hệ thống sẽ ưu tiên biến môi trường khi có mặt).*
+
+### 1.3. Dự phòng: lấy `LIMS_QC_SPIKE_DRIVE_REFRESH_TOKEN` thủ công qua OAuth Playground
 
 Vì kho `LIMS_QC_SPIKE_ARCHIVE` thuộc tài khoản riêng tư `chuannafi6@gmail.com` nhưng cần phục vụ tất cả kiểm nghiệm viên có quyền SOP qua `/api/qc-spike/*`, server Vercel cần 1 refresh token riêng của `chuannafi6@gmail.com` gắn với chính `GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET` của LIMS:
 

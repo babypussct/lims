@@ -11,10 +11,12 @@ import {
   GOOGLE_BACKUP_SESSION_COOKIE,
   getValidGoogleSession,
   GOOGLE_STATE_COOKIE,
+  QC_SPIKE_DRIVE_SCOPES,
   type GoogleSession,
   type OAuthState,
 } from './google-oauth.js';
 import { createGoogleOAuthStartHandler } from '../oauth/google/start.js';
+import { createGoogleOAuthCallbackHandler } from '../oauth/google/callback.js';
 import { createGoogleOAuthLogoutHandler } from '../oauth/google/logout.js';
 import { getBackupDriveAccess } from './backup-drive.js';
 
@@ -394,5 +396,126 @@ test('POST /api/oauth/google/logout clears all 3 cookies and reports revocation 
     }
     assert.equal(clientFailLogs.length, 1);
     assert.equal(clientFailLogs[0].includes(clientOnlyToken), false);
+  });
+});
+
+test('POST /api/oauth/google/qc-spike-start and callback require manager auth, verify folder ACL, store encrypted token server-side, and set no session cookie', async () => {
+  await withOAuthEnv(async () => {
+    const startHandler = createGoogleOAuthStartHandler({
+      authorizeBackup: async () => {
+        throw new Error('authorizeBackup should not be called for qc-spike mode');
+      },
+      getSession: async () => null,
+      authorizeQcSpike: async (req, res) => {
+        if (req.headers?.authorization !== 'Bearer manager-token') {
+          res.status(403).json({ error: 'Forbidden' });
+          return null;
+        }
+        return {
+          uid: 'mgr-1',
+          appId: 'lims-cloud-fixed',
+          permissionScope: 'sop_workspace',
+          isManager: true,
+          canAdminSync: true,
+          isCron: false,
+          db: {} as any,
+        };
+      },
+    });
+
+    // GET mode=qc-spike is blocked.
+    const getBlocked = mockRes();
+    await startHandler({
+      method: 'GET',
+      url: '/api/oauth/google/start?mode=qc-spike',
+      headers: {},
+      query: { mode: 'qc-spike' },
+    } as VercelRequest, getBlocked.res);
+    assert.equal(getBlocked.state.statusCode, 403);
+
+    // Unauthorized POST is blocked.
+    const postDenied = mockRes();
+    await startHandler({
+      method: 'POST',
+      url: '/api/oauth/google/qc-spike-start',
+      headers: {},
+      query: { mode: 'qc-spike' },
+      body: { returnTo: '/#/qc-spike' },
+    } as VercelRequest, postDenied.res);
+    assert.equal(postDenied.state.statusCode, 403);
+
+    // Authorized manager POST returns Google authUrl with offline Drive scope and bound state cookie.
+    const postOk = mockRes();
+    await startHandler({
+      method: 'POST',
+      url: '/api/oauth/google/qc-spike-start',
+      headers: { authorization: 'Bearer manager-token' },
+      query: { mode: 'qc-spike' },
+      body: { returnTo: '/#/qc-spike' },
+    } as VercelRequest, postOk.res);
+    assert.equal(postOk.state.statusCode, 200);
+    const authUrl = new URL(postOk.state.body.authUrl);
+    assert.equal(authUrl.searchParams.get('scope'), QC_SPIKE_DRIVE_SCOPES);
+    assert.equal(authUrl.searchParams.get('access_type'), 'offline');
+    const stateCookieHeader = String(postOk.headers.get('set-cookie') || '');
+    const stateCookiePair = stateCookieHeader.split(';')[0];
+    const stateVal = decryptCookie<OAuthState>(decodeURIComponent(stateCookiePair.split('=')[1]))!;
+    assert.equal(stateVal.mode, 'qc-spike');
+    assert.equal(stateVal.actorUid, 'mgr-1');
+    assert.equal(stateVal.appId, 'lims-cloud-fixed');
+
+    // Callback without refresh_token returns 400 and clears state cookie.
+    const noRefreshCallback = createGoogleOAuthCallbackHandler({
+      fetchImpl: async () => new Response(JSON.stringify({ access_token: 'acc-1', expires_in: 3600 }), { status: 200 }),
+      getQcSpikeFolderId: () => 'qc_folder_real_123',
+      verifyQcSpikeFolder: async () => ({ id: 'qc_folder_real_123', name: 'LIMS_QC_SPIKE_ARCHIVE' }),
+      saveQcSpikeRefreshToken: async () => {
+        throw new Error('should not save without refresh token');
+      },
+    });
+    const noRefreshRes = mockRes();
+    await noRefreshCallback({
+      method: 'GET',
+      url: '/api/oauth/google/callback',
+      headers: { cookie: stateCookiePair },
+      query: { state: stateVal.nonce, code: 'auth-code-1' },
+    } as VercelRequest, noRefreshRes.res);
+    assert.equal(noRefreshRes.state.statusCode, 400);
+
+    // Successful callback verifies folder, stores token server-side, sets NO browser session cookie, and redirects with flag.
+    let savedPayload: { appId: string; refreshToken: string; actorUid: string } | null = null;
+    let verifiedFolder = '';
+    const okCallback = createGoogleOAuthCallbackHandler({
+      fetchImpl: async () => new Response(JSON.stringify({
+        access_token: 'acc-2',
+        refresh_token: 'ref-secret-xyz',
+        expires_in: 3600,
+        scope: QC_SPIKE_DRIVE_SCOPES,
+      }), { status: 200 }),
+      getDb: () => ({} as any),
+      getQcSpikeFolderId: () => 'qc_folder_real_123',
+      verifyQcSpikeFolder: async (_token, folderId) => {
+        verifiedFolder = folderId;
+        return { id: folderId, name: 'LIMS_QC_SPIKE_ARCHIVE' };
+      },
+      saveQcSpikeRefreshToken: async (_db, appId, params) => {
+        savedPayload = { appId, refreshToken: params.refreshToken, actorUid: params.actorUid };
+      },
+    });
+    const okRes = mockRes();
+    await okCallback({
+      method: 'GET',
+      url: '/api/oauth/google/callback',
+      headers: { cookie: stateCookiePair },
+      query: { state: stateVal.nonce, code: 'auth-code-2' },
+    } as VercelRequest, okRes.res);
+    assert.equal(verifiedFolder, 'qc_folder_real_123');
+    assert.deepEqual(savedPayload, { appId: 'lims-cloud-fixed', refreshToken: 'ref-secret-xyz', actorUid: 'mgr-1' });
+    assert.equal(okRes.state.redirectStatus, 302);
+    assert.equal(okRes.state.redirectLocation, 'https://nafiqpm6.vercel.app/#/qc-spike?qcSpikeDriveConnected=1');
+    const callbackCookies = String(okRes.headers.get('set-cookie') || '');
+    assert.ok(callbackCookies.includes(`${GOOGLE_STATE_COOKIE}=;`) && callbackCookies.includes('Max-Age=0'));
+    assert.equal(callbackCookies.includes(`${GOOGLE_SESSION_COOKIE}=`), false);
+    assert.equal(callbackCookies.includes(`${GOOGLE_BACKUP_SESSION_COOKIE}=`), false);
   });
 });

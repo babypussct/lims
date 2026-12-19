@@ -1,7 +1,14 @@
 import type { VercelRequest, VercelResponse } from '../vercel-types.js';
 import { authorizeQcSpikeRequest, type QcSpikeAuthSession } from './auth.js';
 import { gunzipVerifiedJson, MAX_COMPRESSED_SHARD, MAX_MANIFEST_BYTES, manifestReferencedFileIds, verifyManifestBytes, type ArchiveManifestV2, type RevisionEntry } from './manifest.js';
-import { DriveQcArchiveStore, getQcSpikeDriveAccessToken, qcSpikeDriveFolderId, type QcArchiveBlobStore } from './storage.js';
+import {
+  DriveQcArchiveStore,
+  InMemoryQcArchiveBlobStore,
+  getQcSpikeDriveAccessToken,
+  getQcSpikeDriveOAuthStatus,
+  qcSpikeDriveFolderId,
+  type QcArchiveBlobStore,
+} from './storage.js';
 import { readCurrentPointer, runArchiveCompaction, runBackfillStep, runOutboxSyncCycle, runPartitionReconcile } from './worker.js';
 
 export type QcSpikeHttpHandler = (req: VercelRequest, res: VercelResponse) => Promise<unknown>;
@@ -66,8 +73,25 @@ function bodyObject(req: VercelRequest): Record<string, unknown> {
 async function resolveBlobStore(session: QcSpikeAuthSession, deps?: QcSpikeApiDeps): Promise<QcArchiveBlobStore> {
   if (deps?.getBlobStore) return deps.getBlobStore(session);
   const rootFolderId = qcSpikeDriveFolderId();
-  const accessToken = await getQcSpikeDriveAccessToken();
+  const accessToken = await getQcSpikeDriveAccessToken(fetch, { db: session.db, appId: session.appId });
   return new DriveQcArchiveStore(accessToken, rootFolderId);
+}
+
+async function readArchiveFlags(session: QcSpikeAuthSession): Promise<{ capture: boolean; read: boolean; canaryUids: string[] }> {
+  try {
+    const snap = await session.db.doc(`artifacts/${session.appId}/config/system`).get();
+    const data = snap.exists ? ((snap.data() || {}) as Record<string, unknown>) : {};
+    const canaryUids = Array.isArray(data['qcSpikeArchiveCanaryUids'])
+      ? data['qcSpikeArchiveCanaryUids'].filter((u): u is string => typeof u === 'string' && !!u.trim())
+      : [];
+    return {
+      capture: data['qcSpikeArchiveCapture'] === true,
+      read: data['qcSpikeArchiveRead'] === true,
+      canaryUids,
+    };
+  } catch {
+    return { capture: false, read: false, canaryUids: [] };
+  }
 }
 
 export function createQcSpikeRouter(deps: QcSpikeApiDeps = {}): QcSpikeHttpHandler {
@@ -113,12 +137,18 @@ export function createQcSpikeRouter(deps: QcSpikeApiDeps = {}): QcSpikeHttpHandl
         const pendingSnap = session.canAdminSync
           ? await session.db.collection(`artifacts/${session.appId}/qc_spike_outbox`).where('status', '==', 'PENDING').limit(25).get()
           : null;
+        const driveOAuth = session.canAdminSync
+          ? await getQcSpikeDriveOAuthStatus(session.db, session.appId)
+          : undefined;
+        const flags = session.canAdminSync ? await readArchiveFlags(session) : undefined;
         return res.status(200).json({
           appId: session.appId,
           permissionScope: session.permissionScope,
           pointer,
           pendingSampleCount: pendingSnap ? pendingSnap.size : undefined,
           canAdminSync: session.canAdminSync,
+          ...(driveOAuth ? { driveOAuth } : {}),
+          ...(flags ? { flags } : {}),
         });
       }
 
@@ -256,7 +286,10 @@ export function createQcSpikeRouter(deps: QcSpikeApiDeps = {}): QcSpikeHttpHandl
           : `bf_${now()}`;
         const dryRun = body['dryRun'] !== false; // Safe default: dryRun = true unless explicitly false.
         const pageSize = Math.min(200, Math.max(1, Number(body['pageSize'] ?? 50) || 50));
-        const blobStore = await resolveBlobStore(session, deps);
+        const maxPagesPerStep = Math.min(10, Math.max(1, Number(body['maxPagesPerStep'] ?? 5) || 5));
+        const blobStore = dryRun && !deps?.getBlobStore
+          ? new InMemoryQcArchiveBlobStore()
+          : await resolveBlobStore(session, deps);
         const result = await runBackfillStep({
           db: session.db,
           blobStore,
@@ -267,9 +300,50 @@ export function createQcSpikeRouter(deps: QcSpikeApiDeps = {}): QcSpikeHttpHandl
           runId,
           dryRun,
           pageSize,
-          maxPagesPerStep: 1,
+          maxPagesPerStep,
         });
         return res.status(200).json(result);
+      }
+
+      case 'config': {
+        setPrivateNoStoreHeaders(res, 'POST');
+        if (req.method !== 'POST') return res.status(405).json({ error: 'Method Not Allowed' });
+        const session = await authFn(req, res, { requireAdmin: true });
+        if (!session || !enforceRateLimit(session, res)) return;
+        const body = bodyObject(req);
+        const current = await readArchiveFlags(session);
+        const nextCapture = typeof body['capture'] === 'boolean' ? body['capture'] : current.capture;
+        const nextRead = typeof body['read'] === 'boolean' ? body['read'] : current.read;
+        const nextCanaryUids = Array.isArray(body['canaryUids'])
+          ? body['canaryUids'].filter((u): u is string => typeof u === 'string' && FILE_ID_RE.test(u.trim())).map(u => u.trim()).slice(0, 50)
+          : current.canaryUids;
+
+        if (nextCapture || nextRead) {
+          const driveOAuth = await getQcSpikeDriveOAuthStatus(session.db, session.appId);
+          if (!driveOAuth.configured) {
+            return res.status(409).json({ error: 'Cần kết nối Google Drive kho QC Spike trước khi bật tính năng.' });
+          }
+        }
+        if (nextRead) {
+          const pointer = await readCurrentPointer(session.db, session.appId);
+          if (!pointer || pointer.generation < 1) {
+            return res.status(409).json({ error: 'Chưa có bản snapshot kho QC Spike được công bố. Hãy chạy backfill trước khi bật chế độ đọc.' });
+          }
+        }
+
+        const updatedAt = new Date(now()).toISOString();
+        await session.db.doc(`artifacts/${session.appId}/config/system`).set({
+          qcSpikeArchiveCapture: nextCapture,
+          qcSpikeArchiveRead: nextRead,
+          qcSpikeArchiveCanaryUids: nextCanaryUids,
+          qcSpikeArchiveUpdatedAt: updatedAt,
+          qcSpikeArchiveUpdatedBy: session.uid,
+        }, { merge: true });
+        return res.status(200).json({
+          updated: true,
+          flags: { capture: nextCapture, read: nextRead, canaryUids: nextCanaryUids },
+          updatedAt,
+        });
       }
 
       case 'compact': {

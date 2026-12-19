@@ -1,18 +1,15 @@
 {
-  "title": "Nâng cấp kho lịch sử QC Spike và xuất dữ liệu kiểm tra",
+  "title": "Kết nối nhanh Google Drive cho kho lịch sử QC Spike",
   "highlights": [
-    "Bổ sung hạ tầng lưu trữ dài hạn cho dữ liệu QC Spike để tra cứu nhiều năm nhanh và ổn định hơn khi quản trị viên kích hoạt.",
-    "Hỗ trợ xuất bảng theo dõi QC Spike ra tệp CSV và Excel kèm thông tin truy xuất nguồn gốc để phục vụ kiểm tra và đối chiếu."
+    "Quản trị viên có thể kết nối trực tiếp kho Google Drive cho QC Spike ngay trên màn hình Theo dõi QC Spike chỉ với một lần đăng nhập.",
+    "Tự động kiểm tra đúng thư mục riêng tư và chỉ cho phép bật chế độ đọc mới khi dữ liệu lịch sử đã sẵn sàng."
   ],
   "features": [
-    "Bổ sung kho lưu trữ lịch sử QC Spike tách biệt trên Google Drive và cơ chế đồng bộ tăng dần giữa các máy, không làm gián đoạn thao tác nhập kết quả hay xuất báo cáo.",
-    "Cho phép xem lịch sử phiên bản đã lưu, mở nhanh hồ sơ gốc của từng mẻ phân tích và xuất dữ liệu QC Spike ra CSV hoặc Excel theo bộ lọc hoặc toàn bộ."
+    "Bổ sung nút kết nối Google Drive kho QC Spike dành riêng cho quản trị viên tại màn hình Theo dõi QC Spike.",
+    "Cho phép chạy kiểm tra thử khối lượng dữ liệu QC Spike trước khi thực hiện đồng bộ lịch sử chính thức."
   ],
   "improvements": [
-    "Tăng cường bảo vệ dữ liệu trên máy dùng chung bằng cách tự động xóa dữ liệu tạm của QC Spike khi đăng xuất hoặc đổi tài khoản.",
-    "Giữ nguyên toàn bộ biểu đồ Shewhart, bộ 20 điểm chuẩn cơ sở và quy trình lưu kết quả hiện tại trong thời gian chuẩn bị chuyển đổi."
+    "Tăng cường an toàn chuyển đổi: ngăn bật chế độ đọc từ kho mới khi chưa hoàn tất kết nối Google Drive hoặc chưa tạo xong bản sao dữ liệu đầu tiên."
   ],
-  "fixes": [
-    "Đảm bảo các mẻ gộp ảo đã hủy bỏ hoặc các mẻ bị chỉnh sửa, đổi SOP không làm sai lệch lịch sử theo dõi QC Spike."
-  ]
+  "fixes": []
 }

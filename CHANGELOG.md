@@ -2,7 +2,27 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.18-b01
+## Phiên bản hiện tại: v26.12.19-b01
+
+### v26.12.19-b01
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Quản trị viên có thể kết nối trực tiếp kho Google Drive cho QC Spike ngay trên màn hình Theo dõi QC Spike chỉ với một lần đăng nhập.
+- Tự động kiểm tra đúng thư mục riêng tư và chỉ cho phép bật chế độ đọc mới khi dữ liệu lịch sử đã sẵn sàng.
+
+#### ✨ Tính Năng Mới
+
+- Bổ sung nút kết nối Google Drive kho QC Spike dành riêng cho quản trị viên tại màn hình Theo dõi QC Spike.
+- Cho phép chạy kiểm tra thử khối lượng dữ liệu QC Spike trước khi thực hiện đồng bộ lịch sử chính thức.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Tăng cường an toàn chuyển đổi: ngăn bật chế độ đọc từ kho mới khi chưa hoàn tất kết nối Google Drive hoặc chưa tạo xong bản sao dữ liệu đầu tiên.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Không có thay đổi trong nhóm này.
 
 ### v26.12.18-b01
 

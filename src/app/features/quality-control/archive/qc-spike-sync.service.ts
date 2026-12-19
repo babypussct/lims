@@ -13,7 +13,7 @@ import {
   type ArchiveScope,
 } from './qc-spike-repository';
 import { QcSpikeIndexedDb } from './qc-spike-indexeddb';
-import { QcSpikeArchiveClient, QcSpikeArchiveHttpError } from './qc-spike-archive-client';
+import { QcSpikeArchiveClient, QcSpikeArchiveHttpError, type QcSpikeApiStatus } from './qc-spike-archive-client';
 import { DEFAULT_ARCHIVE_TTL_MS, syncQcArchiveIncremental, type ArchiveCache } from './qc-spike-sync';
 import type { InventoryStatus, QcSpikeRecord } from './qc-spike-record';
 import type { RevisionEntry } from './qc-spike-manifest';
@@ -80,6 +80,8 @@ export class QcSpikeSyncService {
   readonly lastSyncedAt = signal<string | null>(null);
   readonly errorMessage = signal<string>('');
   readonly syncBusy = signal<boolean>(false);
+  readonly driveOAuthStatus = signal<QcSpikeApiStatus['driveOAuth'] | null>(null);
+  readonly remoteFlags = signal<QcSpikeApiStatus['flags'] | null>(null);
   readonly canAdminSync = computed(() => this.auth.isManager());
   readonly isSharedDeviceMode = computed(() => this.auth.isSharedDevice());
 
@@ -321,6 +323,23 @@ export class QcSpikeSyncService {
     const res = await this.client.triggerReconcile(partition, 100);
     await this.loadAndRefresh(true);
     return res;
+  }
+
+  async checkAdminStatus(): Promise<QcSpikeApiStatus | null> {
+    if (!this.canAdminSync()) return null;
+    try {
+      const status = await this.client.status();
+      this.driveOAuthStatus.set(status.driveOAuth ?? null);
+      this.remoteFlags.set(status.flags ?? null);
+      return status;
+    } catch {
+      return null;
+    }
+  }
+
+  async connectDriveArchive(returnTo = '/#/qc-spike'): Promise<string> {
+    if (!this.canAdminSync()) throw new Error('Chỉ quản trị viên được phép kết nối Google Drive kho QC Spike.');
+    return this.client.startDriveOAuth(returnTo);
   }
 
   getRecordById(requestId: string): QcSpikeRecord | null {

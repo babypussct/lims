@@ -28,6 +28,7 @@
     { "source": "/api/qc-spike/:operation", "destination": "/api/qc-spike?operation=:operation" },
     { "source": "/api/oauth/google/status", "destination": "/api/oauth/google/start?action=status" },
     { "source": "/api/oauth/google/backup-start", "destination": "/api/oauth/google/start?mode=backup" },
+    { "source": "/api/oauth/google/qc-spike-start", "destination": "/api/oauth/google/start?mode=qc-spike" },
     { "source": "/api/(.*)", "destination": "/api/$1" },
     { "source": "/(.*)", "destination": "/index.html" }
   ],

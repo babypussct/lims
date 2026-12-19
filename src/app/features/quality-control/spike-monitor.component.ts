@@ -33,6 +33,27 @@ import type { RevisionEntry } from './archive/qc-spike-manifest';
         }
       </div>
 
+      @if (showAdminDriveCard()) {
+        <div class="rounded-xl border border-slate-300 p-3 text-sm space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <strong>Kết nối kho Google Drive QC Spike (Quản trị):</strong>
+              @if (archiveSync.driveOAuthStatus()?.configured) {
+                <span> Đã kết nối ({{ archiveSync.driveOAuthStatus()?.source === 'env' ? 'Biến môi trường' : 'Đã lưu mã hóa trên máy chủ' }})</span>
+              } @else {
+                <span> Chưa kết nối — bấm nút bên cạnh và đăng nhập tài khoản Google sở hữu thư mục kho.</span>
+              }
+            </div>
+            <button type="button" [disabled]="oauthBusy()" (click)="connectDrive()">
+              {{ oauthBusy() ? 'Đang chuyển tới Google…' : (archiveSync.driveOAuthStatus()?.configured ? 'Kết nối lại Google Drive' : 'Kết nối Google Drive kho QC Spike') }}
+            </button>
+          </div>
+          @if (driveNotice()) {
+            <p role="status" class="text-xs opacity-90">{{ driveNotice() }}</p>
+          }
+        </div>
+      }
+
       @if (archiveMode()) {
         <div class="rounded-xl border border-slate-300 p-3 text-sm space-y-2">
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -88,6 +109,27 @@ import type { RevisionEntry } from './archive/qc-spike-manifest';
           <button [disabled]="busy()" (click)="load(start.value(), end.value())">Tổng hợp lịch sử</button>
         }
       </div>
+
+      @if (showAdminDriveCard()) {
+        <div class="rounded-xl border border-slate-300 p-3 text-sm space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <strong>Kết nối kho Google Drive QC Spike (Quản trị):</strong>
+              @if (archiveSync.driveOAuthStatus()?.configured) {
+                <span> Đã kết nối ({{ archiveSync.driveOAuthStatus()?.source === 'env' ? 'Biến môi trường' : 'Đã lưu mã hóa trên máy chủ' }})</span>
+              } @else {
+                <span> Chưa kết nối — bấm nút bên cạnh và đăng nhập tài khoản Google sở hữu thư mục kho.</span>
+              }
+            </div>
+            <button type="button" [disabled]="oauthBusy()" (click)="connectDrive()">
+              {{ oauthBusy() ? 'Đang chuyển tới Google…' : (archiveSync.driveOAuthStatus()?.configured ? 'Kết nối lại Google Drive' : 'Kết nối Google Drive kho QC Spike') }}
+            </button>
+          </div>
+          @if (driveNotice()) {
+            <p role="status" class="text-xs opacity-90">{{ driveNotice() }}</p>
+          }
+        </div>
+      }
 
       @if (archiveMode()) {
         @if (archiveQuery(); as q) {
@@ -234,6 +276,15 @@ export class SpikeMonitorComponent {
   readonly revBusy = signal(false);
   readonly revisions = signal<RevisionEntry[]>([]);
   readonly selectedRevisionRunId = signal('');
+  readonly oauthBusy = signal(false);
+  readonly driveNotice = signal('');
+
+  readonly showAdminDriveCard = computed(() => {
+    if (!this.archiveSync.canAdminSync()) return false;
+    const oauth = this.archiveSync.driveOAuthStatus();
+    if (!oauth) return !this.archiveMode();
+    return !oauth.configured || !this.archiveMode();
+  });
 
   readonly archiveSopOptions = computed(() => {
     const gen = this.archiveSync.generation();
@@ -269,11 +320,31 @@ export class SpikeMonitorComponent {
   });
 
   constructor() {
+    if (typeof window !== 'undefined' && (window.location.hash.includes('qcSpikeDriveConnected=1') || window.location.search.includes('qcSpikeDriveConnected=1'))) {
+      this.driveNotice.set('Đã kết nối thành công Google Drive kho QC Spike.');
+    }
     effect(() => {
       if (this.archiveMode()) {
         void this.archiveSync.loadAndRefresh(false);
       }
     });
+    effect(() => {
+      if (this.archiveSync.canAdminSync()) {
+        void this.archiveSync.checkAdminStatus();
+      }
+    });
+  }
+
+  async connectDrive() {
+    this.oauthBusy.set(true);
+    this.driveNotice.set('');
+    try {
+      const authUrl = await this.archiveSync.connectDriveArchive('/#/qc-spike');
+      if (typeof window !== 'undefined') window.location.assign(authUrl);
+    } catch (error) {
+      this.driveNotice.set(error instanceof Error ? error.message : 'Không khởi tạo được kết nối Google Drive.');
+      this.oauthBusy.set(false);
+    }
   }
 
   applyArchiveFilter(start: string, end: string) {
