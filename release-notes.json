@@ -1,14 +1,14 @@
 {
-  "title": "Tùy chỉnh xuất Excel danh mục chất chuẩn",
+  "title": "Đảm bảo dữ liệu xuất Excel chất chuẩn chính xác",
   "highlights": [
-    "Cấu hình dữ liệu, cột và cách trình bày khi xuất danh mục chất chuẩn ra Excel."
+    "Phân biệt dữ liệu có sẵn, thông tin suy ra từ phương pháp và các ô kiểm kê điền sau khi xuất."
   ],
-  "features": [
-    "Chọn mẫu xuất có sẵn, lưu mẫu cá nhân và xem trước dữ liệu trước khi xuất.",
-    "Hỗ trợ biểu mẫu kiểm kê kho và mẫu xuất để chỉnh sửa, nhập lại dữ liệu."
-  ],
+  "features": [],
   "improvements": [
-    "Bổ sung sắp xếp, bộ lọc và bảng tổng hợp phù hợp với dữ liệu được chọn."
+    "Bảng tổng hợp cho biết số chuẩn chưa ghi nhận lượng tồn hoặc có lượng không hợp lệ."
   ],
-  "fixes": []
+  "fixes": [
+    "Không chuyển lượng tồn chưa ghi nhận thành số 0 hoặc tính chênh lệch kiểm kê khi thiếu dữ liệu.",
+    "Cảnh báo hạn dùng và đơn vị theo dữ liệu thực tế của chất chuẩn."
+  ]
 }

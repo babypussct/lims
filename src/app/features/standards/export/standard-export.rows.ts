@@ -18,7 +18,7 @@ import {
   isStandardVisibleInCatalogue,
 } from '../../../shared/utils/standard-internal-id';
 import { formatNum } from '../../../shared/utils/utils';
-import { standardStockPercentage } from '../standard-detail.utils';
+import { parseStandardAmount, readStandardText, standardStockPercentage } from '../standard-detail.utils';
 import { summarizeStockByUnit } from '../services/standard-tag.utils';
 import {
   getStandardExpiryCategory,
@@ -52,8 +52,8 @@ export interface BuildStandardExportWorkbookInput {
 }
 
 function isStandardDepleted(std: ReferenceStandard): boolean {
-  const amount = Number(std.current_amount);
-  return std.status === 'DEPLETED' || !Number.isFinite(amount) || amount <= 0;
+  const amount = parseStandardAmount(std.current_amount);
+  return std.status === 'DEPLETED' || amount === 0;
 }
 
 export function applyExportQuickFilters(
@@ -67,7 +67,7 @@ export function applyExportQuickFilters(
     if (filters.excludeReleased && !isCurrentStandardLifecycle(std)) return false;
     if (filters.excludeDepleted && isStandardDepleted(std)) return false;
 
-    if (filters.missingCoaOnly && std.certificate_ref?.trim()) return false;
+    if (filters.missingCoaOnly && readStandardText(std.certificate_ref)) return false;
     if (filters.lowStockOnly) {
       const pct = standardStockPercentage(std);
       if (pct === null || pct > 20) return false;
@@ -125,10 +125,12 @@ function compareSingleField(
     case 'received_date':
       return compareNullableDate(a.received_date, b.received_date, rule.direction);
     case 'current_amount': {
-      const la = Number(a.current_amount);
-      const lb = Number(b.current_amount);
-      const va = Number.isFinite(la) ? la : Number.NEGATIVE_INFINITY;
-      const vb = Number.isFinite(lb) ? lb : Number.NEGATIVE_INFINITY;
+      const la = parseStandardAmount(a.current_amount);
+      const lb = parseStandardAmount(b.current_amount);
+      const va = la !== null && la >= 0 ? la : null;
+      const vb = lb !== null && lb >= 0 ? lb : null;
+      if (va === null) return vb === null ? 0 : 1;
+      if (vb === null) return -1;
       return (va - vb) * dir;
     }
     case 'location':
@@ -168,8 +170,9 @@ function formatBackupLotBrief(std: ReferenceStandard): string {
       details.push(`HSD ${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`);
     }
   }
-  if (Number.isFinite(Number(std.current_amount))) {
-    details.push(`${formatNum(std.current_amount, Number.isInteger(std.current_amount) ? 0 : 2)} ${std.unit || ''}`.trim());
+  const amount = parseStandardAmount(std.current_amount);
+  if (amount !== null && amount >= 0) {
+    details.push(`${formatNum(amount, Number.isInteger(amount) ? 0 : 2)} ${readStandardText(std.unit)}`.trim());
   }
   return details.length ? `${code} (${details.join(' · ')})` : code;
 }
@@ -301,6 +304,7 @@ export function computeExportSummaryMetrics(
   let expiring3MonthsCalendarCount = 0;
   let lowStockCount = 0;
   let depletedCount = 0;
+  let unknownStockCount = 0;
   let missingExpiryCount = 0;
   let missingCoaCount = 0;
 
@@ -308,10 +312,12 @@ export function computeExportSummaryMetrics(
   const threeMonthsEnd = new Date(today.getFullYear(), today.getMonth() + 4, 1).getTime();
 
   for (const item of exportedItems) {
+    const amount = parseStandardAmount(item.current_amount);
+    if (amount === null || amount < 0) unknownStockCount++;
     if (isStandardDepleted(item)) depletedCount++;
     const stockPct = standardStockPercentage(item);
     if (stockPct !== null && stockPct <= 20) lowStockCount++;
-    if (!item.certificate_ref?.trim()) missingCoaCount++;
+    if (!readStandardText(item.certificate_ref)) missingCoaCount++;
 
     const daysLeft = calendarDaysLeft(item.expiry_date, today);
     if (daysLeft === null) {
@@ -344,6 +350,7 @@ export function computeExportSummaryMetrics(
     expiring3MonthsCalendarCount,
     lowStockCount,
     depletedCount,
+    unknownStockCount,
     missingExpiryCount,
     missingCoaCount,
     stockByUnit: summarizeStockByUnit(exportedItems),
@@ -365,7 +372,8 @@ function buildPreflightReport(
     if (idAssessment.kind === 'MISSING' || idAssessment.kind === 'INVALID_FORMAT') {
       missingInternalIdCount++;
     }
-    if (!parseStandardQuantity(`${item.initial_amount} ${item.unit || ''}`, item.unit || 'mg')) {
+    const unit = readStandardText(item.unit);
+    if (!parseStandardQuantity(item.initial_amount, unit)) {
       incompatibleUnitCount++;
     }
   }
@@ -378,7 +386,7 @@ function buildPreflightReport(
     warnings.push('Hãy bật ít nhất 1 cột để xuất tệp Excel.');
   }
   if (summary.missingExpiryCount > 0) {
-    warnings.push(`${summary.missingExpiryCount} chuẩn chưa có hạn sử dụng sẽ để trống ô ngày.`);
+    warnings.push(`${summary.missingExpiryCount} chuẩn thiếu hạn sử dụng hoặc có ngày không hợp lệ; ô ngày sẽ để trống.`);
   }
   if (!auditMode && summary.missingCoaCount > 0 && config.columns.some(c => c.enabled && c.key === 'certificate_ref')) {
     warnings.push(`${summary.missingCoaCount} chuẩn chưa gắn liên kết CoA.`);
@@ -391,7 +399,7 @@ function buildPreflightReport(
     }
     if (incompatibleUnitCount > 0) {
       warnings.push(
-        `${incompatibleUnitCount} chuẩn có đơn vị ngoài chuẩn (mg, g, ml, µl, tube, kit...); bộ nhập sẽ cần chuẩn hóa đơn vị nếu nhập lại.`
+        `${incompatibleUnitCount} chuẩn thiếu khối lượng ban đầu hoặc có khối lượng/đơn vị không hợp lệ; cần kiểm tra trước khi nhập lại.`
       );
     }
   }

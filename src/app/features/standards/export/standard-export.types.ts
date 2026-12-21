@@ -177,6 +177,7 @@ export interface StandardExportSummaryMetrics {
   expiring3MonthsCalendarCount: number;
   lowStockCount: number;
   depletedCount: number;
+  unknownStockCount: number;
   missingExpiryCount: number;
   missingCoaCount: number;
   stockByUnit: StockSummaryResult;

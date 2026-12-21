@@ -15,6 +15,7 @@ import {
 import {
   buildDeduplicatedGroups,
   prepareStandardExportWorkbook,
+  sortStandardsForExport,
 } from './standard-export.rows';
 import { exportWorkbookToBuffer } from './standard-export.writer';
 
@@ -160,6 +161,32 @@ test('grouped export summary includes additional replacement rows', () => {
   assert.equal(prepared.rows.length, 2);
   assert.equal(prepared.summary.exportedPrimaryCount, 2);
   assert.equal(prepared.summary.expiredCount, 1);
+});
+
+test('missing or invalid stock is not exported or counted as zero', async () => {
+  const missing = makeStandard({ id: 'missing', initial_amount: null as unknown as number, current_amount: '' as unknown as number });
+  const zero = makeStandard({ id: 'zero', initial_amount: 10, current_amount: 0 });
+  const invalid = makeStandard({ id: 'invalid', initial_amount: 10, current_amount: -1 });
+  const config = createPresetConfig('stocktake');
+  config.filters.excludeDepleted = false;
+  const prepared = prepareStandardExportWorkbook({
+    config, selectedItems: [], filteredItems: [missing, zero, invalid],
+    allStandards: [missing, zero, invalid], resolveTag, deriveDeviceCodes, today: TODAY,
+  });
+  const byId = new Map(prepared.rows.map(row => [row.standard.id, row]));
+  assert.equal(byId.get('missing')?.cells['current_amount'].value, '');
+  assert.equal(byId.get('invalid')?.cells['current_amount'].value, '');
+  assert.equal(byId.get('zero')?.cells['current_amount'].value, 0);
+  assert.equal(prepared.summary.depletedCount, 1);
+  assert.equal(prepared.summary.unknownStockCount, 2);
+  config.sortPrimary = { field: 'current_amount', direction: 'desc' };
+  config.sortSecondary = { field: 'name', direction: 'asc' };
+  assert.equal(sortStandardsForExport([missing, zero, invalid], config, TODAY)[0].id, 'zero');
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(await exportWorkbookToBuffer(prepared) as any);
+  const diffIndex = prepared.columns.findIndex(col => col.key === 'stocktake_diff') + 1;
+  const formula = workbook.worksheets[0].getRow(6).getCell(diffIndex).value as { formula: string };
+  assert.match(formula.formula, /NOT\(ISNUMBER/);
 });
 
 test('Audit mode enforces the 11-field whitelist, swaps out current stock, and drops all-inventory source & reimport preset', () => {
@@ -405,7 +432,7 @@ test('stocktake preset sorts by location then internal_id, injects live diff for
   const diffIdx = prepared.columns.findIndex(c => c.key === 'stocktake_diff') + 1;
   const concIdx = prepared.columns.findIndex(c => c.key === 'stocktake_conclusion') + 1;
   const diffVal = main.getRow(6).getCell(diffIdx).value as { formula?: string };
-  assert.match(diffVal.formula || '', /IF\(ISBLANK/);
+  assert.match(diffVal.formula || '', /IF\(OR\(NOT\(ISNUMBER/);
   assert.equal(main.getRow(6).getCell(concIdx).dataValidation?.type, 'list');
   // Signature block sits two rows after last data row (rows 6 and 7 -> row 9).
   assert.equal(main.getCell('A9').value, 'NGƯỜI LẬP / KIỂM KÊ');

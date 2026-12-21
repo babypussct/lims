@@ -2,7 +2,26 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.21-b01
+## Phiên bản hiện tại: v26.12.21-b02
+
+### v26.12.21-b02
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Phân biệt dữ liệu có sẵn, thông tin suy ra từ phương pháp và các ô kiểm kê điền sau khi xuất.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Bảng tổng hợp cho biết số chuẩn chưa ghi nhận lượng tồn hoặc có lượng không hợp lệ.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Không chuyển lượng tồn chưa ghi nhận thành số 0 hoặc tính chênh lệch kiểm kê khi thiếu dữ liệu.
+- Cảnh báo hạn dùng và đơn vị theo dữ liệu thực tế của chất chuẩn.
 
 ### v26.12.21-b01
 

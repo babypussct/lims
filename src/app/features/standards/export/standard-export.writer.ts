@@ -120,7 +120,7 @@ function assignCellValue(
       const systemCol = colLetterByKey.get('current_amount');
       if (actualCol && systemCol) {
         excelCell.value = {
-          formula: `IF(ISBLANK(${actualCol}${excelRowNumber}),"",${actualCol}${excelRowNumber}-${systemCol}${excelRowNumber})`,
+          formula: `IF(OR(NOT(ISNUMBER(${actualCol}${excelRowNumber})),NOT(ISNUMBER(${systemCol}${excelRowNumber}))),"",${actualCol}${excelRowNumber}-${systemCol}${excelRowNumber})`,
         };
         if (cellData.numFmt) excelCell.numFmt = cellData.numFmt;
       } else {
@@ -502,8 +502,9 @@ export async function buildExcelWorkbook(prepared: StandardExportPreparedWorkboo
         ? [
             { chi: 'Tồn kho thấp (≤20%)', gia: s.lowStockCount, ...(s.lowStockCount > 0 ? { bg: 'FFEFF6FF', fg: PALETTE.summaryHeaderBg, bold: true } : {}) },
             { chi: 'Đã hết lượng sử dụng', gia: s.depletedCount },
+            { chi: 'Lượng tồn chưa ghi nhận hoặc không hợp lệ', gia: s.unknownStockCount },
             { chi: 'Thiếu liên kết CoA', gia: s.missingCoaCount },
-            { chi: 'Tổng tồn quy đổi theo từng đơn vị', gia: formatStockSummary(s.stockByUnit) },
+            { chi: 'Tổng tồn theo từng đơn vị (dữ liệu hợp lệ)', gia: s.unknownStockCount === s.exportedPrimaryCount && s.exportedPrimaryCount > 0 ? 'Chưa ghi nhận' : formatStockSummary(s.stockByUnit) },
           ]
         : []),
       { chi: '', gia: '' },

@@ -4,7 +4,7 @@ import { parseIsoDateParts } from '../../../shared/utils/date-only';
 import { parseStandardDate } from '../../../shared/utils/standard-fefo';
 import { buildStandardQrPayload } from '../../../shared/utils/standard-qr';
 import { formatNum } from '../../../shared/utils/utils';
-import { detailStandardStatus, readStandardText, standardStockPercentage } from '../standard-detail.utils';
+import { detailStandardStatus, parseStandardAmount, readStandardText, standardStockPercentage, standardTextList } from '../standard-detail.utils';
 import { STANDARD_IMPORT_CANONICAL_HEADERS } from '../services/standard-import.utils';
 import { formatMethodOptionLabel } from '../services/standard-tag.utils';
 import {
@@ -119,8 +119,8 @@ function amountForExport(
   unit: string | undefined,
   reimportMode: boolean
 ): StandardExportCellData {
-  const num = Number(amount);
-  if (!Number.isFinite(num)) return { type: 'text', value: '', displayText: '' };
+  const num = parseStandardAmount(amount);
+  if (num === null || num < 0) return { type: 'text', value: '', displayText: '' };
   const cleanUnit = readStandardText(unit);
   if (reimportMode && cleanUnit) {
     const combined = `${num} ${cleanUnit}`;
@@ -141,7 +141,7 @@ function dateCell(iso: string | undefined): StandardExportCellData {
 }
 
 function resolveTagOptions(item: ReferenceStandard, ctx: StandardExportColumnContext): StandardTagOption[] {
-  return (item.sop_tags || []).map(key => ctx.resolveTag(key));
+  return standardTextList(item.sop_tags).map(key => ctx.resolveTag(key));
 }
 
 export const STANDARD_EXPORT_COLUMNS: readonly StandardExportColumnDef[] = [
@@ -491,7 +491,7 @@ export const STANDARD_EXPORT_COLUMNS: readonly StandardExportColumnDef[] = [
   {
     key: 'devices',
     group: 'method',
-    defaultHeader: 'Thiết bị',
+    defaultHeader: 'Thiết bị theo phương pháp',
     width: 20,
     align: 'left',
     auditSafe: false,
@@ -500,7 +500,7 @@ export const STANDARD_EXPORT_COLUMNS: readonly StandardExportColumnDef[] = [
   {
     key: 'source_labs',
     group: 'method',
-    defaultHeader: 'Phòng thí nghiệm',
+    defaultHeader: 'Phòng PTN theo phương pháp',
     width: 18,
     align: 'left',
     auditSafe: false,
@@ -512,7 +512,7 @@ export const STANDARD_EXPORT_COLUMNS: readonly StandardExportColumnDef[] = [
   {
     key: 'source_decisions',
     group: 'method',
-    defaultHeader: 'Quyết định công nhận',
+    defaultHeader: 'Quyết định theo phương pháp',
     width: 24,
     align: 'left',
     auditSafe: false,

@@ -386,6 +386,9 @@ const MANDATORY_REIMPORT_KEYS = new Set(['internal_id', 'name', 'initial_amount'
                 }
 
                 @if (activeTab() === 'columns') {
+                  <p class="text-xs text-slate-500 dark:text-slate-400">
+                    Dữ liệu chưa ghi nhận được để trống. Thiết bị, phòng PTN và quyết định được suy ra từ nhãn phương pháp; các cột kiểm kê và cột trống dùng để điền sau khi xuất.
+                  </p>
                   @if (isReimportMode()) {
                     <div class="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-xs font-semibold text-amber-800 dark:text-amber-200">
                       <i class="fa-solid fa-lock mr-1.5"></i>
