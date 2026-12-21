@@ -754,8 +754,9 @@ describe('standards shared UI primitive integration', () => {
     const importDataModal = read('./components/standards-import-data-modal.component.ts');
     const importPreviewModals = read('./components/standards-import-modal.component.ts');
     const dataCleanupModal = read('./components/standards-data-cleanup-modal.component.ts');
+    const exportModal = read('./components/standards-export-modal.component.ts');
 
-    for (const modal of [historyModal, bulkTagModal, tagManagerModal, purchaseModal, formModal, assignModal, backfillModal, printModal, internalIdSyncModal, hiddenCodeRecallModal, bulkCoaModal, importDataModal, importPreviewModals, dataCleanupModal]) {
+    for (const modal of [historyModal, bulkTagModal, tagManagerModal, purchaseModal, formModal, assignModal, backfillModal, printModal, internalIdSyncModal, hiddenCodeRecallModal, bulkCoaModal, importDataModal, importPreviewModals, dataCleanupModal, exportModal]) {
       assert.match(modal, /AppModalShellComponent/);
       assert.match(modal, /<app-modal-shell\b/);
       assert.doesNotMatch(modal, /class="[^"]*fixed inset-0/);
@@ -812,6 +813,12 @@ describe('standards shared UI primitive integration', () => {
     assert.match(dataCleanupModal, /\[closeDisabled\]="isProcessing\(\) \|\| undoingBatchId\(\) !== null"/);
     assert.match(dataCleanupModal, /modalFooter/);
     assert.match(dataCleanupModal, /Lịch sử chuẩn hóa & hoàn tác/);
+    assert.match(exportModal, /title="Xuất Excel chất chuẩn"/);
+    assert.match(exportModal, /size="xl"/);
+    assert.match(exportModal, /\[closeOnBackdrop\]="!isExporting\(\)"/);
+    assert.match(exportModal, /\[closeDisabled\]="isExporting\(\)"/);
+    assert.match(exportModal, /modalFooter/);
+    assert.match(exportModal, /AppButtonComponent/);
   });
 });
 

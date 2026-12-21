@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, inject, signal, computed, OnInit, OnDestroy, effect } from '@angular/core';
-import { CommonModule, DatePipe } from '@angular/common';
+import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { Router } from '@angular/router';
@@ -41,7 +41,9 @@ import { StandardsDataCleanupModalComponent } from './components/standards-data-
 import { StandardsBackfillModalComponent, BackfillData } from './components/standards-backfill-modal.component';
 import { StandardsBulkTagModalComponent } from './components/standards-bulk-tag-modal.component';
 import { StandardsTagManagerModalComponent } from './components/standards-tag-manager-modal.component';
-import { ExportModalComponent } from '../../shared/components/export-modal/export-modal.component';
+import { StandardsExportModalComponent } from './components/standards-export-modal.component';
+import { StandardExportPreparedWorkbook } from './export/standard-export.types';
+import { downloadPreparedStandardExport } from './export/standard-export.writer';
 import { readStandardText } from './standard-detail.utils';
 import { StandardTagCatalogService } from './services/standard-tag-catalog.service';
 import { StandardBulkTagMode, formatMethodOptionLabel, summarizeStockByUnit, StockSummaryResult } from './services/standard-tag.utils';
@@ -50,8 +52,7 @@ type StandardAuditSort = 'name_asc' | 'name_desc' | 'expiry_asc' | 'expiry_desc'
 @Component({
   selector: 'app-standards',
   standalone: true,
-  imports: [CommonModule, FormsModule, StandardsFormModalComponent, StandardsPrintModalComponent, StandardsImportDataModalComponent, StandardsImportUsageModalComponent, StandardsHistoryModalComponent, StandardsPurchaseModalComponent, StandardsBulkCoaModalComponent, StandardsToolbarComponent, StandardsInternalIdSyncModalComponent, StandardsHiddenCodeRecallModalComponent, StandardsDuplicateCodeReconciliationModalComponent, StandardsFilterComponent, StandardsListViewComponent, StandardsGridViewComponent, StandardsAssignModalComponent, StandardsDataCleanupModalComponent, StandardsBackfillModalComponent, StandardsBulkTagModalComponent, StandardsTagManagerModalComponent, ExportModalComponent],
-  providers: [DatePipe],
+  imports: [CommonModule, FormsModule, StandardsFormModalComponent, StandardsPrintModalComponent, StandardsImportDataModalComponent, StandardsImportUsageModalComponent, StandardsHistoryModalComponent, StandardsPurchaseModalComponent, StandardsBulkCoaModalComponent, StandardsToolbarComponent, StandardsInternalIdSyncModalComponent, StandardsHiddenCodeRecallModalComponent, StandardsDuplicateCodeReconciliationModalComponent, StandardsFilterComponent, StandardsListViewComponent, StandardsGridViewComponent, StandardsAssignModalComponent, StandardsDataCleanupModalComponent, StandardsBackfillModalComponent, StandardsBulkTagModalComponent, StandardsTagManagerModalComponent, StandardsExportModalComponent],
   templateUrl: './standards.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush
 })
@@ -68,7 +69,6 @@ export class StandardsComponent implements OnInit, OnDestroy {
   printService = inject(PrintService);
   progressService = inject(ProgressService);
   tagCatalog = inject(StandardTagCatalogService);
-  datePipe = inject(DatePipe);
   Math = Math;
   isLoading = signal(true);
   quickUploadStdId = signal<string>(''); // Track which std is being quick-uploaded
@@ -102,8 +102,6 @@ export class StandardsComponent implements OnInit, OnDestroy {
 
   // --- Export State ---
   showExportModal = signal(false);
-  exportType = signal<'full' | 'expiry'>('full');
-  exportDataSource = signal<'selected' | 'filtered'>('filtered');
   isExporting = signal(false);
   exportCompleted = signal(false);
 
@@ -332,42 +330,35 @@ export class StandardsComponent implements OnInit, OnDestroy {
     return sortStandardsByFefo(getSameStandardLots(sel, this.allStandards(), false));
   });
 
-  /** Du lieu thuc te se xuat: cac chuan da chon (neu co) hoac toan bo filteredItems */
-  exportItems = computed(() => {
-    let items = this.filteredItems();
-    if (this.exportDataSource() === 'selected' && this.selectedIds().size > 0) {
-      items = items.filter(item => this.selectedIds().has(item.id));
-    }
-    if (this.exportType() === 'expiry') {
-      items = items.filter(item => !!item.expiry_date);
-    }
-    return items;
+  /** Các chuẩn đang được tick chọn để truyền vào trình cấu hình xuất Excel. */
+  selectedExportItems = computed(() => {
+    const ids = this.selectedIds();
+    if (ids.size === 0) return [];
+    return this.allStandards().filter(
+      item => !item._isDeleted && (item.status as any) !== 'DELETED' && ids.has(item.id)
+    );
   });
 
-  /** Mo ta ngan bo loc dang ap dung - hien thi trong modal header */
-  exportSubtitle = computed(() => {
-    const src = this.exportDataSource();
-    const cnt = src === 'selected' ? this.selectedIds().size : this.filteredItems().length;
+  /** Mô tả ngắn bộ lọc đang áp dụng trên danh sách chuẩn. */
+  exportFilterSummary = computed(() => {
+    const parts: string[] = [];
     const filter = this.activeWidgetFilter();
-    const search = this.searchTerm();
     const filterLabels: Record<string, string> = {
       expired: 'Đã hết hạn',
       expiring_soon: 'Sắp hết hạn 30 ngày',
       expiring_3months: 'Sắp hết hạn 3 tháng tới',
       low_stock: 'Tồn kho thấp',
     };
-    let desc = src === 'selected' ? `${cnt} chuẩn đã chọn` : `${cnt} kết quả`;
-    if (filter !== 'all') desc += ` · Lọc: ${filterLabels[filter] || filter}`;
-    if (search) desc += ` · Tìm: “${search}”`;
-    return desc;
-  });
-
-  /** So nhom chuan co it nhat 1 chuan thay the trong kho - hien thi trong modal footer */
-  exportGroupCount = computed(() => {
-    const items = this.exportItems();
-    if (items.length === 0) return 0;
-    const allStds = this.allStandards();
-    return items.filter(item => this.hasRelatedStandards(item, allStds)).length;
+    if (filter !== 'all') parts.push(`Lọc: ${filterLabels[filter] || filter}`);
+    const methodKey = this.activeMethodTagFilter();
+    if (methodKey) {
+      parts.push(`Phương pháp: ${formatMethodOptionLabel(this.tagCatalog.resolveTag(methodKey))}`);
+    } else if (this.activeDeviceFilter() !== 'all') {
+      parts.push(`Thiết bị: ${this.activeDeviceFilter()}`);
+    }
+    const search = this.searchTerm().trim();
+    if (search) parts.push(`Tìm: “${search}”`);
+    return parts.length > 0 ? parts.join(' · ') : 'Đang hiển thị theo bộ lọc hiện tại';
   });
 
   // Import Preview State
@@ -1182,304 +1173,25 @@ export class StandardsComponent implements OnInit, OnDestroy {
   // --- EXPORT EXCEL ---
 
   openExportModal() {
-      this.exportDataSource.set(this.selectedIds().size > 0 ? 'selected' : 'filtered');
-      this.exportType.set('full');
       this.exportCompleted.set(false);
       this.showExportModal.set(true);
   }
 
-  async runExport() {
-      const items = this.exportItems();
-      if (items.length === 0) {
-          this.toast.show('Không có dữ liệu để xuất.', 'info');
+  async runExport(prepared: StandardExportPreparedWorkbook) {
+      if (prepared.rows.length === 0 || prepared.columns.length === 0) {
+          this.toast.show('Không có dữ liệu hoặc cột để xuất.', 'info');
           return;
       }
       this.isExporting.set(true);
       this.exportCompleted.set(false);
 
       try {
-          const ExcelJSModule = await import('exceljs');
-          const Workbook = ExcelJSModule.Workbook || (ExcelJSModule as any).default.Workbook;
-          const wb = new Workbook();
-          wb.creator = 'LIMS System';
-          wb.created = new Date();
-
-          const isExpiry = this.exportType() === 'expiry';
-          const today = new Date();
-          const todayMs = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
-          const thirtyDaysMs = todayMs + 30 * 86400000;
-          const ninetyDaysMs = todayMs + 90 * 86400000;
-
-          const C = {
-              headerBg: 'FF3730A3', headerFg: 'FFFFFFFF',
-              primaryBg: 'FFEEF2FF', primaryFg: 'FF1E1B4B', primaryBorder: 'FF4F46E5',
-              replaceBg: 'FFFEFCE8', replaceFg: 'FF92400E', replaceBorder: 'FFF59E0B',
-              depletedBg: 'FFF3F4F6', depletedFg: 'FF9CA3AF', depletedBorder: 'FF9CA3AF',
-              expiredBg: 'FFFEE2E2', expiredFg: 'FFB91C1C',
-              soonBg: 'FFFFF7ED', soonFg: 'FFC2410C',
-              m3Bg: 'FFFEFCE8', m3Fg: 'FFA16207',
-              sepBg: 'FFF1F5F9', border: 'FFE2E8F0',
-          };
-
-          const getExpiryCat = (d?: string): 'expired' | 'soon' | 'm3' | null => {
-              if (!d) return null;
-              const ms = new Date(d).getTime();
-              if (ms < todayMs) return 'expired';
-              if (ms <= thirtyDaysMs) return 'soon';
-              if (ms <= ninetyDaysMs) return 'm3';
-              return null;
-          };
-          const getPrimaryBg = (cat: ReturnType<typeof getExpiryCat>) =>
-              cat === 'expired' ? C.expiredBg : cat === 'soon' ? C.soonBg : cat === 'm3' ? C.m3Bg : C.primaryBg;
-          const getPrimaryFg = (cat: ReturnType<typeof getExpiryCat>) =>
-              cat === 'expired' ? C.expiredFg : cat === 'soon' ? C.soonFg : cat === 'm3' ? C.m3Fg : C.primaryFg;
-          const getDaysLeft = (d?: string): string =>
-              d ? Math.ceil((new Date(d).getTime() - todayMs) / 86400000).toString() : '';
-          const getExpiryLabel = (d?: string): string => {
-              if (!d) return '';
-              const ms = new Date(d).getTime();
-              if (ms < todayMs) return 'Da het han';
-              if (ms <= thirtyDaysMs) return 'Sap het han (30 ngay)';
-              if (ms <= ninetyDaysMs) return 'Sap het han (3 thang)';
-              return 'Con han';
-          };
-
-          const ws = wb.addWorksheet(
-              isExpiry ? 'Bao cao han dung' : 'Danh sach chuan',
-              { views: [{ state: 'frozen', ySplit: 1 }] }
-          );
-
-          if (isExpiry) {
-              ws.columns = [
-                  { header: 'STT',           key: 'stt',     width: 6  },
-                  { header: 'Phan loai',     key: 'pl',      width: 17 },
-                  { header: 'Ma quan ly',    key: 'mql',     width: 14 },
-                  { header: 'Ten chuan',     key: 'ten',     width: 32 },
-                  { header: 'Phuong phap',   key: 'methods', width: 28 },
-                  { header: 'Thiet bi',      key: 'devices', width: 20 },
-                  { header: 'Phong thi nghiem', key: 'lab', width: 18 },
-                  { header: 'Quyet dinh',     key: 'decision', width: 24 },
-                  { header: 'So lo',         key: 'lot',     width: 14 },
-                  { header: 'Hang san xuat', key: 'hang',    width: 22 },
-                  { header: 'Ma Catalog',    key: 'catalog', width: 16 },
-                  { header: 'Luong con lai', key: 'luong',   width: 14 },
-                  { header: 'Don vi',        key: 'dv',      width: 9  },
-                  { header: 'Han su dung',   key: 'han',     width: 14 },
-                  { header: 'Con lai ngay',  key: 'ngay',    width: 15 },
-                  { header: 'Trang thai han',key: 'tt',      width: 24 },
-                  { header: 'Vi tri luu tru',key: 'vt',      width: 16 },
-                  { header: 'Dieu kien BQ',  key: 'dk',      width: 20 },
-              ];
-          } else {
-              ws.columns = [
-                  { header: 'STT',           key: 'stt',      width: 6  },
-                  { header: 'Phan loai',     key: 'pl',       width: 17 },
-                  { header: 'Ma quan ly',    key: 'mql',      width: 14 },
-                  { header: 'Ten chuan',     key: 'ten',      width: 32 },
-                  { header: 'Phuong phap',   key: 'methods',  width: 28 },
-                  { header: 'Thiet bi',      key: 'devices',  width: 20 },
-                  { header: 'Phong thi nghiem', key: 'lab', width: 18 },
-                  { header: 'Quyet dinh',     key: 'decision', width: 24 },
-                  { header: 'Ten hoa hoc',   key: 'tenhh',    width: 28 },
-                  { header: 'So CAS',        key: 'cas',      width: 14 },
-                  { header: 'Ma Catalog',    key: 'catalog',  width: 16 },
-                  { header: 'So lo',         key: 'lot',      width: 14 },
-                  { header: 'Do tinh khiet', key: 'dtk',      width: 14 },
-                  { header: 'Hang san xuat', key: 'hang',     width: 22 },
-                  { header: 'Quy cach',      key: 'qc',       width: 13 },
-                  { header: 'Luong ban dau', key: 'luongbd',  width: 15 },
-                  { header: 'Luong con lai', key: 'luong',    width: 15 },
-                  { header: 'Don vi',        key: 'dv',       width: 9  },
-                  { header: 'Ngay nhan',     key: 'ngaynhan', width: 13 },
-                  { header: 'Han su dung',   key: 'han',      width: 14 },
-                  { header: 'Ngay mo nap',   key: 'ngaymo',   width: 14 },
-                  { header: 'Vi tri luu tru',key: 'vt',       width: 16 },
-                  { header: 'Dieu kien BQ',  key: 'dk',       width: 20 },
-                  { header: 'Trang thai',    key: 'status',   width: 14 },
-                  { header: 'Link CoA',      key: 'coa',      width: 32 },
-                  { header: 'So hop dong',   key: 'hopd',     width: 15 },
-              ];
-          }
-
-          const headerRow = ws.getRow(1);
-          headerRow.height = 32;
-          for (let ci = 1; ci <= ws.columnCount; ci++) {
-              const cell = headerRow.getCell(ci);
-              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: C.headerBg } };
-              cell.font = { color: { argb: C.headerFg }, bold: true, size: 10.5 };
-              cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: false };
-              cell.border = {
-                  bottom: { style: 'medium', color: { argb: 'FF1E1B4B' } },
-                  right:  { style: 'thin',   color: { argb: 'FF4338CA' } },
-              };
-          }
-
-          const applyRowStyle = (
-              row: any,
-              type: 'primary' | 'replacement' | 'depleted',
-              expCat: ReturnType<typeof getExpiryCat>
-          ) => {
-              const bg      = type === 'primary'     ? getPrimaryBg(expCat) : type === 'replacement' ? C.replaceBg     : C.depletedBg;
-              const fg      = type === 'primary'     ? getPrimaryFg(expCat) : type === 'replacement' ? C.replaceFg     : C.depletedFg;
-              const lBorder = type === 'primary'     ? C.primaryBorder      : type === 'replacement' ? C.replaceBorder : C.depletedBorder;
-              row.height = type === 'primary' ? 20 : 18;
-              for (let ci = 1; ci <= ws.columnCount; ci++) {
-                  const cell = row.getCell(ci);
-                  cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
-                  cell.font = { color: { argb: fg }, bold: type === 'primary', italic: type === 'depleted', size: 10 };
-                  cell.border = {
-                      left:   ci === 1 ? { style: 'thick', color: { argb: lBorder } } : { style: 'thin', color: { argb: C.border } },
-                      right:  { style: 'thin', color: { argb: C.border } },
-                      bottom: { style: 'thin', color: { argb: C.border } },
-                  };
-                  cell.alignment = { vertical: 'middle', wrapText: false };
-              }
-              if (expCat && type !== 'depleted') {
-                  const expFg = expCat === 'expired' ? C.expiredFg : expCat === 'soon' ? C.soonFg : C.m3Fg;
-                  const hanCell = row.getCell('han');
-                  hanCell.font = { color: { argb: expFg }, bold: true, size: 10 };
-              }
-              if (type === 'depleted') {
-                  const luongCell = row.getCell('luong');
-                  luongCell.font = { color: { argb: C.depletedFg }, italic: true, strike: true, size: 10 };
-              }
-          };
-
-          const groups = this.buildExportGroups(items);
-          let stt = 1;
-
-          const buildRowData = (item: any, label: string, sttVal: number | string): Record<string, any> => {
-              const methodLabels = (item.sop_tags || [])
-                  .map((key: string) => formatMethodOptionLabel(this.tagCatalog.resolveTag(key)))
-                  .join(', ');
-              const methodOptions: StandardTagOption[] = (item.sop_tags || []).map((key: string) => this.tagCatalog.resolveTag(key));
-              const sourceLabs = [...new Set(methodOptions.map(option => option.sourceLabCode).filter(Boolean))].join(', ');
-              const sourceDecisions = [...new Set(methodOptions.map(option => option.sourceDecision).filter(Boolean))].join(', ');
-              const deviceLabels = this.tagCatalog.deriveDeviceCodes(item.sop_tags).join(', ');
-              if (isExpiry) {
-                  return {
-                      stt: sttVal, pl: label,
-                      mql: item.internal_id || '', ten: item.name,
-                      methods: methodLabels, devices: deviceLabels, lab: sourceLabs, decision: sourceDecisions,
-                      lot: item.lot_number || '', hang: item.manufacturer || '',
-                      catalog: item.product_code || '',
-                      luong: item.current_amount, dv: item.unit,
-                      han: item.expiry_date || '',
-                      ngay: getDaysLeft(item.expiry_date),
-                      tt: getExpiryLabel(item.expiry_date),
-                      vt: item.location || '', dk: item.storage_condition || '',
-                  };
-              }
-              return {
-                  stt: sttVal, pl: label,
-                  mql: item.internal_id || '', ten: item.name,
-                  methods: methodLabels, devices: deviceLabels, lab: sourceLabs, decision: sourceDecisions,
-                  tenhh: item.chemical_name || '', cas: item.cas_number || '',
-                  catalog: item.product_code || '', lot: item.lot_number || '',
-                  dtk: item.purity || '', hang: item.manufacturer || '',
-                  qc: item.pack_size || '',
-                  luongbd: item.initial_amount, luong: item.current_amount,
-                  dv: item.unit, ngaynhan: item.received_date || '',
-                  han: item.expiry_date || '', ngaymo: item.date_opened || '',
-                  vt: item.location || '', dk: item.storage_condition || '',
-                  status: item.status || '', coa: item.certificate_ref || '',
-                  hopd: item.contract_ref || '',
-              };
-          };
-
-          for (const group of groups) {
-              const p = group.primary;
-              const pCat = getExpiryCat(p.expiry_date);
-              const pRow = ws.addRow(buildRowData(p, 'CO DINH', stt++));
-              applyRowStyle(pRow, 'primary', pCat);
-              for (const rep of group.replacements) {
-                  const isDepleted = rep.status === 'DEPLETED' || rep.current_amount <= 0;
-                  const rCat = isDepleted ? null : getExpiryCat(rep.expiry_date);
-                  const rRow = ws.addRow(buildRowData(rep, isDepleted ? '  Het hang' : '  Thay the', ''));
-                  applyRowStyle(rRow, isDepleted ? 'depleted' : 'replacement', rCat);
-              }
-              const sep = ws.addRow({});
-              sep.height = 5;
-              for (let ci = 1; ci <= ws.columnCount; ci++) {
-                  sep.getCell(ci).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: C.sepBg } };
-              }
-          }
-
-          // Sheet 2: Tong hop
-          const ws2 = wb.addWorksheet('Tong hop');
-          ws2.columns = [
-              { header: 'Chi tieu', key: 'chi', width: 44 },
-              { header: 'Gia tri',  key: 'gia', width: 25 },
-          ];
-          const h2 = ws2.getRow(1);
-          h2.height = 30;
-          for (let ci = 1; ci <= 2; ci++) {
-              const cell = h2.getCell(ci);
-              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1D4ED8' } };
-              cell.font = { color: { argb: 'FFFFFFFF' }, bold: true, size: 11 };
-              cell.alignment = { vertical: 'middle', horizontal: 'center' };
-          }
-
-          const allFiltered = this.filteredItems();
-          const groupsWithRep = groups.filter(g => g.replacements.length > 0).length;
-          let sumExpired = 0, sumSoon = 0, sum3m = 0, sumLow = 0;
-          const thisMonthStart = new Date(today.getFullYear(), today.getMonth(), 1).getTime();
-          const threeMonthsEnd = new Date(today.getFullYear(), today.getMonth() + 4, 1).getTime();
-          allFiltered.forEach(item => {
-              if ((item.current_amount / (item.initial_amount || 1)) <= 0.2) sumLow++;
-              if (item.expiry_date) {
-                  const d = new Date(item.expiry_date).getTime();
-                  if (d < todayMs) sumExpired++;
-                  else if (d <= thirtyDaysMs) sumSoon++;
-                  if (d >= thisMonthStart && d < threeMonthsEnd) sum3m++;
-              }
-          });
-
-          const summaryDefs: { chi: string; gia: string | number; bg?: string; fg?: string; bold?: boolean }[] = [
-              { chi: 'Tong so chuan trong danh sach loc',   gia: allFiltered.length },
-              { chi: 'So chuan xuat trong bao cao nay',     gia: items.length, bold: true },
-              { chi: 'So nhom co chuan thay the trong kho', gia: groupsWithRep, bg: 'FFEEF2FF', fg: 'FF3730A3', bold: true },
-              { chi: '', gia: '' },
-              { chi: 'Da het han',                gia: sumExpired, ...(sumExpired > 0 ? { bg: 'FFFEE2E2', fg: 'FFB91C1C', bold: true } : {}) },
-              { chi: 'Sap het han (30 ngay toi)', gia: sumSoon,    ...(sumSoon    > 0 ? { bg: 'FFFFF7ED', fg: 'FFC2410C', bold: true } : {}) },
-              { chi: 'Sap het han (3 thang toi)', gia: sum3m,      ...(sum3m      > 0 ? { bg: 'FFFEFCE8', fg: 'FFA16207', bold: true } : {}) },
-              { chi: 'Ton kho thap (<=20%)',       gia: sumLow,     ...(sumLow     > 0 ? { bg: 'FFEFF6FF', fg: 'FF1D4ED8', bold: true } : {}) },
-              { chi: '', gia: '' },
-              { chi: 'Ngay xuat bao cao', gia: this.datePipe.transform(Date.now(), 'dd/MM/yyyy HH:mm') || '' },
-              { chi: 'Bo loc / Ghi chu',  gia: this.exportSubtitle() },
-          ];
-
-          summaryDefs.forEach((data, idx) => {
-              const row = ws2.addRow({ chi: data.chi, gia: data.gia });
-              row.height = data.chi === '' ? 8 : 22;
-              const bg = data.bg || (idx % 2 === 0 ? 'FFF8FAFC' : 'FFFFFFFF');
-              for (let ci = 1; ci <= 2; ci++) {
-                  const cell = row.getCell(ci);
-                  cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
-                  cell.font = { bold: data.bold || false, color: { argb: data.fg || 'FF1E293B' }, size: 10.5 };
-                  cell.border = { bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } } };
-                  cell.alignment = { vertical: 'middle', horizontal: ci === 1 ? 'left' : 'center', indent: ci === 1 ? 1 : 0 };
-              }
-          });
-
-          // Download
-          const buffer = await (wb.xlsx as any).writeBuffer();
-          const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-          const url = URL.createObjectURL(blob);
-          const link = document.createElement('a');
-          link.href = url;
-          link.download = `ChuanDoiChieu_${isExpiry ? 'HanDung' : 'DanhSach'}_${this.datePipe.transform(Date.now(), 'yyyyMMdd_HHmm')}.xlsx`;
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
-          URL.revokeObjectURL(url);
-
+          const fileName = await downloadPreparedStandardExport(prepared);
           this.exportCompleted.set(true);
-          this.toast.show('Xuat tệp Excel thanh cong!', 'success');
-
+          this.toast.show(`Đã xuất tệp ${fileName} thành công!`, 'success');
       } catch (err: any) {
-          console.error('Loi xuat Excel:', err);
-          this.toast.show('Loi xuat tệp Excel: ' + (err.message || ''), 'error');
+          console.error('Lỗi xuất Excel:', err);
+          this.toast.show('Lỗi xuất tệp Excel: ' + (err?.message || err), 'error');
       } finally {
           this.isExporting.set(false);
       }
@@ -1506,48 +1218,5 @@ export class StandardsComponent implements OnInit, OnDestroy {
           if (expDate >= thisMonthStart && expDate < threeMonthsEnd) expiring3Months++;
       }
       return { expired, expiringSoon, expiring3Months, lowStock, total: data.length };
-  }
-
-  private normalizeStr(s: string): string {
-      return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-  }
-
-  private isValidMatch(v: string | null | undefined): boolean {
-      if (!v) return false;
-      const s = v.trim().toLowerCase();
-      if (!s || s === 'n/a' || s === 'na' || s === '-' || s === 'none' || s === 'null' || s.includes('cas inside') || s.includes('không có') || s.includes('khong co')) return false;
-      return true;
-  }
-
-  private hasRelatedStandards(item: ReferenceStandard, allStds: ReferenceStandard[]): boolean {
-      const norm = this.normalizeStr.bind(this);
-      return allStds.some(std => {
-          if (std.id === item.id || std._isDeleted) return false;
-          if (this.isValidMatch(item.cas_number) && item.cas_number!.trim().toLowerCase() === std.cas_number?.trim().toLowerCase()) return true;
-          if (this.isValidMatch(item.product_code) && item.product_code!.trim().toLowerCase() === std.product_code?.trim().toLowerCase()) return true;
-          if (this.isValidMatch(item.name) && norm(item.name) === norm(std.name)) return true;
-          return false;
-      });
-  }
-
-  private buildExportGroups(items: ReferenceStandard[]): { primary: ReferenceStandard; replacements: ReferenceStandard[] }[] {
-      const allStds = this.allStandards();
-      const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-      return items.map(item => {
-          const replacements = allStds.filter(std => {
-              if (std.id === item.id || std._isDeleted) return false;
-              if (this.isValidMatch(item.cas_number) && item.cas_number!.trim().toLowerCase() === std.cas_number?.trim().toLowerCase()) return true;
-              if (this.isValidMatch(item.product_code) && item.product_code!.trim().toLowerCase() === std.product_code?.trim().toLowerCase()) return true;
-              if (this.isValidMatch(item.name) && norm(item.name || '') === norm(std.name || '')) return true;
-              return false;
-          });
-          replacements.sort((a, b) => {
-              const aOk = (a.status !== 'DEPLETED' && a.current_amount > 0) ? 1 : 0;
-              const bOk = (b.status !== 'DEPLETED' && b.current_amount > 0) ? 1 : 0;
-              if (aOk !== bOk) return bOk - aOk;
-              return (a.expiry_date || '9999').localeCompare(b.expiry_date || '9999');
-          });
-          return { primary: item, replacements };
-      });
   }
 }

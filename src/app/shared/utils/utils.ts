@@ -506,7 +506,7 @@ export function getExpiryTimeLeft(dateStr: string | undefined): string {
     return `Còn ${diffDays} ngày`;
 }
 
-export function getStandardStatus(std: ReferenceStandard): { label: string, class: string } {
+export function getStandardStatus(std: ReferenceStandard, now: Date = new Date()): { label: string, class: string } {
     if (std.status === 'IN_USE') return { label: 'Đang dùng', class: 'bg-blue-50 text-blue-600 border-blue-200 dark:bg-blue-900/30 dark:text-blue-400 dark:border-blue-800/50' };
     if (std.status === 'DEPLETED' || std.current_amount <= 0) return { label: 'Sử dụng hết', class: 'bg-slate-50 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700' };
     // Guard: nếu standard đang có current_holder (đã được cấp phát), ưu tiên trạng thái Firestore thực
@@ -517,9 +517,9 @@ export function getStandardStatus(std: ReferenceStandard): { label: string, clas
     
     const exp = parseStandardDate(std.expiry_date);
     if (exp === null) return { label: 'Hạn không hợp lệ', class: 'bg-rose-50 text-rose-600 border-rose-200 dark:bg-rose-900/30 dark:text-rose-400 dark:border-rose-800/50' };
-    const today = startOfLocalDay();
+    const today = startOfLocalDay(now);
 
-    if (isStandardExpired(std.expiry_date)) return { label: 'Hết hạn SD', class: 'bg-rose-50 text-rose-600 border-rose-200 dark:bg-rose-900/30 dark:text-rose-400 dark:border-rose-800/50' };
+    if (isStandardExpired(std.expiry_date, now)) return { label: 'Hết hạn SD', class: 'bg-rose-50 text-rose-600 border-rose-200 dark:bg-rose-900/30 dark:text-rose-400 dark:border-rose-800/50' };
     
     const diffDays = (exp - today) / (1000 * 3600 * 24);
     if (diffDays < 180) return { label: 'Sắp hết hạn', class: 'bg-amber-50 text-amber-600 border-amber-200 dark:bg-amber-900/30 dark:text-amber-400 dark:border-amber-800/50' };

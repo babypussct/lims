@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ReferenceStandard } from '../../../core/models/standard.model';
 import {
+  STANDARD_IMPORT_CANONICAL_HEADERS,
   buildSafeImportMetadata,
   countAtomicStandardImportWrites,
   isActiveStandardIdentity,
@@ -265,4 +266,32 @@ test('rejects workbooks without required unambiguous headers', () => {
     () => parse([{ 'Tên chuẩn': 'A', 'Lượng còn lại': '1 mg', 'Số nhận diện': 'A1' }]),
     /Khối lượng chai/
   );
+});
+
+test('canonical export headers round-trip unambiguously through the import parser', () => {
+  const row: Record<string, unknown> = {
+    [STANDARD_IMPORT_CANONICAL_HEADERS.internal_id]: 'AC01',
+    [STANDARD_IMPORT_CANONICAL_HEADERS.name]: 'Caffeine',
+    [STANDARD_IMPORT_CANONICAL_HEADERS.chemical_name]: '1,3,7-Trimethylxanthine',
+    [STANDARD_IMPORT_CANONICAL_HEADERS.cas_number]: '58-08-2',
+    [STANDARD_IMPORT_CANONICAL_HEADERS.product_code]: 'C0750',
+    [STANDARD_IMPORT_CANONICAL_HEADERS.lot_number]: 'LOT-99',
+    [STANDARD_IMPORT_CANONICAL_HEADERS.purity]: '99.5%',
+    [STANDARD_IMPORT_CANONICAL_HEADERS.manufacturer]: 'Sigma',
+    [STANDARD_IMPORT_CANONICAL_HEADERS.pack_size]: '100 mg',
+    [STANDARD_IMPORT_CANONICAL_HEADERS.initial_amount]: '100 mg',
+    [STANDARD_IMPORT_CANONICAL_HEADERS.current_amount]: '80 mg',
+    [STANDARD_IMPORT_CANONICAL_HEADERS.location]: 'Tủ A',
+    [STANDARD_IMPORT_CANONICAL_HEADERS.storage_condition]: 'FT (-20°C)',
+    [STANDARD_IMPORT_CANONICAL_HEADERS.received_date]: '05/07/2026',
+    [STANDARD_IMPORT_CANONICAL_HEADERS.expiry_date]: '31/12/2027',
+    [STANDARD_IMPORT_CANONICAL_HEADERS.contract_ref]: 'HD-01',
+  };
+  const [item] = parse([row]);
+  assert.equal(item.isValid, true);
+  assert.equal(item.parsed.internal_id, 'AC01');
+  assert.equal(item.parsed.name, 'Caffeine');
+  assert.equal(item.parsed.initial_amount, 100);
+  assert.equal(item.parsed.current_amount, 80);
+  assert.equal(item.parsed.expiry_date, '2027-12-31');
 });

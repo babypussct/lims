@@ -1,5 +1,22 @@
 [
   {
+    "version": "v26.12.21-b01",
+    "date": "21/12/2026",
+    "title": "Tùy chỉnh xuất Excel danh mục chất chuẩn",
+    "highlights": [
+      "Cấu hình dữ liệu, cột và cách trình bày khi xuất danh mục chất chuẩn ra Excel."
+    ],
+    "features": [
+      "Chọn mẫu xuất có sẵn, lưu mẫu cá nhân và xem trước dữ liệu trước khi xuất.",
+      "Hỗ trợ biểu mẫu kiểm kê kho và mẫu xuất để chỉnh sửa, nhập lại dữ liệu."
+    ],
+    "improvements": [
+      "Bổ sung sắp xếp, bộ lọc và bảng tổng hợp phù hợp với dữ liệu được chọn."
+    ],
+    "fixes": [],
+    "releaseOrder": 26122100001
+  },
+  {
     "version": "v26.12.19-b04",
     "date": "19/12/2026",
     "title": "Đồng bộ đầy đủ hồ sơ QC Spike cũ và tăng tốc đối chiếu nguồn",

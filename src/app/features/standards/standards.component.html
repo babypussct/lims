@@ -310,90 +310,19 @@
       <!-- EXPORT EXCEL MODAL -->
       @if (showExportModal()) {
         @defer {
-          <app-export-modal
-            title="Xuất danh sách chất chuẩn"
-            iconClass="fa-solid fa-file-excel"
-            submitButtonText="Xuất tệp"
-            [subtitle]="exportSubtitle()"
-            [footerText]="exportItems().length + ' chuẩn sẽ được xuất' + (exportGroupCount() > 0 ? ' - ' + exportGroupCount() + ' nhóm có chuẩn thay thế' : '') + ' - 2 trang tính: ' + (exportType() === 'expiry' ? 'Báo cáo' : 'Chi tiết') + ' + Tổng hợp'"
+          <app-standards-export-modal
+            [isOpen]="showExportModal()"
+            [selectedItems]="selectedExportItems()"
+            [filteredItems]="filteredItems()"
+            [allStandards]="allStandards()"
+            [filterDescription]="exportFilterSummary()"
+            [exportedBy]="auth.currentUser()?.displayName || auth.currentUser()?.email || ''"
+            [auditMode]="isAuditMode()"
             [isExporting]="isExporting()"
-            [isCompleted]="exportCompleted()"
-            [isSubmitDisabled]="exportItems().length === 0"
-            (close)="showExportModal.set(false)"
-            (execute)="runExport()">
-
-          <div class="px-5 pb-5 space-y-3 mt-4">
-
-            <!-- Data source selector -->
-            @if (selectedIds().size > 0) {
-              <div class="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-2xl p-3 space-y-2">
-                <div class="text-[10px] font-black text-amber-700 dark:text-amber-400 uppercase tracking-wider">
-                  <i class="fa-solid fa-triangle-exclamation mr-1"></i>
-                  Bạn đang có {{ selectedIds().size }} chuẩn được tick. Xuất từ đâu?
-                </div>
-                <div class="flex gap-2">
-                  <button (click)="exportDataSource.set('selected'); exportCompleted.set(false)"
-                    class="flex-1 py-2 rounded-xl text-[11px] font-black transition border"
-                    [class]="exportDataSource() === 'selected'
-                      ? 'bg-amber-500 text-white border-amber-500'
-                      : 'bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-600 hover:border-amber-300'">
-                    <i class="fa-solid fa-check-square mr-1"></i> {{ selectedIds().size }} chuẩn đã chọn
-                  </button>
-                  <button (click)="exportDataSource.set('filtered'); exportCompleted.set(false)"
-                    class="flex-1 py-2 rounded-xl text-[11px] font-black transition border"
-                    [class]="exportDataSource() === 'filtered'
-                      ? 'bg-fuchsia-500 text-white border-fuchsia-500'
-                      : 'bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-600 hover:border-fuchsia-300'">
-                    <i class="fa-solid fa-filter mr-1"></i> {{ filteredItems().length }} kết quả đang lọc
-                  </button>
-                </div>
-              </div>
-            }
-
-            <!-- Kiểu xuất 1: Danh sách đầy đủ -->
-            <div class="border rounded-2xl overflow-hidden transition-all"
-              [class]="exportType() === 'full'
-                ? 'border-fuchsia-200 bg-fuchsia-50/30 dark:border-fuchsia-800 dark:bg-fuchsia-900/20'
-                : 'border-slate-100 dark:border-slate-700'">
-              <button (click)="exportType.set('full'); exportCompleted.set(false)" [disabled]="isExporting()"
-                class="w-full flex items-center gap-3.5 p-4 cursor-pointer hover:bg-slate-50/50 dark:hover:bg-slate-700/20 transition text-left">
-                <div class="w-9 h-9 rounded-xl flex items-center justify-center text-sm shrink-0 shadow-sm"
-                  [class]="exportType() === 'full' ? 'bg-fuchsia-500 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-400'">
-                  <i class="fa-solid fa-table"></i>
-                </div>
-                <div class="flex-1">
-                  <div class="text-sm font-black dark:text-slate-200" [class.text-fuchsia-700]="exportType() === 'full'">1. Danh Sách Đầy Đủ</div>
-                  <div class="text-[11px] text-slate-500">22 cột: mã, tên, số lô, tồn kho, hạn dùng, CoA, hãng sản xuất...</div>
-                </div>
-              </button>
-            </div>
-
-            <!-- Kiểu xuất 2: Báo cáo hạn dùng -->
-            <div class="border rounded-2xl overflow-hidden transition-all"
-              [class]="exportType() === 'expiry'
-                ? 'border-rose-200 bg-rose-50/30 dark:border-rose-800 dark:bg-rose-900/20'
-                : 'border-slate-100 dark:border-slate-700'">
-              <button (click)="exportType.set('expiry'); exportCompleted.set(false)" [disabled]="isExporting()"
-                class="w-full flex items-center gap-3.5 p-4 cursor-pointer hover:bg-slate-50/50 dark:hover:bg-slate-700/20 transition text-left">
-                <div class="w-9 h-9 rounded-xl flex items-center justify-center text-sm shrink-0 shadow-sm"
-                  [class]="exportType() === 'expiry' ? 'bg-rose-500 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-400'">
-                  <i class="fa-solid fa-calendar-xmark"></i>
-                </div>
-                <div class="flex-1">
-                  <div class="text-sm font-black dark:text-slate-200" [class.text-rose-700]="exportType() === 'expiry'">2. Báo Cáo Hạn Dùng</div>
-                  <div class="text-[11px] text-slate-500">Chỉ Chuẩn Có Hạn Dùng - Kèm Cột "Còn Lại (Ngày)" và Trạng Thái Hạn</div>
-                </div>
-              </button>
-            </div>
-
-            <!-- Info note -->
-            <div class="text-[10px] text-slate-400 dark:text-slate-500 px-1 flex items-start gap-1.5">
-              <i class="fa-solid fa-circle-info mt-0.5 shrink-0"></i>
-              <span>Tệp Excel gồm <b>2 trang tính</b>: {{ exportType() === 'expiry' ? 'Báo cáo hạn dùng' : 'Chi tiết' }} + Tổng hợp. Hàng tiêu đề được cố định khi cuộn. Màu sắc: <span class="text-fuchsia-500 font-bold">CỐ ĐỊNH</span> - <span class="text-amber-500 font-bold">Thay thế</span> - <span class="text-gray-400 font-bold">Hết hàng</span> - <span class="text-red-400 font-bold">Hết hạn</span>.</span>
-            </div>
-
-          </div>
-          </app-export-modal>
+            [exportCompleted]="exportCompleted()"
+            (closeModal)="showExportModal.set(false)"
+            (executeExport)="runExport($event)">
+          </app-standards-export-modal>
         }
       }
 

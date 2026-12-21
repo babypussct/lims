@@ -28,7 +28,7 @@ export const STANDARD_IMPORT_MAX_ATOMIC_WRITES = 450;
  */
 export const STANDARD_IMPORT_MAX_LIFECYCLE_RULE_ACCESS_COST = 18;
 
-type ImportField =
+export type StandardImportField =
   | 'name'
   | 'chemical_name'
   | 'internal_id'
@@ -45,6 +45,8 @@ type ImportField =
   | 'cas_number'
   | 'contract_ref'
   | 'purity';
+
+type ImportField = StandardImportField;
 
 const HEADER_ALIASES: Record<ImportField, readonly string[]> = {
   name: ['tên chuẩn', 'tên chất chuẩn'],
@@ -63,6 +65,29 @@ const HEADER_ALIASES: Record<ImportField, readonly string[]> = {
   cas_number: ['cas number', 'số cas', 'cas'],
   contract_ref: ['hợp đồng', 'hợp đồng dự toán', 'dự toán'],
   purity: ['độ tinh khiết', 'purity']
+};
+
+/**
+ * Single source of truth for re-importable column headers. Every value here
+ * matches an alias in `HEADER_ALIASES` after `normalizeImportHeader`.
+ */
+export const STANDARD_IMPORT_CANONICAL_HEADERS: Readonly<Record<StandardImportField, string>> = {
+  internal_id: 'Số nhận diện',
+  name: 'Tên chuẩn',
+  chemical_name: 'Tên hóa học',
+  cas_number: 'Số CAS',
+  product_code: 'Mã số sản phẩm',
+  lot_number: 'Số lô',
+  purity: 'Độ tinh khiết',
+  manufacturer: 'Nhà sản xuất',
+  pack_size: 'Quy cách',
+  initial_amount: 'Khối lượng chai',
+  current_amount: 'Lượng còn lại',
+  location: 'Vị trí',
+  storage_condition: 'Điều kiện bảo quản',
+  received_date: 'Ngày nhận',
+  expiry_date: 'Hạn sử dụng',
+  contract_ref: 'Hợp đồng',
 };
 
 const FIELD_LABELS: Partial<Record<keyof ReferenceStandard, string>> = {

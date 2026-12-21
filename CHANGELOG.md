@@ -2,7 +2,26 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.19-b04
+## Phiên bản hiện tại: v26.12.21-b01
+
+### v26.12.21-b01
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Cấu hình dữ liệu, cột và cách trình bày khi xuất danh mục chất chuẩn ra Excel.
+
+#### ✨ Tính Năng Mới
+
+- Chọn mẫu xuất có sẵn, lưu mẫu cá nhân và xem trước dữ liệu trước khi xuất.
+- Hỗ trợ biểu mẫu kiểm kê kho và mẫu xuất để chỉnh sửa, nhập lại dữ liệu.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Bổ sung sắp xếp, bộ lọc và bảng tổng hợp phù hợp với dữ liệu được chọn.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Không có thay đổi trong nhóm này.
 
 ### v26.12.19-b04
 

@@ -63,7 +63,7 @@ export function canPurchaseDetailStandard(std: ReferenceStandard): boolean {
   return std.status === 'DEPLETED' || parseStandardAmount(std.current_amount) === 0;
 }
 
-export function detailStandardStatus(std: ReferenceStandard): ReturnType<typeof getStandardStatus> {
+export function detailStandardStatus(std: ReferenceStandard, now: Date = new Date()): ReturnType<typeof getStandardStatus> {
   const amount = parseStandardAmount(std.current_amount);
   const initial = parseStandardAmount(std.initial_amount);
   const normalized = {
@@ -75,14 +75,14 @@ export function detailStandardStatus(std: ReferenceStandard): ReturnType<typeof 
     current_request_id: readStandardText(std.current_request_id),
   };
   const unresolvedRequest = std.has_pending_request && !normalized.current_holder && !normalized.current_request_id;
-  if (std.status === 'IN_USE' || std.status === 'DEPLETED' || unresolvedRequest || amount === 0) return getStandardStatus(normalized);
+  if (std.status === 'IN_USE' || std.status === 'DEPLETED' || unresolvedRequest || amount === 0) return getStandardStatus(normalized, now);
   const neutralClass = 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300';
   if (!hasStandardAmount(std.current_amount)) return {
     label: standardAmountText(std.current_amount) === 'Chưa ghi nhận' ? 'Chưa rõ lượng' : 'Lượng không hợp lệ',
     class: neutralClass,
   };
   if (!readStandardText(std.unit)) return { label: 'Chưa rõ đơn vị', class: neutralClass };
-  return getStandardStatus(normalized);
+  return getStandardStatus(normalized, now);
 }
 
 export function standardDataIssues(std: ReferenceStandard): string[] {
