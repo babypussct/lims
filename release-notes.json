@@ -1,14 +1,11 @@
 {
-  "title": "Đảm bảo dữ liệu xuất Excel chất chuẩn chính xác",
+  "title": "Sửa lỗi mở tệp Excel chất chuẩn",
   "highlights": [
-    "Phân biệt dữ liệu có sẵn, thông tin suy ra từ phương pháp và các ô kiểm kê điền sau khi xuất."
+    "Khắc phục cảnh báo phục hồi nội dung khi mở một số tệp Excel chất chuẩn trong Microsoft Excel."
   ],
   "features": [],
-  "improvements": [
-    "Bảng tổng hợp cho biết số chuẩn chưa ghi nhận lượng tồn hoặc có lượng không hợp lệ."
-  ],
+  "improvements": [],
   "fixes": [
-    "Không chuyển lượng tồn chưa ghi nhận thành số 0 hoặc tính chênh lệch kiểm kê khi thiếu dữ liệu.",
-    "Cảnh báo hạn dùng và đơn vị theo dữ liệu thực tế của chất chuẩn."
+    "Điều chỉnh cấu trúc trang tính để giữ dữ liệu, thiết lập in và gom nhóm khi mở tệp."
   ]
 }

@@ -1,5 +1,19 @@
 [
   {
+    "version": "v26.12.21-b03",
+    "date": "21/12/2026",
+    "title": "Sửa lỗi mở tệp Excel chất chuẩn",
+    "highlights": [
+      "Khắc phục cảnh báo phục hồi nội dung khi mở một số tệp Excel chất chuẩn trong Microsoft Excel."
+    ],
+    "features": [],
+    "improvements": [],
+    "fixes": [
+      "Điều chỉnh cấu trúc trang tính để giữ dữ liệu, thiết lập in và gom nhóm khi mở tệp."
+    ],
+    "releaseOrder": 26122100003
+  },
+  {
     "version": "v26.12.21-b02",
     "date": "21/12/2026",
     "title": "Đảm bảo dữ liệu xuất Excel chất chuẩn chính xác",

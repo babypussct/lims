@@ -535,7 +535,22 @@ export async function buildExcelWorkbook(prepared: StandardExportPreparedWorkboo
 
 export async function exportWorkbookToBuffer(prepared: StandardExportPreparedWorkbook): Promise<ArrayBuffer> {
   const wb = await buildExcelWorkbook(prepared);
-  return wb.xlsx.writeBuffer();
+  const buffer = await wb.xlsx.writeBuffer();
+  // ExcelJS 4 writes pageSetUpPr before outlinePr, contrary to the OOXML
+  // worksheet schema. Excel otherwise discards the entire affected worksheet.
+  const { unzipSync, zipSync, strFromU8, strToU8 } = await import('fflate');
+  const entries = unzipSync(new Uint8Array(buffer));
+  for (const name of Object.keys(entries)) {
+    if (!/^xl\/worksheets\/sheet\d+\.xml$/.test(name)) continue;
+    const xml = strFromU8(entries[name]);
+    const corrected = xml.replace(
+      /(<pageSetUpPr\b[^>]*\/>)(<outlinePr\b[^>]*\/>)/g,
+      '$2$1'
+    );
+    if (corrected !== xml) entries[name] = strToU8(corrected);
+  }
+  const zip = zipSync(entries, { level: 6 });
+  return zip.buffer.slice(zip.byteOffset, zip.byteOffset + zip.byteLength) as ArrayBuffer;
 }
 
 export async function downloadPreparedStandardExport(prepared: StandardExportPreparedWorkbook): Promise<string> {

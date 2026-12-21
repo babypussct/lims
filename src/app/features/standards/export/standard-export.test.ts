@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import ExcelJS from 'exceljs';
 import * as XLSX from 'xlsx';
+import { strFromU8, unzipSync } from 'fflate';
 import { ReferenceStandard, StandardTagOption } from '../../../core/models/standard.model';
 import { SAFE_XLSX_IMPORT_READ_OPTIONS } from '../../../shared/utils/spreadsheet-file-security';
 import { parseStandardImportRows, STANDARD_IMPORT_CANONICAL_HEADERS } from '../services/standard-import.utils';
@@ -310,6 +311,8 @@ test('writer produces valid ExcelJS workbook with UTC Date cells, live days_left
   });
 
   const buffer = await exportWorkbookToBuffer(prepared);
+  const sheetXml = strFromU8(unzipSync(new Uint8Array(buffer))['xl/worksheets/sheet1.xml']);
+  assert.match(sheetXml, /<outlinePr\b[^>]*\/><pageSetUpPr\b[^>]*\/>/);
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buffer);
 

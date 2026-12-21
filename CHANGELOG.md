@@ -2,7 +2,25 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.21-b02
+## Phiên bản hiện tại: v26.12.21-b03
+
+### v26.12.21-b03
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Khắc phục cảnh báo phục hồi nội dung khi mở một số tệp Excel chất chuẩn trong Microsoft Excel.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Không có thay đổi trong nhóm này.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Điều chỉnh cấu trúc trang tính để giữ dữ liệu, thiết lập in và gom nhóm khi mở tệp.
 
 ### v26.12.21-b02
 
