@@ -42,6 +42,8 @@ async function main() {
       const file = path.join(dist, url.pathname);
       return file.startsWith(dist + path.sep) ? route.fulfill({ path: file }).catch(() => route.abort()) : route.abort();
     });
+    // One page at a time: Chrome allows six connections per HTTP/1.1 host, and each open
+    // page keeps a Firestore stream to the emulator, so parallel pages starve each other.
     // The old QR holds the log id, newer ones the batch id: both must show the current status.
     for (const [status, label] of Object.entries(labels)) for (const prefix of ['log-', 'batch-']) {
       const page = await ctx.newPage();
