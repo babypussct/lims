@@ -43,8 +43,8 @@
 - [x] Firestore Rules kiểm soát định dạng mã, registry, request snapshot và log snapshot.
 - [x] Regression test cho mã hợp lệ/không hợp lệ/chuẩn hóa/trùng vòng đời.
 - [x] Regression test khóa vòng lặp tự quét khi modal đổi trạng thái `isScanning`/`isApplying`.
-- [ ] Regression test cho add/release/reuse và lịch sử không bị trộn.
-- [ ] Regression test cho đồng bộ dry-run/apply/idempotency/conflict.
+- [x] Regression test cho add/release/reuse và lịch sử không bị trộn.
+- [x] Regression test cho đồng bộ dry-run/apply/idempotency/conflict.
 - [x] Chạy typecheck, test standards, rules emulator và build.
 - [ ] Xác minh production audit sau khi có phiên đăng nhập/quyền được phê duyệt.
 
@@ -80,3 +80,12 @@
 - [x] Regression bao phủ mã `SDHET`, filter modal, nội dung cảnh báo chi tiết và Rules.
 - [x] Chạy test/build cục bộ: `test:standards` 104/104, Rules emulator 19/19 và production build pass.
 - [ ] Xác minh UI có xác thực trên dữ liệu thật; để mở nếu chưa có phiên/quyền được phê duyệt.
+
+## Regression vòng đời và đồng bộ trên emulator (2026-12-24)
+
+- [x] `npm run test:standard-lifecycle` chạy service thật với `firestore.rules` thật trên Firestore emulator, dữ liệu giả; đã nối vào `npm test`.
+- [x] Add/release/reuse: cấp, trả, tái cấp, chủ cũ hết HSD, workflow còn mở, hai lượt cấp đồng thời, lặp lại thao tác trả sau khi mã đã có chủ mới.
+- [x] Lịch sử: tồn kho, phiếu mượn, nhật ký và sự kiện mã của lọ cũ không đổi khi lọ mới dùng lại mã.
+- [x] Đồng bộ: dry-run không ghi dữ liệu nghiệp vụ, apply ghi đúng danh sách kèm audit, chạy lại không ghi thêm, xung đột được giữ nguyên, tiếp tục được sau khi đứt giữa hai đợt.
+- [x] Đồng bộ chỉ tự sửa tham chiếu kiểu cũ lưu bằng mã khi đúng một hồ sơ từng mang mã đó, kể cả hồ sơ đã ẩn; nếu có từ hai hồ sơ thì báo để đối chiếu thủ công.
+- [x] Nhập Excel: dòng có số lô khác với lô đang giữ mã đã hết HSD và không còn mượn/giữ mở sẽ đóng hồ sơ cũ và tạo hồ sơ mới. Cùng số lô, thiếu số lô hoặc lô cũ còn hạn thì vẫn cập nhật hồ sơ hiện có.

@@ -29,6 +29,7 @@ import {
   buildSafeImportMetadata,
   computeImportChanges,
   countAtomicStandardImportWrites,
+  isExpiredLotReplacement,
   parseExcelDateDetailed,
   parseStandardImportRows,
   validateStandardImportFile
@@ -179,6 +180,7 @@ export class StandardImportService {
     }
 
     const identityConflicts: ImportPreviewItem[] = [];
+    const replacedOwnerIds = new Map<string, string>();
     validItems.forEach(item => {
       const internalKey = normalizeInternalId(item.parsed.internal_id);
       const matches = internalKey ? activeByInternalId.get(internalKey) || [] : [];
@@ -196,6 +198,17 @@ export class StandardImportService {
           item.isValid = false;
           item.errorMessage = `Mã ${internalKey} vẫn thuộc hồ sơ đã ẩn ${matched.id} nhưng chưa ghi nhận trả mã. Hãy mở Thu hồi mã chuẩn đã ẩn trước khi nhập dữ liệu.`;
           identityConflicts.push(item);
+          return;
+        }
+        if (isExpiredLotReplacement(matched, item.parsed.lot_number)) {
+          // The preview was built while the old lot was still valid, so the
+          // row still points at the old record.
+          if (item.parsed.id === matched.id) {
+            throw new Error(`Lô cũ đang giữ mã ${internalKey} đã hết hạn sau khi xem trước. Hãy xem trước lại tệp; chưa có dữ liệu nào được ghi.`);
+          }
+          item.mode = 'CREATE';
+          item.changes = [];
+          replacedOwnerIds.set(internalKey, matched.id);
           return;
         }
         item.parsed.id = matched.id;
@@ -298,6 +311,12 @@ export class StandardImportService {
           );
         }
         autoReleaseOwners.set(code, owner);
+      }
+    }
+    // Never issue the code while the expired record would stay unreleased.
+    for (const [code, ownerId] of replacedOwnerIds) {
+      if (autoReleaseOwners.get(code)?.id !== ownerId) {
+        throw new Error(`Sổ mã ${code} chưa ghi nhận lô cũ ${ownerId} đang giữ mã. Hãy mở mục Đồng bộ mã quản lý và xử lý trước khi nhập dữ liệu.`);
       }
     }
 

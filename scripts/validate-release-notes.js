@@ -153,7 +153,10 @@ if (Array.isArray(releaseHistory)) {
   }
 }
 
-const changelogContent = fs.existsSync(changelogPath) ? fs.readFileSync(changelogPath, 'utf8') : '';
+// Git trên Windows (core.autocrlf=true) checkout file dạng CRLF; chuẩn hóa về LF trước khi so khớp.
+const changelogContent = fs.existsSync(changelogPath)
+  ? fs.readFileSync(changelogPath, 'utf8').replace(/\r\n/g, '\n')
+  : '';
 if (!changelogContent.includes(`## Phiên bản hiện tại: ${expectedVersion}`)) {
   errors.push(`CHANGELOG.md phải có tiêu đề phiên bản hiện tại ${expectedVersion}.`);
 }

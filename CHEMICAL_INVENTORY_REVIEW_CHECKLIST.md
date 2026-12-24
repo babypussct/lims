@@ -23,6 +23,8 @@ Không phát hiện P0 unauthenticated write trong static review này, nhưng c�
   - giữ nguyên `reference_standards.expiry_date`, FEFO và toàn bộ nghiệp vụ hạn dùng của Chất Chuẩn Đối Chiếu;
   - theo xác nhận trạng thái dữ liệu hiện tại, chưa có document Firestore nào chứa field `expiryDate`; normal inventory normalization vẫn strip field này trước khi persist để ngăn payload legacy lọt trở lại.
 
+- **2026-12-24:** Siết `firestore.rules` cho Kho Hóa Chất (P1-INV-001) và thêm emulator test. Rules mới chỉ có hiệu lực sau khi được deploy riêng bằng `npm run deploy:rules`; phần còn mở được ghi tại từng mục P1.
+
 ## Ranh giới hệ thống đã review
 
 ### Trong phạm vi chính
@@ -54,14 +56,14 @@ Không phát hiện P0 unauthenticated write trong static review này, nhưng c�
 | Chemical expiry removal | [x] | `expiryDate` đã bỏ khỏi inventory model/form/GS1 flow; `test:inventory` có regression GTIN/lot và không phát sinh AI 17. |
 | Existing tests | [x] | `test:standards` 100/100; `test:smart-batch` 33/33 + emulator 18/18; build pass. |
 | Full lint gate | [!] | Fail 4 lỗi ở 2 file ngoài primary inventory scope; targeted lint cho các file inventory/downstream đã pass. |
-| Direct SDK inventory exploit test | [ ] | Chưa có test emulator cho inventory editor/history; cần bổ sung trước khi đóng P1-INV-001. |
+| Direct SDK inventory exploit test | [x] | `src/app/features/inventory/inventory-firestore-rules.emulator.test.ts`, chạy trong `npm run test:firestore-rules`. |
 | Browser/runtime role matrix và dữ liệu thật | [ ] | Chưa chạy phiên đăng nhập thực, dữ liệu production, in nhãn thật hoặc backup lớn. |
 
 ## Findings
 
 ### P1-INV-001 — Firestore rules cho `inventory_edit` vượt quá trust boundary
 
-**Trạng thái:** Review complete; remediation open.
+**Trạng thái (2026-12-24):** Đã siết trong `firestore.rules` và có emulator test; chưa deploy. Còn một khoảng trống cần đổi client, xem bên dưới.
 **Mức độ:** P1 — critical integrity/security for authenticated inventory editors.
 
 **Bằng chứng:**
@@ -79,6 +81,18 @@ Không phát hiện P0 unauthenticated write trong static review này, nhưng c�
 - History nên append-only: client chỉ được tạo entry theo protocol đã correlate với parent stock change; deny update/delete. Nếu cần sửa sai, dùng compensating entry có quyền/approval riêng.
 - Bắt buộc `request.resource.data.id == itemId` hoặc bỏ field `id` khỏi document và dùng document ID làm canonical identity.
 - Viết emulator test direct SDK cho lab technician: negative stock, unknown field, hard delete, history update/delete/forged entry đều phải `assertFails`; test hợp lệ cho `updateStock()` và luồng approval phải `assertSucceeds`.
+
+**Đã xử lý (2026-12-24):**
+
+- [x] Create/update theo allowlist field và kiểu dữ liệu; `stock` phải là số hữu hạn, không âm; `lastUpdated` phải là server timestamp.
+- [x] `id` phải trùng document ID; bản ghi cũ thiếu `id` chỉ được bổ sung đúng ID của nó.
+- [x] Soft-delete chỉ đổi `_isDeleted`/`status`/`lastUpdated`. Khôi phục và xóa vĩnh viễn chỉ dành cho Manager, và chỉ xóa được bản ghi đã soft-delete. Thùng rác trên UI vốn đã giới hạn Manager.
+- [x] History append-only với mọi role. Entry mới phải nằm cùng commit với thay đổi tồn kho, khớp `amountChange`, `stockAfter`, chiều nhập/xuất, người ghi và thời gian.
+
+**Còn mở:**
+
+- [ ] Rules chưa thể bắt buộc *mọi* thay đổi tồn kho phải kèm history, vì history dùng ID ngẫu nhiên và document cha không trỏ tới nó. Một `inventory_edit` dùng SDK trực tiếp vẫn đổi được `stock` (không âm) mà không ghi thẻ kho. Cần client ghi con trỏ, ví dụ `lastHistoryId`, trong mọi luồng của P1-INV-002 rồi mới siết rule.
+- [ ] Mỗi entry history tốn hai lượt đọc trong rules, nên `bulkZeroStock()` chỉ chạy được khoảng 8 mục mỗi transaction. Hàm này hiện không có nơi gọi; cần chia nhỏ trước khi đưa vào UI.
 
 ### P1-INV-002 — Stock card không bao phủ toàn bộ stock mutation và có rollback không đầy đủ
 
@@ -101,6 +115,8 @@ Không phát hiện P0 unauthenticated write trong static review này, nhưng c�
 - Không bỏ qua inventory item khi hoàn tác: fail toàn transaction nếu bất kỳ item nào missing/tombstoned/invalid; hoặc có workflow reconciliation explicit có approval.
 - Không dùng merge-set để tự tạo lại inventory doc trong request edit; positive diff phải yêu cầu active record tồn tại và đủ schema.
 - Thêm regression cho create, quick import/export, SOP approval, direct approval, Smart Batch, revoke, edit, retry/conflict; kiểm tra `stockAfter` và tổng delta khớp parent stock.
+
+**Cập nhật (2026-12-24):** Vẫn mở. Kiểm tra lại code hiện tại: duyệt, duyệt trực tiếp, Smart Batch, thu hồi và sửa phiếu vẫn không ghi history; `revokeApproval()` vẫn bỏ qua item đã mất. Riêng việc `updateApprovedRequest()` tạo lại inventory thiếu metadata nay bị rules từ chối, nên cả transaction thất bại thay vì tạo bản ghi hỏng. `SOP_DEDUCT`/`SOP_RETURN` chưa được rules chấp nhận và phải được thêm khi client bắt đầu ghi.
 
 ### P1-INV-003 — RESOLVED: Đã loại bỏ nghiệp vụ hạn sử dụng khỏi Kho Hóa Chất
 
@@ -144,6 +160,8 @@ Không phát hiện P0 unauthenticated write trong static review này, nhưng c�
 - Canonical ID phải immutable; uniqueness/identity phải được bảo vệ ở rules hoặc registry transaction, không chỉ bằng slug UI.
 - Edit phải dùng snapshot fresh, tính delta trên fresh stock, hoặc dùng compare-and-set/version. Không cho caller tùy ý khai báo `isNew`/`oldStock` như nguồn sự thật.
 - Test duplicate slug, duplicate explicit ID, concurrent edit, concurrent stock adjustment và retry transaction.
+
+**Cập nhật (2026-12-24):** Đóng một phần ở rules. “Tạo mới” trùng ID bị từ chối vì history `CREATE` chỉ hợp lệ khi document chưa tồn tại (kể cả bản ghi đang ở Thùng rác); edit có đổi tồn kho với `oldStock` cũ bị từ chối vì delta không khớp. Vẫn mở: form mở lâu rồi lưu mà không đổi tồn kho vẫn có thể ghi đè tồn kho mới hơn, vì `upsertItem()` chưa đọc snapshot trong transaction; thông báo lỗi khi trùng ID còn chung chung; GTIN chưa được bảo đảm duy nhất.
 
 ### P2-INV-005 — Read path không nhất quán với soft-delete và low-stock/count không phải operational truth
 
@@ -234,11 +252,11 @@ Không phát hiện P0 unauthenticated write trong static review này, nhưng c�
 
 ### Bắt buộc trước khi đóng review P1
 
-- [ ] Hardening `firestore.rules` cho top-level inventory và history.
-- [ ] Emulator direct-SDK tests cho negative stock, arbitrary fields, hard delete, forged history và các đường hợp lệ.
+- [x] Hardening `firestore.rules` cho top-level inventory và history (chưa deploy; còn khoảng trống ghi tại P1-INV-001).
+- [x] Emulator direct-SDK tests cho negative stock, arbitrary fields, hard delete, forged history và các đường hợp lệ.
 - [ ] Centralize stock mutation + history + audit; sửa revoke/update request để không bỏ qua/mạo tạo inventory record.
 - [ ] Enforce canonical ID/GTIN uniqueness và optimistic concurrency.
-- [ ] Thêm regression test inventory tối thiểu cho các case P1.
+- [ ] Thêm regression test inventory tối thiểu cho các case P1. (Đã có cho rules và `InventoryService`; chưa có cho các luồng của `state.service.ts`.)
 
 ### Nên hoàn tất trước production sign-off
 

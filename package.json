@@ -1,6 +1,6 @@
 {
   "name": "lims-cloud-pro",
-  "version": "26.12.21-b03",
+  "version": "26.12.24-b01",
   "packageManager": "npm@10.9.8",
   "engines": {
     "node": "22.x"
@@ -15,7 +15,7 @@
     "release:verify": "npm run verify:runtime && npm run lint && npm test && npx tsc -p tsconfig.app.json --noEmit && npm run typecheck:api && npm run build && npm run test:ui-zero-jump && node scripts/release-gate.js verify",
     "release:discipline": "node scripts/release-discipline.js",
     "release:prepush": "npm run verify:runtime && npm run validate:release-notes && npm run release:discipline && node scripts/release-gate.js prepush",
-    "release:predeploy": "npm run verify:runtime && npm run validate:release-notes && node scripts/release-discipline.js --base=HEAD^ && node scripts/release-gate.js predeploy",
+    "release:predeploy": "npm run verify:runtime && npm run validate:release-notes && node scripts/release-discipline.js --base=HEAD~1 && node scripts/release-gate.js predeploy",
     "release:patch": "npm run release:prepare",
     "release:minor": "npm run release:prepare",
     "release:major": "npm run release:prepare",
@@ -29,7 +29,7 @@
     "start": "ng serve",
     "build": "npm run validate:release-notes && ng build",
     "watch": "ng build --watch --configuration development",
-    "test": "npm run test:reachability-audit && npm run test:qc-shewhart && npm run test:activity && npm run test:core-utils && npm run test:standards && npm run test:inventory && npm run test:notifications && npm run test:backup && npm run test:ui-contracts && npm run test:ui-guardrails && npm run test:service-worker && npm run test:documents && npm run test:results && npm run test:excel-import && npm run test:smart-batch && npm run test:daily-checklists && npm run test:gas && npm run test:prep && npm run test:changelog",
+    "test": "npm run test:reachability-audit && npm run test:qc-shewhart && npm run test:activity && npm run test:core-utils && npm run test:standards && npm run test:standard-lifecycle && npm run test:inventory && npm run test:notifications && npm run test:backup && npm run test:ui-contracts && npm run test:ui-guardrails && npm run test:service-worker && npm run test:documents && npm run test:results && npm run test:excel-import && npm run test:smart-batch && npm run test:daily-checklists && npm run test:gas && npm run test:prep && npm run test:changelog",
     "test:reachability-audit": "node scripts/test-file-coverage.js",
     "test:qc-shewhart": "tsx --test src/app/features/quality-control/engine/*.test.ts src/app/features/quality-control/adapters/*.test.ts src/app/features/quality-control/archive/*.test.ts api/_lib/qc-spike/qc-spike-archive.test.ts",
     "test:coverage-audit": "npm run test:reachability-audit",
@@ -38,6 +38,7 @@
     "test:fefo": "tsx --test src/app/shared/utils/standard-fefo.test.ts",
     "test:inventory": "tsx --test src/app/shared/utils/gs1-parser.test.ts src/app/features/inventory/inventory-print-document.test.ts",
     "test:standards": "tsx --test src/app/shared/utils/standard-fefo.test.ts src/app/shared/utils/standard-amount.test.ts src/app/shared/utils/standard-workflow.test.ts src/app/shared/utils/standard-backfill.test.ts src/app/shared/utils/standard-internal-id.test.ts src/app/shared/utils/standard-query.test.ts src/app/shared/utils/date-range.test.ts src/app/shared/utils/date-only.test.ts src/app/shared/utils/standard-rules.test.ts src/app/shared/utils/chemical-name.test.ts src/app/shared/utils/standard-cleanup.test.ts src/app/shared/utils/standard-qr.test.ts src/app/core/services/pubchem.service.test.ts src/app/core/services/stats.service.test.ts src/app/core/services/request-stats.utils.test.ts src/app/core/services/stats-reconciliation.utils.test.ts src/app/features/standards/services/standard-cache-personal-expiry.test.ts src/app/features/standards/services/standard-import.utils.test.ts src/app/shared/utils/spreadsheet-file-security.test.ts src/app/features/standards/services/standard-tag.utils.test.ts src/app/features/standards/services/standard-tag-catalog.service.spec.ts src/app/core/services/delta-sync.test.ts src/app/core/services/delta-indexeddb.test.ts src/app/core/services/firestore-activity-log-rules.test.ts src/app/core/services/firestore-read-monitor.service.test.ts src/app/features/standards/services/standard-internal-id-sync.service.test.ts src/app/features/standards/services/standard-code-recall.service.test.ts src/app/features/standards/components/standards-internal-id-sync-modal.component.test.ts src/app/shared/utils/excel-export.test.ts src/app/features/standards/export/standard-export.test.ts src/app/features/standards/services/standard-code-duplicate-reconciliation.utils.test.ts src/app/features/standards/services/standard-code-duplicate-reconciliation.service.test.ts",
+    "test:standard-lifecycle": "node scripts/run-standard-lifecycle-tests.js",
     "test:cleanup": "tsx --test src/app/shared/utils/chemical-name.test.ts src/app/shared/utils/standard-cleanup.test.ts src/app/core/services/pubchem.service.test.ts",
     "test:notifications": "tsx --test api/_lib/notification-utils.test.ts api/_lib/notification-retention.test.ts api/_lib/activity-notification-dispatch.test.ts scripts/firebase-admin-runtime.test.js src/app/core/services/notification-badge.test.ts src/app/core/services/notification-policy.test.ts src/app/core/services/toast.service.test.ts src/app/shared/components/notification-panel/notification-panel.utils.test.ts && npm run test:notification-workflow",
     "test:backup": "tsx --test api/_lib/backup-crypto.test.ts api/_lib/backup-contract.test.ts api/_lib/firestore-backup.test.ts api/_lib/backup-restore.test.ts api/_lib/apps-script-backup.test.ts api/_lib/drive-assets-backup.test.ts api/_lib/backup-retention.test.ts api/_lib/backup-resumable.test.ts api/_lib/backup-read-budget.test.ts api/_lib/google-oauth.test.ts",

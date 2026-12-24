@@ -83,6 +83,24 @@ Acceptance criteria:
 
 Current source behavior: `resolveFormDonResultValue()` preserves explicit `0`, `"0"`, `ND`, `N/A`, and explicit empty values, but falls back to `ND` when no result value exists at all. This is a business-dependent item, not something to mark correct from source inspection alone.
 
+Verified 2026-12-24 with draft → Angular builder → GAS renderer regressions in `scripts/gas-report-regression.test.ts` (in-memory Docs mock, not a real template). The fallback is unchanged.
+
+Business owner decision, 2026-12-24: how an unentered result prints depends on the SOP, and the current behavior is correct. Do not unify it. An unentered result currently behaves as follows:
+
+| SOP | Prints | Blocks publishing |
+| --- | --- | --- |
+| Trifluralin, Fipronil/Chlorpyrifos | blank | no |
+| Dichlorvos, Chloroform, 9.23 Form Đơn | blank | yes |
+| 9.14 compact | blank | yes, if any assigned analyte is missing |
+| 9.14 full | ND box ticked by default | only if the box is cleared and nothing is entered |
+| Lân hữu cơ, Chlor hữu cơ, Nhóm Cúc, Nhóm I, TBVTV trong nước | Form Check: ND box ticked by default; Form Đơn: blank | no, while the default ND flag is on |
+
+Not covered by that decision, and left unchanged:
+
+- The `ND` fallback for a key absent from every source. The current web app always sends the key, so it does not reach this path.
+- `N/A` prints blank on Trifluralin, Fipronil/Chlorpyrifos and compact SOP 9.14, and prints `N/A` on Dichlorvos, Chloroform and Form Đơn.
+- Missing and empty string look the same in a rendered cell.
+
 ### 3.2 Real template and deployment smoke tests
 
 - [ ] Run a Drive sandbox smoke test for all 16 configured Google Docs template IDs, including Type 2, Type 3A, Type 3B Form Check, Type 3B Form Đơn, and SOP 9.14 full/compact templates.

@@ -25,3 +25,22 @@ export class CatalogueScope {
     }
   }
 }
+
+const MAX_CATALOGUE_ATTEMPTS = 3;
+
+/**
+ * Re-read when only the catalogue version moved during the read, for example
+ * when the first system/metadata snapshot lands after a screen started loading.
+ * A changed session still rejects, so a late response never crosses accounts.
+ */
+export async function readStableCatalogue<T>(session: () => string, read: () => Promise<T>): Promise<T> {
+  const started = session();
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await read();
+    } catch (error) {
+      const changed = error instanceof Error && error.message === 'CATALOGUE_CHANGED';
+      if (!changed || session() !== started || attempt >= MAX_CATALOGUE_ATTEMPTS) throw error;
+    }
+  }
+}

@@ -4125,3 +4125,296 @@ test('SOP 9.23 Form Don writes per-row 5.00–5.10 g masses, preserves mass head
     ],
   );
 });
+
+// ── Result-state semantics from draft payload to rendered cell ───────────────
+// Each case goes draft -> real Angular builder -> JSON transport -> real GAS renderer.
+const RESULT_STATE_INPUTS: Record<string, { present: boolean; value?: unknown }> = {
+  S_ZERO_NUM: { present: true, value: 0 },
+  S_ZERO_STR: { present: true, value: '0' },
+  S_ZERO_FLOAT: { present: true, value: 0.0 },
+  S_ZERO_TEXT_FLOAT: { present: true, value: '0.0' },
+  S_MISSING: { present: false },
+  S_ND: { present: true, value: 'ND' },
+  S_NA: { present: true, value: 'N/A' },
+  S_EMPTY: { present: true, value: '' },
+};
+const RESULT_STATE_SAMPLES = Object.keys(RESULT_STATE_INPUTS);
+const identityDate = (value: string) => value;
+const fixedRunDate = () => '2026-08-09';
+
+function createResultStateDraft(resultKey: string, page1Data: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) {
+  return {
+    page1Data: { ...validSignatureMetadata, ...page1Data },
+    resultData: Object.fromEntries(RESULT_STATE_SAMPLES.map((sample) => {
+      const input = RESULT_STATE_INPUTS[sample];
+      return [sample, { selected: true, ...extra, ...(input.present ? { [resultKey]: input.value } : {}) }];
+    })) as Record<string, Record<string, unknown>>,
+  };
+}
+
+/** Same serialization boundary as the web app -> doPost request. */
+function sendThroughJson<T>(payload: T): T {
+  return JSON.parse(JSON.stringify(payload)) as T;
+}
+
+const DOC_APP_MOCK = {
+  ElementType: { TABLE: 'TABLE', PARAGRAPH: 'PARAGRAPH', PAGE_BREAK: 'PAGE_BREAK', LIST_ITEM: 'LIST_ITEM', TEXT: 'TEXT' },
+  HorizontalAlignment: { CENTER: 'CENTER' },
+  Attribute: {},
+};
+
+/** Minimal table whose cells accept the production setCellText(), not a stub of it. */
+function createWritableTable(initialRows: string[][]) {
+  const makeCell = (initial: string) => {
+    let text = initial;
+    const paragraph: any = {
+      getType: () => 'PARAGRAPH',
+      asParagraph: () => paragraph,
+      setText: (value: string) => { text = value; },
+      setAlignment: () => paragraph,
+    };
+    return {
+      getText: () => text,
+      getNumChildren: () => 1,
+      getChild: () => paragraph,
+      clear: () => { text = ''; },
+    };
+  };
+  const makeRow = (values: string[]) => {
+    const cells = values.map(makeCell);
+    return {
+      getNumCells: () => cells.length,
+      getCell: (index: number) => cells[index],
+      getText: () => cells.map((cell) => cell.getText()).join(' '),
+    };
+  };
+  const rows = initialRows.map(makeRow);
+  const table: any = {
+    getType: () => 'TABLE',
+    asTable: () => table,
+    getNumRows: () => rows.length,
+    getRow: (index: number) => rows[index],
+  };
+  return table;
+}
+
+function readColumnBySample(table: any, sampleColumn: number, resultColumn: number): Record<string, string> {
+  const rendered: Record<string, string> = {};
+  for (let index = 0; index < table.getNumRows(); index++) {
+    const row = table.getRow(index);
+    const label = row.getCell(sampleColumn).getText();
+    if (RESULT_STATE_SAMPLES.includes(label)) rendered[label] = row.getCell(resultColumn).getText();
+  }
+  return rendered;
+}
+
+function readGasSopConfig(context: Record<string, unknown>, sopId: string): any {
+  return vm.runInContext(`CONFIG.SOP_CONFIG[${JSON.stringify(sopId)}]`, context as vm.Context);
+}
+
+function renderType2ResultStates(sopId: string, resultKey: string, extra: Record<string, unknown> = {}) {
+  const conf = { ...ANGULAR_SOP_CONFIG[sopId], id: sopId };
+  const draft = createResultStateDraft(resultKey, {}, extra);
+  const run = { sampleList: RESULT_STATE_SAMPLES };
+  const payload = sendThroughJson(
+    sopId === 'trifluralin-gcms' ? buildTrifluralinPdfPayload(draft, run, 'ALL', identityDate, fixedRunDate)
+      : sopId === 'dichlorvos-gcms' ? buildDichlorvosPdfPayload(draft, run, 'ALL', conf, identityDate, fixedRunDate)
+      : sopId === 'chloroform-gcms' ? buildChloroformPdfPayload(draft, run, 'ALL', conf, identityDate, fixedRunDate)
+      : buildFipronilPdfPayload(draft, run, 'ALL', conf, identityDate, fixedRunDate),
+  );
+
+  const context = loadGasFiles(['gas/SOP_Configs.gs', 'gas/LIMS_ReportGenerator.gs', 'gas/Report_Type2_3A.gs']);
+  context['DocumentApp'] = DOC_APP_MOCK;
+  const gasConfig = readGasSopConfig(context, sopId);
+  const columnCount = Math.max(...Object.values(gasConfig.columns as Record<string, number>)) + 1;
+  const headerRows = gasConfig.headerRows || 1;
+  // Pre-filled result cells prove that a blank output was written, not inherited.
+  const table = createWritableTable([
+    ...Array.from({ length: headerRows }, () => Array.from({ length: columnCount }, () => 'Mã số mẫu')),
+    ...payload.samples.map(() => Array.from({ length: columnCount }, () => 'STALE')),
+  ]);
+  const body = {
+    getTables: () => [table],
+    getChildIndex: () => 0,
+    getNumChildren: () => 1,
+    getChild: () => table,
+  };
+  const fillSampleTable = context['fillSampleTable'] as (body: unknown, config: unknown, samples: unknown[]) => unknown;
+  fillSampleTable(body, { ...gasConfig, sampleTableIndex: 0, tablesPerPage: 1, maSoMauChunkSize: 0 }, payload.samples);
+  return readColumnBySample(table, gasConfig.columns.maSoMau, gasConfig.columns[resultKey]);
+}
+
+const ZERO_CELLS = { S_ZERO_NUM: '0', S_ZERO_STR: '0', S_ZERO_FLOAT: '0', S_ZERO_TEXT_FLOAT: '0.0' };
+
+test('Type2 result states stay distinct from draft payload to rendered cell', () => {
+  // These three builders intentionally send N/A as a blank cell.
+  for (const [sopId, resultKey] of [
+    ['trifluralin-gcms', 'kqTrifluralin'],
+    ['fipronil-chlorpyrifos', 'kqFip'],
+    ['tbvtv-thuc-pham-gcmsms-rut-gon', 'kqFip'],
+  ]) {
+    assert.deepEqual(renderType2ResultStates(sopId, resultKey), {
+      ...ZERO_CELLS, S_MISSING: '', S_ND: 'ND', S_NA: '', S_EMPTY: '',
+    }, sopId);
+  }
+  for (const [sopId, resultKey] of [
+    ['dichlorvos-gcms', 'kqDichlorvos'],
+    ['chloroform-gcms', 'kqChloroform'],
+  ]) {
+    assert.deepEqual(renderType2ResultStates(sopId, resultKey), {
+      ...ZERO_CELLS, S_MISSING: '', S_ND: 'ND', S_NA: 'N/A', S_EMPTY: '',
+    }, sopId);
+  }
+});
+
+test('Dichlorvos and Chloroform keep a zero result when the row also has a note', () => {
+  for (const [sopId, resultKey] of [
+    ['dichlorvos-gcms', 'kqDichlorvos'],
+    ['chloroform-gcms', 'kqChloroform'],
+  ]) {
+    assert.deepEqual(renderType2ResultStates(sopId, resultKey, { ghiChu: 'lặp lại' }), {
+      S_ZERO_NUM: '0 (lặp lại)',
+      S_ZERO_STR: '0 (lặp lại)',
+      S_ZERO_FLOAT: '0 (lặp lại)',
+      S_ZERO_TEXT_FLOAT: '0.0 (lặp lại)',
+      S_MISSING: '(lặp lại)',
+      S_ND: 'ND (lặp lại)',
+      S_NA: 'N/A (lặp lại)',
+      S_EMPTY: '(lặp lại)',
+    }, sopId);
+  }
+});
+
+function renderFormDonPayload(sopId: string, compound: string, samples: Record<string, unknown>[]) {
+  const context = loadGasFiles(['gas/SOP_Configs.gs', 'gas/LIMS_ReportGenerator.gs', 'gas/Report_Type3B.gs']);
+  context['DocumentApp'] = DOC_APP_MOCK;
+  const headers = ['Mã số mẫu', 'Khối lượng (g)', 'F', 'Vial No', 'Kết quả (µg/kg)'];
+  const table = createWritableTable([headers, ...samples.map(() => headers.map(() => 'STALE'))]);
+  const fill = context['_fillFormDonTablesDynamically'] as (
+    elements: unknown[], metadata: unknown, samples: unknown[], compound: string, config: unknown,
+  ) => { resultRowsWritten: number };
+  const stats = fill([table], {}, samples, compound, { ...readGasSopConfig(context, sopId), maSoMauChunkSize: 0 });
+  assert.equal(stats.resultRowsWritten, samples.length, sopId);
+  return readColumnBySample(table, 0, 4);
+}
+
+const FORM_DON_SOP_IDS = ['lan-huu-co', 'chlor-huu-co', 'nhom-cuc', 'nhom-i', 'tbvtv-trong-nuoc-gcmsms', '9.23-fip-tacn'];
+
+function buildFormDonPayload(sopId: string, compound: string, draft: ReturnType<typeof createResultStateDraft>) {
+  return sendThroughJson(buildUnifiedType3bPdfPayload(
+    draft,
+    { sampleList: Object.keys(draft.resultData) },
+    'ALL',
+    { ...ANGULAR_SOP_CONFIG[sopId], id: sopId },
+    identityDate,
+    fixedRunDate,
+  ));
+}
+
+test('Type3B Form Don result states stay distinct from draft payload to rendered cell', () => {
+  for (const sopId of FORM_DON_SOP_IDS) {
+    const compound = (ANGULAR_SOP_CONFIG[sopId].compounds as string[])[0];
+    const draft = createResultStateDraft(compound, { printFormType: 'formDon', activeCompound: compound });
+    const payload = buildFormDonPayload(sopId, compound, draft);
+    assert.deepEqual(renderFormDonPayload(sopId, compound, payload.samples), {
+      ...ZERO_CELLS, S_MISSING: '', S_ND: 'ND', S_NA: 'N/A', S_EMPTY: '',
+    }, sopId);
+  }
+});
+
+test('Type3B Form Don prints a typed result even when the default ND flag is still on', () => {
+  for (const sopId of FORM_DON_SOP_IDS) {
+    const compound = (ANGULAR_SOP_CONFIG[sopId].compounds as string[])[0];
+    const draft = createResultStateDraft(compound, { printFormType: 'formDon', activeCompound: compound });
+    // New drafts start with this flag on, and the Form Don grid never clears it.
+    for (const sample of ['S_ZERO_NUM', 'S_ZERO_STR', 'S_ZERO_FLOAT', 'S_ZERO_TEXT_FLOAT', 'S_ND', 'S_NA']) {
+      draft.resultData[sample][`${compound}_nd`] = true;
+    }
+    const payload = buildFormDonPayload(sopId, compound, draft);
+    assert.deepEqual(renderFormDonPayload(sopId, compound, payload.samples), {
+      ...ZERO_CELLS, S_MISSING: '', S_ND: 'ND', S_NA: 'N/A', S_EMPTY: '',
+    }, sopId);
+  }
+});
+
+// Policy per SOP: gas/GAS_SOP_COMPATIBILITY_REVIEW.md 3.1. The business owner confirmed that an
+// unentered Form Don result prints blank. The absent-key fallback is pinned as existing behavior.
+test('Type3B Form Don prints an unentered result blank and keeps the ND fallback for an absent key', () => {
+  const sopId = 'lan-huu-co';
+  const compound = (ANGULAR_SOP_CONFIG[sopId].compounds as string[])[0];
+
+  // The key is absent from every payload source: GAS falls back to ND.
+  assert.deepEqual(renderFormDonPayload(sopId, compound, [{ maSoMau: 'S_MISSING' }]), { S_MISSING: 'ND' });
+
+  // The web app always sends the key, so an unfilled draft value prints blank. A new draft
+  // also starts as '' with the ND flag on, and that prints blank too.
+  const flaggedDraft = {
+    page1Data: { ...validSignatureMetadata, printFormType: 'formDon', activeCompound: compound },
+    resultData: { S_EMPTY: { selected: true, [compound]: '', [`${compound}_nd`]: true } },
+  };
+  const payload = buildFormDonPayload(sopId, compound, flaggedDraft);
+  const row = payload.samples.find((sample: any) => sample.maSoMau === 'S_EMPTY');
+  assert.equal(row[`${compound}_nd`], true);
+  assert.deepEqual(renderFormDonPayload(sopId, compound, payload.samples), { S_EMPTY: '' });
+});
+
+test('Type3B Form Check result states stay distinct from draft payload to rendered cell and summary', () => {
+  const sopId = 'lan-huu-co';
+  const compound = 'fipronil';
+  const context = loadGasFiles(['gas/SOP_Configs.gs', 'gas/LIMS_ReportGenerator.gs', 'gas/Report_Type3B.gs']);
+  context['DocumentApp'] = DOC_APP_MOCK;
+  context['fillCommonSampleCheckboxes'] = () => undefined;
+  const gasConfig = readGasSopConfig(context, sopId);
+  const fill = context['fillType3bSampleForElements'] as (
+    elements: unknown[], config: unknown, metadata: unknown, sample: unknown,
+  ) => void;
+  const resolveFlags = context['resolveSampleDetectionFlags'] as (
+    sample: unknown, config: unknown, metadata: unknown,
+  ) => { checkTatCaND: boolean; checkCoMauPhatHien: boolean };
+
+  const draft = createResultStateDraft(compound, { printFormType: 'formCheck' });
+  draft.resultData['S_ND_FLAG'] = { selected: true, [compound]: '', [`${compound}_nd`]: true };
+  const sampleList = Object.keys(draft.resultData);
+  const payload = sendThroughJson(buildUnifiedType3bPdfPayload(
+    draft,
+    { sampleList, sampleTargetMap: Object.fromEntries(sampleList.map((sample) => [sample, [compound]])) },
+    'ALL',
+    { ...ANGULAR_SOP_CONFIG[sopId], id: sopId },
+    identityDate,
+    fixedRunDate,
+  ));
+
+  const rendered = Object.fromEntries(payload.samples.map((sample: any) => {
+    const resultCell = createMutableFindTextCell('☒ ND ........');
+    const table = {
+      getNumRows: () => 1,
+      getRow: () => ({
+        getNumCells: () => 2,
+        getText: () => `Fipronil ${resultCell.getText()}`,
+        getCell: (index: number) => index === 0 ? { getText: () => 'Fipronil' } : resultCell.cell,
+      }),
+    };
+    const element: any = {
+      replaceText: () => element,
+      findText: () => null,
+      getType: () => 'TABLE',
+      asTable: () => table,
+    };
+    fill([element], gasConfig, payload.metadata, sample);
+    const flags = resolveFlags(sample, gasConfig, payload.metadata);
+    const summary = flags.checkCoMauPhatHien ? 'detected' : flags.checkTatCaND ? 'all-nd' : 'undetermined';
+    return [sample.maSoMau, [resultCell.getText(), summary]];
+  }));
+
+  assert.deepEqual(rendered, {
+    S_ZERO_NUM: ['☐ ND 0.......', 'detected'],
+    S_ZERO_STR: ['☐ ND 0.......', 'detected'],
+    S_ZERO_FLOAT: ['☐ ND 0.......', 'detected'],
+    S_ZERO_TEXT_FLOAT: ['☐ ND 0.0.....', 'detected'],
+    S_MISSING: ['☐ ND ........', 'undetermined'],
+    S_ND: ['☐ ND ND......', 'all-nd'],
+    S_NA: ['☐ ND N/A.....', 'undetermined'],
+    S_EMPTY: ['☐ ND ........', 'undetermined'],
+    S_ND_FLAG: ['☑ ND ........', 'all-nd'],
+  });
+});
