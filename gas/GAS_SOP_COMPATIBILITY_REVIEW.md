@@ -83,6 +83,13 @@ Acceptance criteria:
 
 Current source behavior: `resolveFormDonResultValue()` preserves explicit `0`, `"0"`, `ND`, `N/A`, and explicit empty values, but falls back to `ND` when no result value exists at all. This is a business-dependent item, not something to mark correct from source inspection alone.
 
+Verified 2026-12-24 with draft → Angular builder → GAS renderer regressions in `scripts/gas-report-regression.test.ts` (in-memory Docs mock, not a real template). The fallback is unchanged. Questions for the business owner:
+
+1. When the result key is absent from every source, should Form Đơn print `ND` (today), print blank, or block publishing? The current web app always sends the key, so an unfilled value prints blank and does not reach this fallback.
+2. A new draft starts as an empty value with `<compound>_nd = true`. Form Đơn prints that as blank, while Form Check ticks the ND box. Should Form Đơn print `ND`, stay blank, or block publishing until someone types a result?
+3. Should `N/A` print as `N/A` everywhere? Trifluralin, Fipronil/Chlorpyrifos and the compact SOP 9.14 form print it as blank; Dichlorvos, Chloroform and Form Đơn print `N/A`.
+4. In a rendered cell, missing and empty string both look blank. Is that acceptable, or does missing need its own mark?
+
 ### 3.2 Real template and deployment smoke tests
 
 - [ ] Run a Drive sandbox smoke test for all 16 configured Google Docs template IDs, including Type 2, Type 3A, Type 3B Form Check, Type 3B Form Đơn, and SOP 9.14 full/compact templates.
