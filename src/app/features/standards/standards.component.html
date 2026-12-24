@@ -314,13 +314,13 @@
             [isOpen]="showExportModal()"
             [selectedItems]="selectedExportItems()"
             [filteredItems]="filteredItems()"
-            [allStandards]="allStandards()"
+            [allStandards]="catalogueRows()"
             [filterDescription]="exportFilterSummary()"
             [exportedBy]="auth.currentUser()?.displayName || auth.currentUser()?.email || ''"
             [auditMode]="isAuditMode()"
             [isExporting]="isExporting()"
             [exportCompleted]="exportCompleted()"
-            (closeModal)="showExportModal.set(false)"
+            (closeModal)="closeExportModal()"
             (executeExport)="runExport($event)">
           </app-standards-export-modal>
         }

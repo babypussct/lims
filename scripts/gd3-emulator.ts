@@ -1,6 +1,7 @@
 import '@angular/compiler';
 import {StandardUsageService} from '../src/app/features/standards/services/standard-usage.service';
 import { StateService } from '../src/app/core/services/state.service';
+import { StandardCacheService } from '../src/app/features/standards/services/standard-cache.service';
 import { signal, Injector,runInInjectionContext } from '@angular/core';
 import { AuthService } from '../src/app/core/services/auth.service';
 import { FirebaseService } from '../src/app/core/services/firebase.service';
@@ -117,7 +118,7 @@ async function run() {
  const warehouse=Object.assign(Object.create(StateService.prototype),{
    fb,auth:{...admin,hasPermission:()=>true},initGeneration:1,REPORT_COLLECTION_PAGE_SIZE:2,
    ON_DEMAND_CACHE_TTL_MS:60000,readMonitor:{record(){}},
-   injector:{get:()=>({getCompleteActiveCatalogue:()=>null,publishCompleteActiveCatalogue(){}})},
+   injector:{get:()=>Object.assign(Object.create(StandardCacheService.prototype),{fb,auth:{getDeltaCacheScope:()=>'a'},readMonitor:{record(){}}})},
    borrowedStandardRequests:signal([]),standards:signal([])
  });
  for(const id of ['a','b','d','e','f']) {

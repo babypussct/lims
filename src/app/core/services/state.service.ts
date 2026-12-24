@@ -37,6 +37,7 @@ import { resolveMetadataSyncToast } from './notification-policy';
 import { ActivityEventService } from './activity-event.service';
 import { NotificationService } from './notification.service';
 import { isFeatureEnabledForUser, normalizeFeatureCanaryUids, resolveActivityFeedEnabled } from './feature-rollout';
+import { ReadPathFlagsService } from './read-path-flags.service';
 import { QcSpikeArchiveFlagsService } from '../../features/quality-control/archive/qc-spike-archive-flags.service';
 import {
   applyDocMutation,
@@ -345,6 +346,7 @@ export class StateService implements OnDestroy {
   private notificationEventSyncV2Configured = signal<boolean>(false);
   private notificationEventSyncV2CanaryUids = signal<string[]>([]);
   private qcSpikeArchiveFlags = inject(QcSpikeArchiveFlagsService);
+  private readPathFlags = inject(ReadPathFlagsService);
   activityFeedV2 = computed(() => isFeatureEnabledForUser(
     this.activityFeedV2Configured(),
     this.activityFeedV2CanaryUids(),
@@ -1311,6 +1313,7 @@ export class StateService implements OnDestroy {
       normalizeFeatureCanaryUids(config['notificationEventSyncV2CanaryUids']),
     );
     this.qcSpikeArchiveFlags.applySystemConfig(config);
+    this.readPathFlags.applySystemConfig(config);
   }
 
   private applySystemConfig(config: Record<string, unknown>): void {
@@ -1496,46 +1499,13 @@ export class StateService implements OnDestroy {
         const { StandardCacheService } = await import('../../features/standards/services/standard-cache.service');
         if (initGeneration !== this.initGeneration || scope !== this.auth.getRequestScope()) return { complete: false, loaded: 0, reads: 0 };
         const standardCache = this.injector.get(StandardCacheService);
-        const completeActive = !forceRefresh
-          ? standardCache.getCompleteActiveCatalogue(this.ON_DEMAND_CACHE_TTL_MS)
-          : null;
-        if (completeActive) {
-          this.standards.set(completeActive);
-          this.referenceStandardsLoadedAt = Date.now();
-          return { complete: true, loaded: completeActive.length, reads: 0 };
-        }
-        const standardsPath = `artifacts/${this.fb.APP_ID}/reference_standards`;
-        const colRef = collection(this.fb.db, 'artifacts', this.fb.APP_ID, 'reference_standards');
-        const standards: ReferenceStandard[] = [];
-        let cursor: QueryDocumentSnapshot | null = null;
-        let reads = 0;
-        while (true) {
-          const constraints: QueryConstraint[] = [
-            // Dashboard/report collection loads use the current operational
-            // set. Audit and restore tools have separate full-scan paths.
-            where('status', 'in', [...ACTIVE_STANDARD_STATUSES]),
-            orderBy(documentId())
-          ];
-          if (cursor) constraints.push(startAfter(cursor));
-          constraints.push(limit(this.REPORT_COLLECTION_PAGE_SIZE));
-          const snap = await getDocsFromServer(query(colRef, ...constraints));
-          reads += snap.size;
-          this.readMonitor.record('getDocs', standardsPath, snap.size, {
-            phase: 'report-page',
-            fromCache: snap.metadata.fromCache
-          });
-          snap.forEach(d => standards.push({ ...d.data(), id: d.id } as ReferenceStandard));
-          if (initGeneration !== this.initGeneration || scope !== this.auth.getRequestScope()) return { complete: false, loaded: 0, reads };
-          if (snap.size < this.REPORT_COLLECTION_PAGE_SIZE) break;
-          cursor = snap.docs[snap.docs.length - 1];
-        }
-        const visibleStandards = standards
-          .filter(standard => !standard._isDeleted && standard.status !== 'DELETED')
-          .sort((a, b) => (b.received_date || '').localeCompare(a.received_date || ''));
-        this.standards.set(visibleStandards);
-        standardCache.publishCompleteActiveCatalogue(visibleStandards);
+        const { items, reads } = await standardCache.loadCompleteActiveCatalogue(
+          forceRefresh ? 0 : this.ON_DEMAND_CACHE_TTL_MS
+        );
+        if (initGeneration !== this.initGeneration || scope !== this.auth.getRequestScope()) return { complete: false, loaded: 0, reads };
+        this.standards.set(items);
         this.referenceStandardsLoadedAt = Date.now();
-        return { complete: true, loaded: visibleStandards.length, reads };
+        return { complete: true, loaded: items.length, reads };
       } catch (e) {
         console.warn('loadReferenceStandards error:', e);
         throw e;

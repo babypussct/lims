@@ -147,6 +147,9 @@ export class StandardService {
   async getCompleteCatalogue(options?: { allowStale?: boolean; forceRefresh?: boolean }): Promise<ReferenceStandard[]> {
     return this.cache.getCompleteCatalogue(options);
   }
+  async loadCompleteActiveCatalogue(maxAgeMs?: number): Promise<ReferenceStandard[]> {
+    return (await this.cache.loadCompleteActiveCatalogue(maxAgeMs)).items;
+  }
   async fetchAllAndCache(): Promise<ReferenceStandard[]> {
     return this.cache.fetchAllAndCache();
   }

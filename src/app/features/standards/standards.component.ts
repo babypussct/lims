@@ -14,6 +14,7 @@ import { ReferenceStandard, UsageLog, ImportPreviewItem, ImportUsageLogPreviewIt
 import { formatNum, calculateSimilarityScore } from '../../shared/utils/utils';
 import { getSameStandardLots, isFefoCandidate, sortStandardsByFefo } from '../../shared/utils/standard-fefo';
 import { ToastService } from '../../core/services/toast.service';
+import { ReadPathFlagsService } from '../../core/services/read-path-flags.service';
 import { ConfirmationService } from '../../core/services/confirmation.service';
 import { Subject, debounceTime, distinctUntilChanged } from 'rxjs';
 import { AuthService, UserProfile } from '../../core/services/auth.service';
@@ -69,6 +70,7 @@ export class StandardsComponent implements OnInit, OnDestroy {
   printService = inject(PrintService);
   progressService = inject(ProgressService);
   tagCatalog = inject(StandardTagCatalogService);
+  private readPaths = inject(ReadPathFlagsService);
   Math = Math;
   isLoading = signal(true);
   quickUploadStdId = signal<string>(''); // Track which std is being quick-uploaded
@@ -104,6 +106,18 @@ export class StandardsComponent implements OnInit, OnDestroy {
   showExportModal = signal(false);
   isExporting = signal(false);
   exportCompleted = signal(false);
+  private readonly EXPORT_CATALOGUE_TTL_MS = 3 * 60_000;
+  /** Verified rows the live list does not carry, held only while exporting. */
+  private exportOnlyRows = signal<ReferenceStandard[]>([]);
+  private exportOpenToken = 0;
+  /** Live rows win, so an update received during export is never overwritten. */
+  catalogueRows = computed(() => {
+    const live = this.allStandards();
+    const extra = this.exportOnlyRows();
+    if (extra.length === 0) return live;
+    const liveIds = new Set(live.map(item => item.id));
+    return [...live, ...extra.filter(item => !liveIds.has(item.id))];
+  });
 
   // --- Purchase Requests State (Staff) ---
   showPurchaseRequestModal = signal(false);
@@ -145,7 +159,7 @@ export class StandardsComponent implements OnInit, OnDestroy {
   });
 
   filteredItems = computed(() => {
-      let data = this.allStandards().filter(item => !item._isDeleted && (item.status as any) !== 'DELETED');
+      let data = this.catalogueRows().filter(item => !item._isDeleted && (item.status as any) !== 'DELETED');
       const term = this.searchTerm().trim().toLowerCase();
       const widgetFilter = this.activeWidgetFilter();
 
@@ -271,7 +285,7 @@ export class StandardsComponent implements OnInit, OnDestroy {
    * of the Audit surface while reusing the same in-memory DeltaSync result.
    */
   auditFilteredItems = computed(() => {
-      let data = this.allStandards().filter(item => !item._isDeleted && (item.status as any) !== 'DELETED');
+      let data = this.catalogueRows().filter(item => !item._isDeleted && (item.status as any) !== 'DELETED');
       const normalize = (value: unknown) => String(value ?? '')
           .normalize('NFD')
           .replace(/[\u0300-\u036f]/g, '')
@@ -334,7 +348,7 @@ export class StandardsComponent implements OnInit, OnDestroy {
   selectedExportItems = computed(() => {
     const ids = this.selectedIds();
     if (ids.size === 0) return [];
-    return this.allStandards().filter(
+    return this.catalogueRows().filter(
       item => !item._isDeleted && (item.status as any) !== 'DELETED' && ids.has(item.id)
     );
   });
@@ -492,6 +506,7 @@ export class StandardsComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
+      this.exportOpenToken++;
       this.searchSubject.complete();
       if (this.snapshotUnsub) this.snapshotUnsub();
       this.mobileMediaQuery.removeEventListener('change', this.onMediaChange);
@@ -1172,9 +1187,30 @@ export class StandardsComponent implements OnInit, OnDestroy {
 
   // --- EXPORT EXCEL ---
 
-  openExportModal() {
+  async openExportModal(): Promise<void> {
       this.exportCompleted.set(false);
+      if (this.readPaths.isEnabled('standardsExport')) {
+          const token = ++this.exportOpenToken;
+          this.toast.show('Đang kiểm tra đủ danh sách chuẩn trước khi xuất...', 'info');
+          try {
+              const complete = await this.stdService.loadCompleteActiveCatalogue(this.EXPORT_CATALOGUE_TTL_MS);
+              if (token !== this.exportOpenToken) return;
+              const liveIds = new Set(this.allStandards().map(item => item.id));
+              this.exportOnlyRows.set(complete.filter(item => !liveIds.has(item.id)));
+          } catch (error) {
+              if (token !== this.exportOpenToken) return;
+              console.warn('Không xác nhận được đủ danh sách chuẩn:', error);
+              this.exportOnlyRows.set([]);
+              this.toast.show('Chưa xác nhận được đủ danh sách chuẩn. Tệp xuất có thể thiếu hồ sơ cũ.', 'error');
+          }
+      }
       this.showExportModal.set(true);
+  }
+
+  closeExportModal(): void {
+      this.exportOpenToken++;
+      this.showExportModal.set(false);
+      this.exportOnlyRows.set([]);
   }
 
   async runExport(prepared: StandardExportPreparedWorkbook) {

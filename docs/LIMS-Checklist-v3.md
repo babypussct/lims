@@ -1,6 +1,8 @@
 # LIMS · Kế hoạch tái cấu trúc và checklist triển khai
 
-V3 · Đã chốt GĐ1, GĐ2 và GĐ3 cục bộ từ 7a62e7ae · Chưa deploy
+V3 · GĐ1, GĐ2 và GĐ3 đã phát hành trong v26.12.24-b01, hiện chạy v26.12.24-b02 · GĐ4 đến GĐ6 làm trên nhánh riêng, chưa phát hành
+
+Sau khi phát hành GĐ1–GĐ3 phát hiện và đã sửa hai lỗi của đợt tái cấu trúc trong PR 33: không duyệt được mẻ có SOP lưu trữ, danh mục báo CATALOGUE_CHANGED khi metadata đến muộn. Các ghi chú "Chưa deploy" bên dưới đúng tại thời điểm chốt từng giai đoạn.
 
 28 nhóm hiện có • 6 giai đoạn • 150 mục kiểm tra. Mã M01–M28 giữ thứ tự của bản kiểm toán, thứ tự thực hiện đi theo giai đoạn. Ô đã đánh dấu có bằng chứng kiểm thử bên dưới.
 
@@ -323,10 +325,14 @@ Sau giai đoạn 3. Hoàn thiện cache kho chuẩn tại máy, không đổi ng
 
 ### M06 · Kho chuẩn và chi tiết
 
-- [ ] Dùng lại loadCompleteCatalogueRows, publishCompleteActiveCatalogue và mergeCompleteSnapshot. Tránh tạo thêm pipeline khi đã có bản đầy đủ phù hợp quyền.
-- [ ] Kiểm tra mở lần đầu, xóa cache, lọc lại, xuất Excel và giao dịch sau khi đổi quyền. Dùng DeltaSync hoặc tra cứu giới hạn nếu dữ liệu thiếu.
-- [ ] Ghi nhận quyết định sau GĐ2. Nếu cần khởi tạo máy mới từ Drive, lập thay đổi riêng dùng Vercel API TypeScript → Drive REST, thư mục và quyền riêng, manifest có phiên bản và kiểm tra toàn vẹn. Chỉ dùng chung phần lưu tệp phù hợp từ DriveQcArchiveStore. Đề xuất kích hoạt quản trị thủ công khi thử, không thêm GAS, cron hoặc outbox vào đợt này.
-- [ ] Kiểm thử — So từng ID, CAS dạng chữ, lô, ngày hết hạn, chuẩn ẩn và xuất Excel. Lọc trên bản đủ dữ liệu không đọc thêm tài liệu kho.
+- [x] Dùng lại loadCompleteCatalogueRows, publishCompleteActiveCatalogue và mergeCompleteSnapshot. Tránh tạo thêm pipeline khi đã có bản đầy đủ phù hợp quyền.
+- [x] Kiểm tra mở lần đầu, xóa cache, lọc lại, xuất Excel và giao dịch sau khi đổi quyền. Dùng DeltaSync hoặc tra cứu giới hạn nếu dữ liệu thiếu.
+- [x] Ghi nhận quyết định sau GĐ2. Nếu cần khởi tạo máy mới từ Drive, lập thay đổi riêng dùng Vercel API TypeScript → Drive REST, thư mục và quyền riêng, manifest có phiên bản và kiểm tra toàn vẹn. Chỉ dùng chung phần lưu tệp phù hợp từ DriveQcArchiveStore. Đề xuất kích hoạt quản trị thủ công khi thử, không thêm GAS, cron hoặc outbox vào đợt này.
+- [x] Kiểm thử — So từng ID, CAS dạng chữ, lô, ngày hết hạn, chuẩn ẩn và xuất Excel. Lọc trên bản đủ dữ liệu không đọc thêm tài liệu kho.
+
+**M06 · Kiểm tra cục bộ** — Danh sách đồng bộ sắp theo `lastUpdated` nên không chứa hồ sơ thiếu trường này. Xuất Excel nay đọc đủ kho hoạt động theo ID, dùng chung một bản với Thống kê trong 3 phút, chỉ giữ phần bổ sung khi hộp thoại xuất đang mở. Đọc lỗi thì báo tệp có thể thiếu. 6 ca đơn vị kiểm tra gộp yêu cầu, đổi phiên, đổi quyền, thay đổi giữa lúc đọc, thử lại và CAS dạng chữ. [Emulator](../scripts/gd4-emulator.ts) đọc đủ 503 hồ sơ qua hai trang, loại hồ sơ ẩn và đã xóa, lần sau không đọc thêm. Giao dịch cấp, trả vẫn kiểm tra trên máy chủ.
+
+**Quyết định** — Không tạo bản khởi tạo kho từ Drive. DeltaSync, IndexedDB và bản đọc đủ dùng chung đã đáp ứng M06. Công tắc `config/system.readPathStandardsExport`, mặc định tắt. `readPathCanaryUids` cho phép thử theo tài khoản.
 
 Nếu có lỗi — Bỏ cache mới, quay về bộ đọc kho hiện tại. Không nhập ngược dữ liệu, không thay thế kho bằng bảng Antigravity.
 
