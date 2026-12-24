@@ -3,12 +3,15 @@ import {
   Timestamp,
   collection,
   doc,
+  limit,
   onSnapshot,
+  orderBy,
   query,
   runTransaction,
   serverTimestamp,
   where,
   type DocumentData,
+  type Transaction,
   type Unsubscribe,
 } from 'firebase/firestore';
 import { AuthService } from '../../core/services/auth.service';
@@ -35,6 +38,8 @@ import {
 import { findLinkedDutyStaff, isDutyDateKey } from './duty-schedule.utils';
 
 const DUTY_SWAP_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+// Requests expire after 7 days and the screen lists 20, so newest first is enough.
+const DUTY_SWAP_MANAGER_LIMIT = 200;
 
 @Injectable({ providedIn: 'root' })
 export class DutyShiftSwapService {
@@ -51,6 +56,7 @@ export class DutyShiftSwapService {
 
   private unsubscribe?: Unsubscribe;
   private listenerKey = '';
+  private requestsKey = '';
 
   watchRelevantRequests(): void {
     const user = this.auth.currentUser();
@@ -62,10 +68,12 @@ export class DutyShiftSwapService {
     const key = `${user.uid}|${manager ? 'manager' : 'participant'}`;
     if (key === this.listenerKey && this.unsubscribe) return;
     this.stopListener();
+    if (key !== this.requestsKey) this.requests.set([]);
+    this.requestsKey = key;
     this.listenerKey = key;
     this.loading.set(true);
     const base = collection(this.fb.db, `artifacts/${this.fb.APP_ID}/duty_swap_requests`);
-    const source = manager ? base : query(base, where('participantUids', 'array-contains', user.uid));
+    const source = manager ? query(base, orderBy('createdAt', 'desc'), limit(DUTY_SWAP_MANAGER_LIMIT)) : query(base, where('participantUids', 'array-contains', user.uid));
     this.unsubscribe = onSnapshot(source, snapshot => {
       this.requests.set(snapshot.docs
         .map(item => ({ id: item.id, ...item.data() } as DutySwapRequest))
@@ -73,6 +81,8 @@ export class DutyShiftSwapService {
       this.loading.set(false);
       this.error.set(null);
     }, error => {
+      this.unsubscribe = undefined;
+      this.requests.set([]);
       this.loading.set(false);
       this.error.set(error.message || 'Không thể tải yêu cầu đổi ca.');
     });
@@ -209,6 +219,7 @@ export class DutyShiftSwapService {
       if (isDutySwapExpired(current.expiresAt)) throw new Error('Yêu cầu đổi ca đã hết hạn.');
 
       if (approve) {
+        await this.assertStillActive(transaction, current);
         const sourceSnap = await transaction.get(sourceRef);
         if (!sourceSnap.exists()) throw new Error('Ca nguồn không còn tồn tại.');
         const sourceSchedule = asDutyScheduleEntry(sourceSnap.id, sourceSnap.data());
@@ -220,12 +231,7 @@ export class DutyShiftSwapService {
           current.requesterStaffId,
           current.targetStaffId,
         );
-        transaction.update(sourceRef, {
-          staffIds: sourceStaffIds,
-          updatedAt: serverTimestamp(),
-          updatedByUid: user.uid,
-        });
-
+        let targetStaffIds: string[] | null = null;
         if (current.type === 'SWAP') {
           if (!targetRef || !current.targetSnapshot) throw new Error('Yêu cầu SWAP thiếu snapshot ca đối ứng.');
           const targetSnap = await transaction.get(targetRef);
@@ -234,11 +240,20 @@ export class DutyShiftSwapService {
           if (!dutyShiftSnapshotMatches(current.targetSnapshot, targetSchedule)) {
             throw new Error(`Ca ${current.targetDate} đã thay đổi sau khi gửi yêu cầu. Chưa cập nhật lịch.`);
           }
-          const targetStaffIds = replaceDutyStaffAtExactIndex(
+          targetStaffIds = replaceDutyStaffAtExactIndex(
             targetSchedule.staffIds,
             current.targetStaffId,
             current.requesterStaffId,
           );
+        }
+
+        // Firestore refuses any read after the first write, so both shifts are written last.
+        transaction.update(sourceRef, {
+          staffIds: sourceStaffIds,
+          updatedAt: serverTimestamp(),
+          updatedByUid: user.uid,
+        });
+        if (targetRef && targetStaffIds) {
           transaction.update(targetRef, {
             staffIds: targetStaffIds,
             updatedAt: serverTimestamp(),
@@ -420,6 +435,18 @@ export class DutyShiftSwapService {
     const staff = this.duty.staff().find(item => item.id === staffId && item.active);
     if (!staff) throw new Error('Không tìm thấy nhân sự nhận ca đang hoạt động.');
     return staff;
+  }
+
+  /** Someone may have stopped taking shifts after the request was accepted. */
+  private async assertStillActive(transaction: Transaction, request: DutySwapRequest): Promise<void> {
+    const taking = request.type === 'SWAP' ? [request.targetStaffId, request.requesterStaffId] : [request.targetStaffId];
+    for (const staffId of taking) {
+      const staff = await transaction.get(doc(this.fb.db, `artifacts/${this.fb.APP_ID}/duty_staff`, staffId));
+      if (staff.data()?.['active'] !== true) {
+        const name = staffId === request.targetStaffId ? request.targetName : request.requesterName;
+        throw new Error(`${name} đang ngừng xếp lịch. Chưa cập nhật lịch.`);
+      }
+    }
   }
 
   private assertPlannedMember(schedule: DutyScheduleEntry, staffId: string, message: string): void {

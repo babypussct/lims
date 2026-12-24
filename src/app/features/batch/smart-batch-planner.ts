@@ -191,6 +191,10 @@ export function runTargetCentricPlanner(
         const existingTask = pendingTasks.get(key);
         if (!existingTask) {
           pendingTasks.set(key, task);
+        } else if (existingTask.matrixType && task.matrixType && existingTask.matrixType !== task.matrixType) {
+          // Results are kept per sample code, so one code cannot hold two matrices for
+          // the same target. Show the second one as unassigned instead of dropping it.
+          invalidForcedTasks.push({ ...task, covered: false });
         } else if (!existingTask.matrixType && task.matrixType) {
           pendingTasks.set(key, { ...existingTask, matrixType: task.matrixType });
         }

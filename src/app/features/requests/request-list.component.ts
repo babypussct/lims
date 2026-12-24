@@ -14,6 +14,7 @@ import { AppDatePickerComponent } from '../../shared/components/ui/date-picker/d
 import { BatchWorksheetService } from '../../core/services/batch-worksheet.service';
 import { BatchWorksheetPickerComponent } from '../../shared/components/batch-worksheet-picker/batch-worksheet-picker.component';
 import { RequestHistoryLoaderComponent } from '../../shared/components/request-history-loader/request-history-loader.component';
+import { isRequestOwnedByUser } from '../dashboard/workspace-home.utils';
 import { canEditWorksheet, worksheetReference } from '../../shared/utils/batch-worksheet';
 import { AppPageHeaderComponent } from '../../shared/components/ui/page-header/page-header.component';
 import { AppButtonComponent } from '../../shared/components/ui/button/button.component';
@@ -416,7 +417,7 @@ export class RequestListComponent implements OnInit {
 
           // User Filter
           if (this.auth.isManager() || this.auth.canApprove()) return true;
-          return req.createdByUid ? req.createdByUid === user?.uid : req.user === user?.displayName;
+          return isRequestOwnedByUser(req, user?.uid, user?.displayName);
       });
   });
 

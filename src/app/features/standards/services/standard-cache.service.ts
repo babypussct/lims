@@ -149,6 +149,8 @@ export class StandardCacheService {
   private completeActiveLoadedAt = 0;
   private fullCatalogueLoad?: Promise<ReferenceStandard[]>;
   private fullCatalogueLoadScope: string | null = null;
+  private activeCatalogueLoad?: Promise<{ items: ReferenceStandard[]; reads: number }>;
+  private activeCatalogueLoadScope: string | null = null;
 
   // Dedupe concurrent cache misses for the same standard ID. Without this,
   // two components opening at the same time can issue identical getDoc reads
@@ -317,6 +319,8 @@ export class StandardCacheService {
     this.completeActiveLoadedAt = 0;
     this.fullCatalogueLoad = undefined;
     this.fullCatalogueLoadScope = null;
+    this.activeCatalogueLoad = undefined;
+    this.activeCatalogueLoadScope = null;
     this.standardByIdInFlight.clear();
     this._clearOperationalSearchCaches();
     this.syncDiagnosticError?.set(null);
@@ -416,6 +420,8 @@ export class StandardCacheService {
     this.completeActiveLoadedAt = 0;
     this.fullCatalogueLoad = undefined;
     this.fullCatalogueLoadScope = null;
+    this.activeCatalogueLoad = undefined;
+    this.activeCatalogueLoadScope = null;
     this._clearOperationalSearchCaches();
     this.syncDiagnosticError.set(null);
     this.resourceLimitState.set(null);
@@ -1189,6 +1195,70 @@ export class StandardCacheService {
       .sort((a, b) => (b.received_date || '').localeCompare(a.received_date || ''));
     this.completeActiveScope = this.auth.getDeltaCacheScope();
     this.completeActiveLoadedAt = loadedAt;
+  }
+
+  /**
+   * Every active standard, walked by document ID so rows without `lastUpdated`
+   * (absent from the DeltaSync list) are included. Reports and Excel export
+   * share one verified snapshot; a partial or cross-session read is rejected.
+   */
+  async loadCompleteActiveCatalogue(maxAgeMs = 0): Promise<{ items: ReferenceStandard[]; reads: number }> {
+    const scope = this.auth.getDeltaCacheScope();
+    const fresh = maxAgeMs > 0
+      ? this.getCompleteActiveCatalogue(maxAgeMs) ?? this.activeFromCompleteCatalogue(maxAgeMs)
+      : null;
+    if (fresh) return { items: fresh, reads: 0 };
+    if (this.activeCatalogueLoad && this.activeCatalogueLoadScope === scope) return this.activeCatalogueLoad;
+
+    const load = (async () => {
+      const generation = this.searchCacheGeneration ?? 0;
+      const { rows, reads } = await this.loadActiveCatalogueRows(() => scope === this.auth.getDeltaCacheScope());
+      if (scope !== this.auth.getDeltaCacheScope()) throw new Error('CATALOGUE_CHANGED');
+      const items = rows
+        .filter(standard => this.isOperationalStandard(standard))
+        .sort((a, b) => (b.received_date || '').localeCompare(a.received_date || ''));
+      // A change that arrived mid-read may be missing from earlier pages: serve
+      // this server read once, but do not keep it as a reusable snapshot.
+      if (generation === (this.searchCacheGeneration ?? 0)) this.publishCompleteActiveCatalogue(items);
+      return { items, reads };
+    })();
+    this.activeCatalogueLoad = load;
+    this.activeCatalogueLoadScope = scope;
+    try {
+      return await load;
+    } finally {
+      if (this.activeCatalogueLoad === load) {
+        this.activeCatalogueLoad = undefined;
+        this.activeCatalogueLoadScope = null;
+      }
+    }
+  }
+
+  private activeFromCompleteCatalogue(maxAgeMs: number): ReferenceStandard[] | null {
+    return this.getCompleteCatalogueFromMemory(maxAgeMs)
+      ?.filter(standard => this.isOperationalStandard(standard)) ?? null;
+  }
+
+  protected async loadActiveCatalogueRows(
+    isCurrent: () => boolean,
+    pageSize = 500
+  ): Promise<{ rows: ReferenceStandard[]; reads: number }> {
+    const colRef = collection(this.fb.db, 'artifacts', this.fb.APP_ID, 'reference_standards');
+    const rows: ReferenceStandard[] = [];
+    let cursor: QueryDocumentSnapshot | null = null;
+    let reads = 0;
+    for (;;) {
+      const page: QuerySnapshot = await getDocsFromServer(query(colRef,
+        where('status', 'in', [...ACTIVE_STANDARD_STATUSES]), orderBy(documentId()),
+        ...(cursor ? [startAfter(cursor)] : []), limit(pageSize)));
+      reads += page.size;
+      this.readMonitor.record('getDocs', `artifacts/${this.fb.APP_ID}/reference_standards`,
+        page.size, { phase: 'report-page', fromCache: page.metadata.fromCache });
+      if (!isCurrent()) throw new Error('CATALOGUE_CHANGED');
+      rows.push(...page.docs.map(row => ({ ...row.data(), id: row.id } as ReferenceStandard)));
+      if (page.size < pageSize) return { rows, reads };
+      cursor = page.docs[page.docs.length - 1];
+    }
   }
 
   async getNearestExpiry(): Promise<ReferenceStandard | null> {

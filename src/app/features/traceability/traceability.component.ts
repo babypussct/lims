@@ -6,7 +6,7 @@ import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
 import { StateService } from '../../core/services/state.service';
 import { FirebaseService } from '../../core/services/firebase.service';
-import { doc, getDoc, collection, query, where, getDocs, type DocumentReference, type DocumentSnapshot } from 'firebase/firestore';
+import { doc, getDoc, collection, query, where, getDocs, limit, startAfter, type DocumentReference, type DocumentSnapshot, type QueryDocumentSnapshot, type QuerySnapshot } from 'firebase/firestore';
 import { formatDate, formatNum, formatSampleList, naturalCompare, getAvatarUrl } from '../../shared/utils/utils';
 import { Log } from '../../core/models/log.model';
 import { ToastService } from '../../core/services/toast.service';
@@ -1530,6 +1530,22 @@ export class TraceabilityComponent implements OnInit, OnDestroy {
               }
           }
 
+          // An old QR points at the approval event, which stays public after the
+          // batch is revoked. Without access to the request, its public status
+          // decides what is shown, so a revoked worksheet never looks valid.
+          if (log.requestId && !log.status && !isStandardActivity(log)) {
+              try {
+                  const publicRef = doc(this.fb.db, `artifacts/${this.fb.APP_ID}/public_traceability/${log.requestId}`);
+                  const status = (await this.getTraceabilityDoc(publicRef))?.data()?.['status'];
+                  if (typeof status === 'string') log.status = status;
+              } catch (e) {
+                  if (!this.lookupIsCurrent(requestToken, viewerScope)) return;
+                  console.warn('Failed to verify public status in Traceability', e);
+                  this.errorMsg.set('Chưa kiểm tra được trạng thái hiện tại của phiếu. Vui lòng kiểm tra mạng và thử lại.');
+                  return;
+              }
+          }
+
           // Hydrate if printJobId exists but printData is missing (New Arch)
           if (!this.lookupIsCurrent(requestToken, viewerScope)) return;
           if (canHydratePrivateData && log.printJobId && !log.printData && !isStandardActivity(log)) {
@@ -1566,13 +1582,16 @@ export class TraceabilityComponent implements OnInit, OnDestroy {
 
       try {
           const logsRef = collection(this.fb.db, `artifacts/${this.fb.APP_ID}/logs`);
-          const relatedSnapshot = await getDocs(query(logsRef, where('requestId', '==', requestId)));
-          if (!this.lookupIsCurrent(requestToken, viewerScope)) return;
-
-          const relatedLogs = relatedSnapshot.docs.map(snapshot => ({
-              id: snapshot.id,
-              ...snapshot.data()
-          } as Log));
+          const relatedLogs: Log[] = [];
+          let cursor: QueryDocumentSnapshot | undefined;
+          do {
+              const page: QuerySnapshot = await getDocs(query(logsRef, where('requestId', '==', requestId),
+                  ...(cursor ? [startAfter(cursor)] : []), limit(100)));
+              // Leaving the record stops the remaining pages.
+              if (!this.lookupIsCurrent(requestToken, viewerScope)) return;
+              relatedLogs.push(...page.docs.map(snapshot => ({ id: snapshot.id, ...snapshot.data() } as Log)));
+              cursor = page.size === 100 ? page.docs[page.docs.length - 1] : undefined;
+          } while (cursor);
 
           const isRequestProjection = !currentLog.requestId
               && currentLog.id === requestId

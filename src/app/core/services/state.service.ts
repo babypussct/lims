@@ -37,6 +37,7 @@ import { resolveMetadataSyncToast } from './notification-policy';
 import { ActivityEventService } from './activity-event.service';
 import { NotificationService } from './notification.service';
 import { isFeatureEnabledForUser, normalizeFeatureCanaryUids, resolveActivityFeedEnabled } from './feature-rollout';
+import { ReadPathFlagsService } from './read-path-flags.service';
 import { QcSpikeArchiveFlagsService } from '../../features/quality-control/archive/qc-spike-archive-flags.service';
 import {
   applyDocMutation,
@@ -51,6 +52,7 @@ import { canEditWorksheet } from '../../shared/utils/batch-worksheet';
 import { RequestDateBasis, requestDateKey } from '../../shared/utils/request-history-page';
 
 const REQUEST_NOT_APPROVED = 'REQUEST_NOT_APPROVED';
+const REQUEST_NOT_PENDING = 'Yêu cầu đã thay đổi trạng thái. Vui lòng tải lại danh sách.';
 
 export interface DirectBatchPlanItem {
   sop: Sop;
@@ -327,7 +329,7 @@ export class StateService implements OnDestroy {
     protectedAdmin: boolean;
   }>>(new Map());
 
-  systemVersion = signal<string>('v26.12.24-b02');
+  systemVersion = signal<string>('v26.12.24-b03');
   maintenanceMode = signal<boolean>(false);
   maintenanceMessage = signal<string>('Hệ thống đang được bảo trì. Vui lòng quay lại sau ít phút.');
   maintenanceScheduledTime = signal<string | null>(null);
@@ -345,6 +347,7 @@ export class StateService implements OnDestroy {
   private notificationEventSyncV2Configured = signal<boolean>(false);
   private notificationEventSyncV2CanaryUids = signal<string[]>([]);
   private qcSpikeArchiveFlags = inject(QcSpikeArchiveFlagsService);
+  private readPathFlags = inject(ReadPathFlagsService);
   activityFeedV2 = computed(() => isFeatureEnabledForUser(
     this.activityFeedV2Configured(),
     this.activityFeedV2CanaryUids(),
@@ -1311,6 +1314,7 @@ export class StateService implements OnDestroy {
       normalizeFeatureCanaryUids(config['notificationEventSyncV2CanaryUids']),
     );
     this.qcSpikeArchiveFlags.applySystemConfig(config);
+    this.readPathFlags.applySystemConfig(config);
   }
 
   private applySystemConfig(config: Record<string, unknown>): void {
@@ -1496,46 +1500,13 @@ export class StateService implements OnDestroy {
         const { StandardCacheService } = await import('../../features/standards/services/standard-cache.service');
         if (initGeneration !== this.initGeneration || scope !== this.auth.getRequestScope()) return { complete: false, loaded: 0, reads: 0 };
         const standardCache = this.injector.get(StandardCacheService);
-        const completeActive = !forceRefresh
-          ? standardCache.getCompleteActiveCatalogue(this.ON_DEMAND_CACHE_TTL_MS)
-          : null;
-        if (completeActive) {
-          this.standards.set(completeActive);
-          this.referenceStandardsLoadedAt = Date.now();
-          return { complete: true, loaded: completeActive.length, reads: 0 };
-        }
-        const standardsPath = `artifacts/${this.fb.APP_ID}/reference_standards`;
-        const colRef = collection(this.fb.db, 'artifacts', this.fb.APP_ID, 'reference_standards');
-        const standards: ReferenceStandard[] = [];
-        let cursor: QueryDocumentSnapshot | null = null;
-        let reads = 0;
-        while (true) {
-          const constraints: QueryConstraint[] = [
-            // Dashboard/report collection loads use the current operational
-            // set. Audit and restore tools have separate full-scan paths.
-            where('status', 'in', [...ACTIVE_STANDARD_STATUSES]),
-            orderBy(documentId())
-          ];
-          if (cursor) constraints.push(startAfter(cursor));
-          constraints.push(limit(this.REPORT_COLLECTION_PAGE_SIZE));
-          const snap = await getDocsFromServer(query(colRef, ...constraints));
-          reads += snap.size;
-          this.readMonitor.record('getDocs', standardsPath, snap.size, {
-            phase: 'report-page',
-            fromCache: snap.metadata.fromCache
-          });
-          snap.forEach(d => standards.push({ ...d.data(), id: d.id } as ReferenceStandard));
-          if (initGeneration !== this.initGeneration || scope !== this.auth.getRequestScope()) return { complete: false, loaded: 0, reads };
-          if (snap.size < this.REPORT_COLLECTION_PAGE_SIZE) break;
-          cursor = snap.docs[snap.docs.length - 1];
-        }
-        const visibleStandards = standards
-          .filter(standard => !standard._isDeleted && standard.status !== 'DELETED')
-          .sort((a, b) => (b.received_date || '').localeCompare(a.received_date || ''));
-        this.standards.set(visibleStandards);
-        standardCache.publishCompleteActiveCatalogue(visibleStandards);
+        const { items, reads } = await standardCache.loadCompleteActiveCatalogue(
+          forceRefresh ? 0 : this.ON_DEMAND_CACHE_TTL_MS
+        );
+        if (initGeneration !== this.initGeneration || scope !== this.auth.getRequestScope()) return { complete: false, loaded: 0, reads };
+        this.standards.set(items);
         this.referenceStandardsLoadedAt = Date.now();
-        return { complete: true, loaded: visibleStandards.length, reads };
+        return { complete: true, loaded: items.length, reads };
       } catch (e) {
         console.warn('loadReferenceStandards error:', e);
         throw e;
@@ -2869,42 +2840,46 @@ export class StateService implements OnDestroy {
     try {
       const reqRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', req.id);
       const rejectPatch = { status: 'rejected', rejectedAt: serverTimestamp(), lastUpdated: serverTimestamp() };
-      if (this.qcSpikeArchiveFlags?.captureEnabled?.() === true) {
-        const mutationId = createMutationId('reject');
-        const capturedAt = new Date().toISOString();
-        const actorUid = this.auth.currentUser()?.uid || '';
-        await runTransaction(this.fb.db, async transaction => {
-          const detailRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'results_details', req.id);
-          const [metaSnap, detailSnap] = await Promise.all([transaction.get(reqRef), transaction.get(detailRef)]);
-          if (!metaSnap.exists()) return;
-          const staged = await prepareQcSpikeCaptureInTransaction(this.fb.db, transaction, {
-            appId: this.fb.APP_ID,
-            actorUid,
-            mutationId,
-            capturedAt,
-            changes: [{
-              requestId: req.id,
-              before: pairFromTransactionSnapshots(req.id, metaSnap, detailSnap),
-              after: pairFromVerifiedData(
-                req.id,
-                applyDocMutation(metaSnap.data(), rejectPatch, 'update'),
-                detailSnap.exists() ? detailSnap.data() : null,
-              ),
-            }],
-          });
-          transaction.update(reqRef, rejectPatch);
-          applyQcSpikeCaptureInTransaction(this.fb.db, transaction, this.fb.APP_ID, staged);
-        });
-      } else {
-        await updateDoc(reqRef, rejectPatch);
-      }
+      const captureEnabled = this.qcSpikeArchiveFlags?.captureEnabled?.() === true;
+      const mutationId = captureEnabled ? createMutationId('reject') : '';
+      const capturedAt = new Date().toISOString();
+      const actorUid = this.auth.currentUser()?.uid || '';
+      await runTransaction(this.fb.db, async transaction => {
+        const detailRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'results_details', req.id);
+        const [metaSnap, detailSnap] = await Promise.all([
+          transaction.get(reqRef), captureEnabled ? transaction.get(detailRef) : Promise.resolve(null),
+        ]);
+        // The list on screen may be stale. Rejecting a batch that someone has just
+        // approved would close it without returning the stock already deducted.
+        if (!metaSnap.exists() || metaSnap.data()['status'] !== 'pending') throw new Error(REQUEST_NOT_PENDING);
+        const staged = detailSnap ? await prepareQcSpikeCaptureInTransaction(this.fb.db, transaction, {
+          appId: this.fb.APP_ID,
+          actorUid,
+          mutationId,
+          capturedAt,
+          changes: [{
+            requestId: req.id,
+            before: pairFromTransactionSnapshots(req.id, metaSnap, detailSnap),
+            after: pairFromVerifiedData(
+              req.id,
+              applyDocMutation(metaSnap.data(), rejectPatch, 'update'),
+              detailSnap.exists() ? detailSnap.data() : null,
+            ),
+          }],
+        }) : [];
+        transaction.update(reqRef, rejectPatch);
+        applyQcSpikeCaptureInTransaction(this.fb.db, transaction, this.fb.APP_ID, staged);
+      });
       await this.dailyChecklistMaterializer.deleteEntryBestEffort(
         req.analysisDate,
         req.id,
         'rejectRequest'
       );
       this.toast.show('Đã từ chối', 'info');
-    } catch (e) { this.toast.show('Lỗi xử lý', 'error'); }
+    } catch (e) {
+      const stale = e instanceof Error && e.message === REQUEST_NOT_PENDING;
+      this.toast.show(stale ? REQUEST_NOT_PENDING : 'Lỗi xử lý', 'error');
+    }
   }
 
 }

@@ -1,17 +1,20 @@
 {
-  "title": "Thẻ kho ghi đủ khi duyệt mẻ và tồn kho chính xác hơn",
+  "title": "Duyệt đổi ca hai chiều, ghi sử dụng chuẩn và QR mẻ đã thu hồi",
   "highlights": [
-    "Thẻ kho ghi lại mọi lần duyệt mẻ, hoàn tác, sửa phiếu và chuyển SOP, kèm mã phiếu.",
-    "Hoàn tác một mẻ không còn cộng trả kho hai lần khi hai người cùng thao tác."
+    "Quản lý duyệt được yêu cầu đổi ca hai chiều; trước đây thao tác này luôn báo lỗi.",
+    "Ghi sử dụng và trả được chất chuẩn có hồ sơ thiếu số CAS, hãng sản xuất hoặc số lô.",
+    "Quét QR cũ của mẻ đã thu hồi hiện đúng trạng thái hiện tại, không còn hiện như đang hợp lệ."
   ],
-  "features": [
-    "Quản lý có thể tạo mốc đối soát cho hóa chất có lịch sử kho chưa khớp; thẻ kho in từ mốc gần nhất, số tồn và lịch sử cũ giữ nguyên."
-  ],
+  "features": [],
   "improvements": [
-    "Hoàn tác hoặc sửa phiếu dừng lại và nêu tên hóa chất nếu hóa chất đó không còn trong kho, thay vì bỏ qua."
+    "Nhãn in dừng lại và báo lỗi khi không tạo được mã vạch, thay vì in ra nhãn thiếu mã.",
+    "Smart Batch báo mẫu trùng mã, trùng chỉ tiêu nhưng khác nền ở danh sách chưa phân bổ.",
+    "Đồng bộ QC báo riêng kết quả của máy chủ và của màn hình."
   ],
   "fixes": [
-    "Sửa thông tin hóa chất không còn ghi đè số tồn vừa thay đổi do người khác duyệt mẻ.",
-    "Duyệt mẻ có một hóa chất xuất hiện nhiều dòng kiểm tra tổng lượng cần trước khi trừ kho."
+    "Từ chối yêu cầu trên màn hình cũ không còn đóng nhầm mẻ vừa được duyệt.",
+    "Gỡ mẻ gộp luôn theo danh sách mẻ con hiện tại.",
+    "Màn hình kết quả không còn hiện lẫn số liệu của hai lần lưu hoặc lịch sử của mẻ khác.",
+    "Không duyệt đổi ca cho người đã ngừng xếp lịch."
   ]
 }

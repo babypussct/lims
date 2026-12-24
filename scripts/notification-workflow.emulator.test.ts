@@ -149,6 +149,11 @@ test('notification workflow fan-out, recipient policy, suppression and idempoten
     })
   ]);
 
+  // An anonymized account keeps a profile document but must never be a recipient.
+  await db.doc(`artifacts/${APP_ID}/users/anonymized`).set({
+    uid: 'anonymized', role: 'pending', fcmTokens: [], accountAnonymizedAt: '2026-01-01T00:00:00Z'
+  });
+
   await db.doc(`artifacts/${APP_ID}/roles_config/role_lab_technician`).set({
     permissions: ['inventory_view', 'inventory_edit', 'standard_view', 'standard_request', 'batch_run', 'duty_manage']
   });
@@ -241,6 +246,36 @@ test('notification workflow fan-out, recipient policy, suppression and idempoten
     recipientsFor(await notificationDocs(), systemUpdateId),
     [lab.uid, qc.uid, requester.uid].sort()
   );
+
+  const broadcastId = 'fixture-broadcast';
+  const broadcast = () => invoke(manager, {
+    action: 'publish', appId: APP_ID, sendPush: false,
+    notification: { recipientUid: 'role:all', eventId: broadcastId, type: 'SYSTEM_UPDATE', title: 'Cập nhật', message: 'Nội dung' }
+  });
+  assert.equal((await broadcast()).statusCode, 200);
+  assert.deepEqual(recipientsFor(await notificationDocs(), broadcastId), [manager.uid, lab.uid, qc.uid, requester.uid].sort());
+  const broadcastRetry = await broadcast();
+  assert.equal(broadcastRetry.body?.['createdCount'], 0);
+  const adminId = 'fixture-role-admin';
+  await invoke(manager, {
+    action: 'publish', appId: APP_ID, sendPush: false,
+    notification: { recipientUid: 'role:admin', eventId: adminId, type: 'SYSTEM_INFO', title: 'Quản trị', message: 'Nội dung' }
+  });
+  assert.deepEqual(recipientsFor(await notificationDocs(), adminId), [manager.uid, qc.uid].sort());
+
+  // Recipients follow the permissions at the time of the event; earlier notices stay.
+  const qcRole = db.doc(`artifacts/${APP_ID}/roles_config/role_qc_lead`);
+  const qcPermissions = (await qcRole.get()).data()!;
+  await qcRole.set({ permissions: ['standard_view'] });
+  const afterRoleChangeId = 'fixture-low-stock-after-role-change';
+  await writeEvent(afterRoleChangeId, {
+    action: 'INVENTORY_LOW_STOCK', module: 'INVENTORY', audience: 'INVENTORY_VIEW',
+    actorUid: lab.uid, targetType: 'INVENTORY_ITEM', targetId: 'item-1'
+  });
+  await invoke(lab, { action: 'dispatchEvent', appId: APP_ID, eventId: afterRoleChangeId });
+  assert.deepEqual(recipientsFor(await notificationDocs(), afterRoleChangeId), [manager.uid]);
+  assert.deepEqual(recipientsFor(await notificationDocs(), lowStockId), [manager.uid, qc.uid].sort());
+  await qcRole.set(qcPermissions);
 
   const dutyPublishedId = 'fixture-duty-published';
   const dutyPublished = await invoke(lab, {

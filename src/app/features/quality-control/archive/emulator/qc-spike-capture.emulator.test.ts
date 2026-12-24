@@ -311,6 +311,29 @@ test('SPK-10 flag OFF leaves ResultService writeBatch completely untouched with 
   assert.equal((await listOutboxDocs()).length, 0);
 });
 
+test('with capture off, deleting a group releases the children it has now and never runs twice', async () => {
+  await seedRun('vm-off', { isVirtualMaster: true, childRequestIds: ['off-1'], status: 'draft' }, { page1Data: {}, resultData: {} });
+  for (const id of ['off-1', 'off-2']) await seedRun(id, { parentMasterId: 'vm-off', status: 'approved' }, { page1Data: {}, resultData: {} });
+  const db = dbFor(users.batchUser);
+  const svc = makeResultService(users.batchUser, db, false);
+  // A child joins after this screen read the group.
+  const assertWriteAllowed = (svc as any).assertWriteAllowed;
+  const joined: Promise<void>[] = [];
+  (svc as any).assertWriteAllowed = function (...args: any[]) {
+    if (!joined.length) joined.push(env.withSecurityRulesDisabled(async context => {
+      await updateDoc(doc(context.firestore(), `artifacts/${APP_ID}/requests/vm-off`), { childRequestIds: ['off-1', 'off-2'] });
+    }));
+    return assertWriteAllowed.apply(this, args);
+  };
+  assert.equal(await svc.deleteVirtualMaster('vm-off'), true);
+  await joined[0];
+  for (const id of ['off-1', 'off-2']) {
+    assert.equal((await getDoc(doc(db, `artifacts/${APP_ID}/requests/${id}`))).data()?.['parentMasterId'], undefined, id);
+  }
+  assert.equal((await listOutboxDocs()).length, 0);
+  assert.equal(await svc.deleteVirtualMaster('vm-off'), false);
+});
+
 test('SPK-11 virtual master deleteVirtualMaster and hard delete tombstone commit atomically with rollback on failure', async () => {
   await seedRun('vm-1', {
     isVirtualMaster: true,

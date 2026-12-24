@@ -1,6 +1,8 @@
 # LIMS · Kế hoạch tái cấu trúc và checklist triển khai
 
-V3 · Đã chốt GĐ1, GĐ2 và GĐ3 cục bộ từ 7a62e7ae · Chưa deploy
+V3 · GĐ1, GĐ2 và GĐ3 đã phát hành trong v26.12.24-b01, hiện chạy v26.12.24-b02 · GĐ4 đến GĐ6 làm trên nhánh riêng, chưa phát hành
+
+Sau khi phát hành GĐ1–GĐ3 phát hiện và đã sửa hai lỗi của đợt tái cấu trúc trong PR 33: không duyệt được mẻ có SOP lưu trữ, danh mục báo CATALOGUE_CHANGED khi metadata đến muộn. Các ghi chú "Chưa deploy" bên dưới đúng tại thời điểm chốt từng giai đoạn.
 
 28 nhóm hiện có • 6 giai đoạn • 150 mục kiểm tra. Mã M01–M28 giữ thứ tự của bản kiểm toán, thứ tự thực hiện đi theo giai đoạn. Ô đã đánh dấu có bằng chứng kiểm thử bên dưới.
 
@@ -323,10 +325,14 @@ Sau giai đoạn 3. Hoàn thiện cache kho chuẩn tại máy, không đổi ng
 
 ### M06 · Kho chuẩn và chi tiết
 
-- [ ] Dùng lại loadCompleteCatalogueRows, publishCompleteActiveCatalogue và mergeCompleteSnapshot. Tránh tạo thêm pipeline khi đã có bản đầy đủ phù hợp quyền.
-- [ ] Kiểm tra mở lần đầu, xóa cache, lọc lại, xuất Excel và giao dịch sau khi đổi quyền. Dùng DeltaSync hoặc tra cứu giới hạn nếu dữ liệu thiếu.
-- [ ] Ghi nhận quyết định sau GĐ2. Nếu cần khởi tạo máy mới từ Drive, lập thay đổi riêng dùng Vercel API TypeScript → Drive REST, thư mục và quyền riêng, manifest có phiên bản và kiểm tra toàn vẹn. Chỉ dùng chung phần lưu tệp phù hợp từ DriveQcArchiveStore. Đề xuất kích hoạt quản trị thủ công khi thử, không thêm GAS, cron hoặc outbox vào đợt này.
-- [ ] Kiểm thử — So từng ID, CAS dạng chữ, lô, ngày hết hạn, chuẩn ẩn và xuất Excel. Lọc trên bản đủ dữ liệu không đọc thêm tài liệu kho.
+- [x] Dùng lại loadCompleteCatalogueRows, publishCompleteActiveCatalogue và mergeCompleteSnapshot. Tránh tạo thêm pipeline khi đã có bản đầy đủ phù hợp quyền.
+- [x] Kiểm tra mở lần đầu, xóa cache, lọc lại, xuất Excel và giao dịch sau khi đổi quyền. Dùng DeltaSync hoặc tra cứu giới hạn nếu dữ liệu thiếu.
+- [x] Ghi nhận quyết định sau GĐ2. Nếu cần khởi tạo máy mới từ Drive, lập thay đổi riêng dùng Vercel API TypeScript → Drive REST, thư mục và quyền riêng, manifest có phiên bản và kiểm tra toàn vẹn. Chỉ dùng chung phần lưu tệp phù hợp từ DriveQcArchiveStore. Đề xuất kích hoạt quản trị thủ công khi thử, không thêm GAS, cron hoặc outbox vào đợt này.
+- [x] Kiểm thử — So từng ID, CAS dạng chữ, lô, ngày hết hạn, chuẩn ẩn và xuất Excel. Lọc trên bản đủ dữ liệu không đọc thêm tài liệu kho.
+
+**M06 · Kiểm tra cục bộ** — Danh sách đồng bộ sắp theo `lastUpdated` nên không chứa hồ sơ thiếu trường này. Xuất Excel nay đọc đủ kho hoạt động theo ID, dùng chung một bản với Thống kê trong 3 phút, chỉ giữ phần bổ sung khi hộp thoại xuất đang mở. Đọc lỗi thì báo tệp có thể thiếu. 6 ca đơn vị kiểm tra gộp yêu cầu, đổi phiên, đổi quyền, thay đổi giữa lúc đọc, thử lại và CAS dạng chữ. [Emulator](../scripts/gd4-emulator.ts) đọc đủ 503 hồ sơ qua hai trang, loại hồ sơ ẩn và đã xóa, lần sau không đọc thêm. Giao dịch cấp, trả vẫn kiểm tra trên máy chủ.
+
+**Quyết định** — Không tạo bản khởi tạo kho từ Drive. DeltaSync, IndexedDB và bản đọc đủ dùng chung đã đáp ứng M06. Công tắc `config/system.readPathStandardsExport`, mặc định tắt. `readPathCanaryUids` cho phép thử theo tài khoản.
 
 Nếu có lỗi — Bỏ cache mới, quay về bộ đọc kho hiện tại. Không nhập ngược dữ liệu, không thay thế kho bằng bảng Antigravity.
 
@@ -334,10 +340,14 @@ Nếu có lỗi — Bỏ cache mới, quay về bộ đọc kho hiện tại. Kh
 
 ### M24 · Tài liệu, COA, xem Excel và PDF
 
-- [ ] Dùng cache thư mục Drive theo tài khoản, quyền và ID thư mục. Làm mới khi thay tệp hoặc đổi quyền.
-- [ ] Gộp yêu cầu tải cùng tệp, hủy tải khi đóng và giải phóng URL tạm.
+- [x] Dùng cache thư mục Drive theo tài khoản, quyền và ID thư mục. Làm mới khi thay tệp hoặc đổi quyền.
+- [x] Gộp yêu cầu tải cùng tệp, hủy tải khi đóng và giải phóng URL tạm.
 - [ ] Giữ proxy xác thực cho PDF, COA và Excel. Không chia sẻ tệp bằng liên kết công khai hoặc đặt thông tin xác thực trong URL.
 - [ ] Kiểm thử — Đổi tài khoản, thu hồi quyền, tệp cập nhật, tải thư mục và xem trên điện thoại.
+
+**M24 · Kiểm tra cục bộ** — Cache thư mục và yêu cầu đang tải gắn với phiên quyền, xóa khi đổi tài khoản, đổi quyền hoặc tải tệp mới lên. Các nơi mở cùng một tệp cùng lúc dùng chung một lượt tải, người cuối cùng đóng thì hủy. Không giữ nội dung tệp, nên lần mở sau vẫn qua proxy kiểm tra quyền. Cửa sổ xem PDF hủy tải khi đóng. Công tắc `config/system.readPathDriveCache`, mặc định tắt.
+
+**Còn mở** — Tệp COA tải lên hiện được đặt "ai có liên kết đều xem được" (`google-drive.service.ts`, `uploadFile`). Đây là cách làm có từ trước, trái với mục 3. Tắt đi có thể làm người chưa kết nối Drive không xem được COA, nên cần chủ hệ thống quyết định. Chưa thử trên điện thoại thật.
 
 Nếu có lỗi — Xóa cache hiển thị của phiên và tải lại qua proxy hiện hành.
 
@@ -345,12 +355,16 @@ Nếu có lỗi — Xóa cache hiển thị của phiên và tải lại qua pro
 
 ### M18 · Phát hành kết quả, báo cáo GAS và in
 
-- [ ] Tách tìm số phiên bản khỏi kiểm tra quyền dùng file. GAS cũng duyệt history để xác minh file Drive. Giữ kiểm tra quyền và đối chiếu mẻ kể cả khi dùng lại PDF.
-- [ ] Nếu cần chỉ mục file, dùng ánh xạ có giới hạn theo mẻ và phiên bản do backend tin cậy duy trì. Không lưu mảng tăng vô hạn ở tài liệu cha. Thử ID của mẻ khác, tệp bị thu hồi và lịch sử thiếu trang. Không xác minh được thì từ chối.
-- [ ] Tách tạo bản phát hành khỏi xem và in lại. Khóa nhận dạng gồm mẻ, phiên bản và phạm vi phiếu.
-- [ ] Giữ kiểm tra quyền, job, SOP và trạng thái trên máy chủ. Chỉ thay quét lịch sử khi có cách cấp phiên bản duy nhất sau reset, kể cả hai người phát hành cùng lúc.
-- [ ] GAS tái dùng dữ liệu hợp lệ trong cùng tác vụ và PDF đúng phiên bản trên Drive. Khi thử lại kiểm tra job hiện có trước khi tạo tệp.
-- [ ] Kiểm thử — Hai lần phát hành đồng thời, retry, phiên bản khuyết, PDF cũ, thu hồi, phân quyền và đối chiếu nội dung phải đúng.
+- [x] Tách tìm số phiên bản khỏi kiểm tra quyền dùng file. GAS cũng duyệt history để xác minh file Drive. Giữ kiểm tra quyền và đối chiếu mẻ kể cả khi dùng lại PDF.
+- [x] Nếu cần chỉ mục file, dùng ánh xạ có giới hạn theo mẻ và phiên bản do backend tin cậy duy trì. Không lưu mảng tăng vô hạn ở tài liệu cha. Thử ID của mẻ khác, tệp bị thu hồi và lịch sử thiếu trang. Không xác minh được thì từ chối.
+- [x] Tách tạo bản phát hành khỏi xem và in lại. Khóa nhận dạng gồm mẻ, phiên bản và phạm vi phiếu.
+- [x] Giữ kiểm tra quyền, job, SOP và trạng thái trên máy chủ. Chỉ thay quét lịch sử khi có cách cấp phiên bản duy nhất sau reset, kể cả hai người phát hành cùng lúc.
+- [x] GAS tái dùng dữ liệu hợp lệ trong cùng tác vụ và PDF đúng phiên bản trên Drive. Khi thử lại kiểm tra job hiện có trước khi tạo tệp.
+- [x] Kiểm thử — Hai lần phát hành đồng thời, retry, phiên bản khuyết, PDF cũ, thu hồi, phân quyền và đối chiếu nội dung phải đúng.
+
+**M18 · Kiểm tra cục bộ** — Số phiên bản lấy từ bản ghi có `version` lớn nhất và tra đúng ID, thay cho đọc mọi bản sao kết quả. Dữ liệu cũ thiếu `version` hoặc lưu dạng chữ thì quay về đọc đủ. Giao dịch job và quy tắc chỉ thêm vẫn quyết định phiên bản cuối. [Emulator](../scripts/gd4-emulator.ts) chạy `publishReport` với GAS giả, tắt và bật công tắc cho cùng dãy phiên bản: có khoảng khuyết, sau reset, theo nhóm, hai người cùng phát hành, thử lại sau khi lưu lỗi dùng lại đúng mã yêu cầu PDF. Công tắc `config/system.readPathReportVersion`, mặc định tắt.
+
+**GAS** — Khi lưu trữ tệp, chỉ đọc lịch sử nếu tệp không có trong tài liệu mẻ. Tệp không xác minh được vẫn bị từ chối. Không thêm chỉ mục file. Mã GAS mới chưa đưa lên, cần `gas:push` riêng.
 
 Nếu có lỗi — Tắt tái dùng PDF, giữ lịch sử bất biến. Đối chiếu job dở dang trước khi tiếp tục.
 
@@ -359,11 +373,15 @@ Nếu có lỗi — Tắt tái dùng PDF, giữ lịch sử bất biến. Đối
 ### M20 · QC Spike và biểu đồ
 
 - [ ] Đợt kiểm thử riêng, không phụ thuộc M06. Hai cờ đã bật khi kiểm toán, chưa xác nhận trạng thái xác thực hiện tại. Chỉ kiểm tra trạng thái đã cấu hình qua API quản trị, không đọc giá trị bí mật. Nguồn có thể là môi trường hoặc kho mã hóa.
-- [ ] Giữ triggerManualSync hiện có với quyền quản trị và thời gian chờ giữa hai lần gọi. Phân biệt làm mới giao diện với kích hoạt worker. Giữ đối soát riêng cho quản trị viên, không thêm cron hoặc gọi sau mỗi lần ghi.
-- [ ] Giữ worker QC, không tạo trigger GAS song song. Đối chiếu outbox, mốc đồng bộ và các thế hệ Drive.
-- [ ] Xác minh tệp trước khi kích hoạt IndexedDB, giữ thế hệ hợp lệ liền trước. Lọc theo ngày và SOP trong dữ liệu đã đủ.
-- [ ] Giữ nguồn baseline chính thức và xử lý chỉnh sửa, loại bỏ mẻ, phiên bản muộn. Không coi thiếu lịch sử là không có điểm QC.
-- [ ] Kiểm thử — So điểm, baseline, giới hạn, revision, zero, ND, mẻ bị loại và lịch sử trước khi tin bản lưu. Kiểm tra phục hồi khi Drive lỗi.
+- [x] Giữ triggerManualSync hiện có với quyền quản trị và thời gian chờ giữa hai lần gọi. Phân biệt làm mới giao diện với kích hoạt worker. Giữ đối soát riêng cho quản trị viên, không thêm cron hoặc gọi sau mỗi lần ghi.
+- [x] Giữ worker QC, không tạo trigger GAS song song. Đối chiếu outbox, mốc đồng bộ và các thế hệ Drive.
+- [x] Xác minh tệp trước khi kích hoạt IndexedDB, giữ thế hệ hợp lệ liền trước. Lọc theo ngày và SOP trong dữ liệu đã đủ.
+- [x] Giữ nguồn baseline chính thức và xử lý chỉnh sửa, loại bỏ mẻ, phiên bản muộn. Không coi thiếu lịch sử là không có điểm QC.
+- [x] Kiểm thử — So điểm, baseline, giới hạn, revision, zero, ND, mẻ bị loại và lịch sử trước khi tin bản lưu. Kiểm tra phục hồi khi Drive lỗi.
+
+**M20 · Kiểm tra cục bộ** — Nút đồng bộ nay báo riêng kết quả của máy chủ và của màn hình. Máy chủ lỗi thì vẫn làm mới màn hình và giữ sự kiện chờ. Kho cũ, ngoại tuyến hoặc thiếu nguồn không còn được báo là đã đồng bộ. Lần làm mới bắt buộc chờ lần đang chạy. Không thêm cron, trigger GAS hay lần gọi sau mỗi lần ghi. Thế hệ mới chỉ thay thế hệ cũ sau khi kiểm tra hash, số lượng và phạm vi. Bộ test QC và worker trên emulator bao gồm zero, ND, mẻ bị loại, sự kiện đến muộn, baseline, tệp hỏng và phục hồi.
+
+**Còn mở** — Mục 1 cần quản trị viên đăng nhập bản đang chạy để xem trạng thái kết nối Drive và hai cờ.
 
 Nếu có lỗi — Quay về thế hệ hợp lệ hoặc luồng đọc cũ theo quyền. Bảo toàn sự kiện chưa đồng bộ.
 
@@ -377,11 +395,13 @@ Nếu có lỗi — Quay về thế hệ hợp lệ hoặc luồng đọc cũ th
 
 ### M15 · Yêu cầu và duyệt mẻ
 
-- [ ] Kiểm tra ensureApprovedRequestsListener và lịch sử theo khoảng ngày. Không dùng tên trùng làm bằng chứng quyền sở hữu. Thử phản hồi đến muộn sau khi đổi bộ lọc.
-- [ ] Tách danh sách chờ, công việc đang khóa, nháp cá nhân và lịch sử đã duyệt.
-- [ ] Ưu tiên UID, chỉ dùng tra tên cũ cho bản ghi cần tương thích. Hợp nhất kết quả theo ID, giữ thứ tự con trỏ ổn định.
-- [ ] Xác nhận quyền, khóa và trạng thái trước duyệt hoặc thu hồi, làm mới đúng hàng và thống kê liên quan.
-- [ ] Kiểm thử — Quyền cũ, tên trùng, nháp, chuyển trạng thái và phân trang không thiếu hoặc trùng mẻ.
+- [x] Kiểm tra ensureApprovedRequestsListener và lịch sử theo khoảng ngày. Không dùng tên trùng làm bằng chứng quyền sở hữu. Thử phản hồi đến muộn sau khi đổi bộ lọc.
+- [x] Tách danh sách chờ, công việc đang khóa, nháp cá nhân và lịch sử đã duyệt.
+- [x] Ưu tiên UID, chỉ dùng tra tên cũ cho bản ghi cần tương thích. Hợp nhất kết quả theo ID, giữ thứ tự con trỏ ổn định.
+- [x] Xác nhận quyền, khóa và trạng thái trước duyệt hoặc thu hồi, làm mới đúng hàng và thống kê liên quan.
+- [x] Kiểm thử — Quyền cũ, tên trùng, nháp, chuyển trạng thái và phân trang không thiếu hoặc trùng mẻ.
+
+**M15 · Kiểm tra cục bộ** — Danh sách yêu cầu nhận chủ sở hữu theo UID, tên chỉ dùng cho bản ghi cũ chưa có UID. Từ chối yêu cầu luôn đọc lại trạng thái trong giao dịch. Trước đây màn hình cũ có thể từ chối một mẻ vừa được duyệt mà không hoàn kho. Duyệt và thu hồi đã kiểm tra lại quyền, khóa và trạng thái từ trước. Phân trang lịch sử giữ con trỏ, loại ID trùng và bỏ phản hồi muộn. [Emulator tồn kho](../src/app/core/services/stock-ledger.emulator.test.ts) có thêm ca từ chối mẻ đã duyệt.
 
 Nếu có lỗi — Khôi phục truy vấn cũ, đối chiếu mẻ bị khóa và nháp chưa lưu.
 
@@ -389,10 +409,12 @@ Nếu có lỗi — Khôi phục truy vấn cũ, đối chiếu mẻ bị khóa 
 
 ### M14 · Smart Batch & phiếu làm việc
 
-- [ ] Gom ID duy nhất trước khi tải phiếu làm việc, giữ ánh xạ từng mẫu với nền và mẻ con.
-- [ ] Dùng lại dữ liệu mẻ, log và bản truy xuất trong cùng lần mở. Không gom mẫu chỉ theo tên.
-- [ ] Xác minh lại phiên bản trước lưu, in hoặc hủy. Giữ nguyên định dạng worksheet và mô tả đã chụp.
-- [ ] Kiểm thử — Mẻ đơn, mẻ gộp, mẫu trùng mã khác nền, in lại và hủy không mất liên hệ.
+- [x] Gom ID duy nhất trước khi tải phiếu làm việc, giữ ánh xạ từng mẫu với nền và mẻ con.
+- [x] Dùng lại dữ liệu mẻ, log và bản truy xuất trong cùng lần mở. Không gom mẫu chỉ theo tên.
+- [x] Xác minh lại phiên bản trước lưu, in hoặc hủy. Giữ nguyên định dạng worksheet và mô tả đã chụp.
+- [x] Kiểm thử — Mẻ đơn, mẻ gộp, mẫu trùng mã khác nền, in lại và hủy không mất liên hệ.
+
+**M14 · Kiểm tra cục bộ** — Tải phiếu đã gom ID duy nhất, giữ thứ tự chọn, dùng lại bản chụp trong phiên và đối chiếu mã mẻ. Gỡ mẻ gộp nay luôn đọc lại danh sách mẻ con trong giao dịch, kể cả khi tắt cờ QC. Mẻ con thêm sau khi mở màn hình vẫn được trả liên kết, thao tác lặp bị từ chối. Smart Batch không còn âm thầm bỏ mẫu trùng mã, trùng chỉ tiêu nhưng khác nền: mẫu thứ hai hiện ở danh sách chưa phân bổ. Kiểm thử với quy tắc Firestore thật và [bộ lập kế hoạch](../src/app/features/batch/smart-batch-planner.test.ts).
 
 Nếu có lỗi — Bỏ cache mẻ và nạp lại liên kết từ nguồn chính, giữ nháp.
 
@@ -400,10 +422,12 @@ Nếu có lỗi — Bỏ cache mẻ và nạp lại liên kết từ nguồn ch�
 
 ### M16 · Checklist hằng ngày
 
-- [ ] Đọc bản tổng hợp đúng ngày và kiểm tra phạm vi đầy đủ trước khi dùng.
-- [ ] Gộp yêu cầu theo ngày, chỉ chạy nhánh dữ liệu cũ khi cần. Giữ con trỏ qua các trang và phân biệt lỗi với ngày trống.
-- [ ] Khi chuyển ngày hoặc hủy mẻ, cập nhật cả ngày cũ và ngày mới.
-- [ ] Kiểm thử — Ngày rỗng, ngày có hơn một trang, đổi ngày phân tích, thiếu kết nối hiển thị đúng trạng thái.
+- [x] Đọc bản tổng hợp đúng ngày và kiểm tra phạm vi đầy đủ trước khi dùng.
+- [x] Gộp yêu cầu theo ngày, chỉ chạy nhánh dữ liệu cũ khi cần. Giữ con trỏ qua các trang và phân biệt lỗi với ngày trống.
+- [x] Khi chuyển ngày hoặc hủy mẻ, cập nhật cả ngày cũ và ngày mới.
+- [x] Kiểm thử — Ngày rỗng, ngày có hơn một trang, đổi ngày phân tích, thiếu kết nối hiển thị đúng trạng thái.
+
+**M16 · Kiểm tra cục bộ** — Bộ nhớ theo ngày gắn với tài khoản, đổi tài khoản thì bỏ kết quả đang tải. Dữ liệu ngoại tuyến không được giữ như dữ liệu mới. [Emulator](../scripts/gd5-emulator.ts) thử 230 mẻ cũ qua ba trang, ngày trống, hai người mở cùng ngày, đổi ngày phân tích, xóa và đổi tài khoản.
 
 Nếu có lỗi — Dùng truy vấn theo ngày trực tiếp, giữ thay đổi chưa xác nhận.
 
@@ -411,11 +435,13 @@ Nếu có lỗi — Dùng truy vấn theo ngày trực tiếp, giữ thay đổi
 
 ### M17 · Nhập và xem kết quả
 
-- [ ] Hàm hiện đã trả về thao tác hủy cả hai listener. Kiểm tra nơi gọi có hủy khi đổi mẻ, xử lý một đầu bị lỗi hoặc đến muộn và trường hợp hợp lệ chưa có detail. Không tạo listener thứ ba.
-- [ ] Tách danh sách kết quả khỏi nội dung chi tiết. Dùng chung cặp listener meta và detail theo đúng mẻ.
-- [ ] Chỉ ghép hai phần thuộc cùng phiên bản hợp lệ, hủy đăng ký khi rời mẻ và chặn phản hồi đến muộn.
-- [ ] Giữ giao dịch lưu, khóa, thu hồi và kiểm tra quan hệ mẻ con. Không cho cache ghi đè kết quả mới.
-- [ ] Kiểm thử — Hai người mở cùng mẻ, xung đột, mẻ gộp, thu hồi, chuyển SOP, không mất dữ liệu.
+- [x] Hàm hiện đã trả về thao tác hủy cả hai listener. Kiểm tra nơi gọi có hủy khi đổi mẻ, xử lý một đầu bị lỗi hoặc đến muộn và trường hợp hợp lệ chưa có detail. Không tạo listener thứ ba.
+- [x] Tách danh sách kết quả khỏi nội dung chi tiết. Dùng chung cặp listener meta và detail theo đúng mẻ.
+- [x] Chỉ ghép hai phần thuộc cùng phiên bản hợp lệ, hủy đăng ký khi rời mẻ và chặn phản hồi đến muộn.
+- [x] Giữ giao dịch lưu, khóa, thu hồi và kiểm tra quan hệ mẻ con. Không cho cache ghi đè kết quả mới.
+- [x] Kiểm thử — Hai người mở cùng mẻ, xung đột, mẻ gộp, thu hồi, chuyển SOP, không mất dữ liệu.
+
+**M17 · Kiểm tra cục bộ** — Thông tin mẻ và chi tiết kết quả chỉ hiện khi đã có đủ cặp, một nguồn lỗi thì dừng cả hai và báo lỗi. Rời mẻ thì không còn cập nhật muộn. Lịch sử của mẻ khác không còn hiện nhầm. [Emulator](../scripts/gd5-emulator.ts) lưu năm phiên bản liên tiếp từ máy khác, không thấy cặp lẫn phiên bản.
 
 Nếu có lỗi — Dừng ghép dữ liệu mới, tải lại cặp chính thức và yêu cầu xử lý xung đột nếu có.
 
@@ -423,10 +449,12 @@ Nếu có lỗi — Dừng ghép dữ liệu mới, tải lại cặp chính th�
 
 ### M19 · Tra cứu kết quả
 
-- [ ] Giữ con trỏ gắn với bộ lọc và quyền, hợp nhất các trường ngày, loại ID trùng trước khi đọc chi tiết.
-- [ ] Chỉ lấy thông tin mẻ con cần cho trang. Không tải toàn lịch sử để trả một trang, giữ giới hạn API hiện tại.
-- [ ] Kiểm tra lại trạng thái công bố và phiên bản trước khi xem PDF. Chưa chuyển chỉ mục sang Drive trong đợt đầu.
-- [ ] Kiểm thử — Phân trang ba trường ngày, tên mẫu trùng, phiên bản bị thay thế và thu hồi giữa hai trang.
+- [x] Giữ con trỏ gắn với bộ lọc và quyền, hợp nhất các trường ngày, loại ID trùng trước khi đọc chi tiết.
+- [x] Chỉ lấy thông tin mẻ con cần cho trang. Không tải toàn lịch sử để trả một trang, giữ giới hạn API hiện tại.
+- [x] Kiểm tra lại trạng thái công bố và phiên bản trước khi xem PDF. Chưa chuyển chỉ mục sang Drive trong đợt đầu.
+- [x] Kiểm thử — Phân trang ba trường ngày, tên mẫu trùng, phiên bản bị thay thế và thu hồi giữa hai trang.
+
+**M19 · Kiểm tra cục bộ** — Đối chiếu mã, không cần đổi luồng đọc. Con trỏ gắn với người dùng và bộ lọc, giới hạn đọc và kiểm tra lại trạng thái đã có sẵn. [Emulator](../api/_lib/result-explorer.emulator.test.ts) bổ sung ca thu hồi giữa hai trang: trang sau không còn mẻ đã thu hồi, dòng đã liệt kê ở trang trước không mở được nữa.
 
 Nếu có lỗi — Giữ đường truy vấn Firestore hiện hành và khởi tạo lại con trỏ khi bộ lọc đổi.
 
@@ -434,10 +462,14 @@ Nếu có lỗi — Giữ đường truy vấn Firestore hiện hành và khởi
 
 ### M21 · Truy xuất và phiếu giao nhận
 
-- [ ] Tách truy xuất công khai khỏi phiếu nội bộ, giữ đúng tập trường đã duyệt.
-- [ ] Dùng lại dữ liệu công bố cùng phiên bản, tra print_jobs và logs đúng mẻ, phân trang lịch sử.
-- [ ] Kiểm tra thu hồi khi mở QR, in hoặc xem lại. Không lấy phiên bản cũ làm dự phòng cho phiếu bị thu hồi.
+- [x] Tách truy xuất công khai khỏi phiếu nội bộ, giữ đúng tập trường đã duyệt.
+- [x] Dùng lại dữ liệu công bố cùng phiên bản, tra print_jobs và logs đúng mẻ, phân trang lịch sử.
+- [x] Kiểm tra thu hồi khi mở QR, in hoặc xem lại. Không lấy phiên bản cũ làm dự phòng cho phiếu bị thu hồi.
 - [ ] Kiểm thử — QR cũ, thu hồi, mẫu con, phiếu giao nhận trên điện thoại không lộ thông tin nội bộ.
+
+**M21 · Kiểm tra cục bộ** — QR cũ trỏ tới nhật ký duyệt nay đối chiếu trạng thái công khai hiện tại. Mẻ đã thu hồi không còn hiện như đang hợp lệ. Không kiểm tra được trạng thái thì báo lỗi, không hiện bản cũ. Người chưa đăng nhập không đọc tài liệu nội bộ nào. Nhật ký của phiếu tải theo trang 100 và dừng khi rời phiếu. [Kiểm thử](../src/app/features/traceability/standard-traceability.test.ts) gồm mẻ hợp lệ, thu hồi, từ chối và mất mạng.
+
+**Còn mở** — Mục 4: [Chrome khung điện thoại](../scripts/gd6-browser.cjs) đã đạt với QR cũ và mới của mẻ hợp lệ, chờ duyệt và bị từ chối. Còn cần quét và mở phiếu giao nhận trên điện thoại thật.
 
 Nếu có lỗi — Vô hiệu bản công bố lỗi, kiểm tra nguồn chính thức trước khi hiển thị lại.
 
@@ -445,10 +477,14 @@ Nếu có lỗi — Vô hiệu bản công bố lỗi, kiểm tra nguồn chính
 
 ### M25 · Nhãn và mã vạch
 
-- [ ] Tách dữ liệu dùng chung của đợt in khỏi phần riêng của từng nhãn.
-- [ ] Dùng chung tác vụ tạo mã vạch theo nội dung và thông số, loại cache sai phiên bản.
-- [ ] Giữ thứ tự, số bản, kích thước và liên kết mẫu khi in lại.
+- [x] Tách dữ liệu dùng chung của đợt in khỏi phần riêng của từng nhãn.
+- [x] Dùng chung tác vụ tạo mã vạch theo nội dung và thông số, loại cache sai phiên bản.
+- [x] Giữ thứ tự, số bản, kích thước và liên kết mẫu khi in lại.
 - [ ] Kiểm thử — In nhiều bản không truy vấn lại theo từng nhãn, quét đúng mã và đúng phiên bản.
+
+**M25 · Kiểm tra cục bộ** — Mỗi đợt in chụp thông số một lần. Ảnh mã lưu theo nội dung và đúng thông số lúc vẽ, nên đổi cỡ hoặc loại mã giữa chừng không lẫn ảnh. Mã không tạo được thì dừng in và báo lỗi, trước đây nhãn in ra thiếu mã. Tải thư viện lỗi thì lần sau thử lại được. [Kiểm thử](../src/app/shared/utils/label-code-images.test.ts): 50 bản cùng nhãn chỉ vẽ một lần.
+
+**Còn mở** — Mục 4 cần in thử và quét nhãn bằng máy thật.
 
 Nếu có lỗi — Xóa bộ đệm hình và dựng lại nhãn theo dữ liệu gốc, không tự gửi lệnh in.
 
@@ -456,10 +492,12 @@ Nếu có lỗi — Xóa bộ đệm hình và dựng lại nhãn theo dữ li�
 
 ### M22 · Lịch trực, đổi ca và đánh giá
 
-- [ ] Giới hạn listener theo khoảng ngày và người đang xem. Dừng nguồn cũ khi đổi tháng hoặc vai trò.
-- [ ] Tái dùng danh sách nhân sự đúng phạm vi, tách quyền đọc đánh giá khỏi lịch chung.
-- [ ] Giữ kiểm tra trạng thái hiện hành khi đổi ca, chỉ làm mới lịch liên quan. Không đưa đánh giá lên Sheets.
-- [ ] Kiểm thử — Đổi tháng, đổi ca đồng thời, nhân sự ngừng hoạt động và quyền đọc đánh giá.
+- [x] Giới hạn listener theo khoảng ngày và người đang xem. Dừng nguồn cũ khi đổi tháng hoặc vai trò.
+- [x] Tái dùng danh sách nhân sự đúng phạm vi, tách quyền đọc đánh giá khỏi lịch chung.
+- [x] Giữ kiểm tra trạng thái hiện hành khi đổi ca, chỉ làm mới lịch liên quan. Không đưa đánh giá lên Sheets.
+- [x] Kiểm thử — Đổi tháng, đổi ca đồng thời, nhân sự ngừng hoạt động và quyền đọc đánh giá.
+
+**M22 · Kiểm tra cục bộ** — Sửa lỗi duyệt đổi ca hai chiều: giao dịch ghi ca thứ nhất trước khi đọc ca thứ hai nên Firestore luôn từ chối. Duyệt nay kiểm tra lại người nhận ca còn hoạt động. Danh sách đổi ca của quản lý giới hạn 200 yêu cầu mới nhất, màn hình hiển thị tối đa 20. Mất quyền quản lý thì danh sách được xóa ngay. Nguồn dữ liệu bị ngắt sẽ mở lại ở lần xem sau. Đánh giá AI vẫn ở nguồn riêng, mọi tài khoản đăng nhập đọc được như quy tắc hiện hành. [Emulator](../scripts/gd5-emulator.ts) thử đổi tháng, hai quản lý duyệt cùng lúc, ca đã thay đổi, nhân sự ngừng hoạt động và đổi vai trò.
 
 Nếu có lỗi — Nạp lại lịch gốc và xác nhận trạng thái yêu cầu trước khi xử lý tiếp.
 
@@ -467,28 +505,32 @@ Nếu có lỗi — Nạp lại lịch gốc và xác nhận trạng thái yêu 
 
 ### M23 · Thông báo, hoạt động, nhật ký
 
-- [ ] Phân biệt thông báo cá nhân, theo vai trò và toàn đơn vị. Chỉ lấy nhóm người nhận cần thiết.
-- [ ] Gộp truy vấn người và quyền trong từng lần xử lý, giữ kiểm tra quyền của từng người. Khử trùng theo sự kiện và người nhận.
-- [ ] Dừng listener dư, phân trang nhật ký. Giữ cron hiện tại, không thêm GAS gửi lại hoặc xóa log.
-- [ ] Kiểm thử — Đúng người, số chưa đọc, admin, đổi quyền, retry không gửi lại, truy xuất log vẫn đủ.
+- [x] Phân biệt thông báo cá nhân, theo vai trò và toàn đơn vị. Chỉ lấy nhóm người nhận cần thiết.
+- [x] Gộp truy vấn người và quyền trong từng lần xử lý, giữ kiểm tra quyền của từng người. Khử trùng theo sự kiện và người nhận.
+- [x] Dừng listener dư, phân trang nhật ký. Giữ cron hiện tại, không thêm GAS gửi lại hoặc xóa log.
+- [x] Kiểm thử — Đúng người, số chưa đọc, admin, đổi quyền, retry không gửi lại, truy xuất log vẫn đủ.
+
+**M23 · Kiểm tra cục bộ** — Tài khoản đã ẩn danh không còn nằm trong nhóm nhận. Người nhận theo quyền tại thời điểm phát, thông báo cũ được giữ. Gửi lại cùng sự kiện không tạo thêm bản nào. Nhật ký ngừng do lỗi sẽ mở lại ở lần xem sau, tra theo ngày vẫn phân trang 500. Giữ nguyên cron và thời hạn lưu. [Emulator](../scripts/notification-workflow.emulator.test.ts) thử toàn đơn vị, quản trị, theo quyền, cá nhân, đổi quyền và gửi lại.
 
 Nếu có lỗi — Quay về chọn người nhận cũ, bảo toàn trạng thái đã gửi và tạm dừng phát lại khi chưa rõ kết quả.
 
 Đối chiếu mã nguồn · api/notifications.ts:221 api/notifications.ts:455 src/app/core/services/activity-feed.service.ts:151 src/app/core/services/notification.service.ts:139 src/app/core/services/audit-log.service.ts:64 api/notifications-retention.ts:44
 
-- [ ] Chốt giai đoạn — Các quan hệ giữa mẻ, mẫu, kết quả, phiên bản, phiếu và nhật ký được giữ nguyên cả khi thu hồi hoặc đổi quyền.
+- [ ] Chốt giai đoạn — Các quan hệ giữa mẻ, mẫu, kết quả, phiên bản, phiếu và nhật ký được giữ nguyên cả khi thu hồi hoặc đổi quyền. (Chờ hai mục cần thiết bị thật ở M21 và M25.)
 
 ## Giai đoạn 6 · Kiểm thử tích hợp và phát hành từng phần
 
-- [ ] Chỉ khi thay đổi index hoặc Rules đã duyệt, kiểm tra đích production và bản diff. Chạy npm run deploy:indexes cho index mới, chờ READY trước truy vấn phụ thuộc. Chạy npm run deploy:rules khi đổi Rules, giữ tương thích client cũ và kiểm tra quyền từ chối. Vercel không thực hiện hai bước Firebase này.
-- [ ] Tách phát hành GAS khỏi Vercel khi sửa .gs. Xác minh phiên bản triển khai và giữ phiên bản quay lại. Không chạy lệnh deploy khi duyệt kế hoạch.
+- [x] Chỉ khi thay đổi index hoặc Rules đã duyệt, kiểm tra đích production và bản diff. Chạy npm run deploy:indexes cho index mới, chờ READY trước truy vấn phụ thuộc. Chạy npm run deploy:rules khi đổi Rules, giữ tương thích client cũ và kiểm tra quyền từ chối. Vercel không thực hiện hai bước Firebase này. **→** Bản này không đổi Rules và index, không cần deploy Firebase.
+- [ ] Tách phát hành GAS khỏi Vercel khi sửa .gs. Xác minh phiên bản triển khai và giữ phiên bản quay lại. Không chạy lệnh deploy khi duyệt kế hoạch. **→** Chờ duyệt: `gas/LIMS_ReportGenerator.gs` có thay đổi nhỏ khi lưu trữ tệp, chưa đưa lên. Bản GAS đang chạy vẫn tương thích.
 
-- [ ] Chạy kiểm tra kiểu, build, unit test, kiểm thử Rules và API trên emulator với dữ liệu mô phỏng. Bổ sung ca dữ liệu nhiều trang, thiếu trường cũ và thay đổi đồng thời.
-- [ ] Chạy xuyên suốt luồng cấp chuẩn → sử dụng → hoàn → xem lịch sử → thống kê. Đối chiếu tồn và nhật ký từng bước.
-- [ ] Chạy luồng tạo mẻ → checklist → nhập kết quả → duyệt → phát hành → in lại → truy xuất → thu hồi. Kiểm tra cả mẻ gộp, phiên bản cũ và thay đổi ngày.
-- [ ] Kiểm tra máy tính, điện thoại và PWA với các vai trò hiện có. Mở nhiều tab, đổi tài khoản, thu hồi quyền khi đang tải, thử lại sau mất mạng.
-- [ ] Mô phỏng GAS hết thời gian, Drive từ chối quyền, checksum sai, mất một phần dữ liệu và IndexedDB hỏng. Xác nhận không ghi trùng, không lộ dữ liệu và không dùng bản cũ cho giao dịch.
-- [ ] Diễn tập tắt từng đường đọc mới độc lập. Kiểm tra phiên bản cũ vẫn đọc được dữ liệu mới và restore thử không phát sinh gửi lại thông báo hoặc job.
-- [ ] Trước mỗi lần phát hành, xác định bản quay lại, thay đổi schema, thứ tự triển khai và các cờ liên quan. Đưa bộ đọc tương thích lên trước bộ ghi, chỉ mở từng nhóm sau khi kiểm thử đạt.
+- [x] Chạy kiểm tra kiểu, build, unit test, kiểm thử Rules và API trên emulator với dữ liệu mô phỏng. Bổ sung ca dữ liệu nhiều trang, thiếu trường cũ và thay đổi đồng thời. **→** Xem kết quả lượt cuối bên dưới.
+- [x] Chạy xuyên suốt luồng cấp chuẩn → sử dụng → hoàn → xem lịch sử → thống kê. Đối chiếu tồn và nhật ký từng bước. **→** [Kiểm thử xuyên suốt](../src/app/core/services/lifecycle.emulator.test.ts) với Rules thật. Phát hiện và sửa lỗi: chuẩn thiếu số CAS, hãng hoặc số lô không ghi sử dụng được.
+- [x] Chạy luồng tạo mẻ → checklist → nhập kết quả → duyệt → phát hành → in lại → truy xuất → thu hồi. Kiểm tra cả mẻ gộp, phiên bản cũ và thay đổi ngày. **→** Cùng bài kiểm thử, gồm đổi ngày, hai phiên bản, in lại phiếu cũ, QR và thu hồi. Mẻ gộp ở kiểm thử M14. Mẻ đã nhập kết quả thì không thu hồi được, đúng quy tắc hiện hành.
+- [ ] Kiểm tra máy tính, điện thoại và PWA với các vai trò hiện có. Mở nhiều tab, đổi tài khoản, thu hồi quyền khi đang tải, thử lại sau mất mạng. **→** Chrome đã đạt: đăng nhập hai chế độ, đổi tài khoản, thu hồi quyền, hai tab, in, xuất Excel và [QR trên khung điện thoại](../scripts/gd6-browser.cjs). Còn thử trên điện thoại thật và PWA đã cài.
+- [x] Mô phỏng GAS hết thời gian, Drive từ chối quyền, checksum sai, mất một phần dữ liệu và IndexedDB hỏng. Xác nhận không ghi trùng, không lộ dữ liệu và không dùng bản cũ cho giao dịch. **→** GAS hết thời gian không tạo phiên bản, thử lại dùng đúng yêu cầu PDF cũ. Drive từ chối quyền, tệp hỏng, tải thiếu và IndexedDB hỏng đã có trong bộ kiểm thử Drive, QC và DeltaSync.
+- [x] Diễn tập tắt từng đường đọc mới độc lập. Kiểm tra phiên bản cũ vẫn đọc được dữ liệu mới và restore thử không phát sinh gửi lại thông báo hoặc job. **→** Ba công tắc bật tắt độc lập, mặc định tắt. Emulator GĐ4 chạy cùng dãy phiên bản khi tắt và bật. Bản này không thêm trường dữ liệu nên bản cũ vẫn đọc được. Khôi phục (đọc mã, chưa diễn tập) không gọi API gửi thông báo và loại hẳn hàng đợi QC, tác vụ xuất bản cùng mã thiết bị nhận thông báo.
+- [x] Trước mỗi lần phát hành, xác định bản quay lại, thay đổi schema, thứ tự triển khai và các cờ liên quan. Đưa bộ đọc tương thích lên trước bộ ghi, chỉ mở từng nhóm sau khi kiểm thử đạt. **→** Bản quay lại v26.12.24-b02. Không đổi schema. Ba công tắc GĐ4 tắt khi phát hành, mở từng cái sau.
 - [ ] Nếu sai quyền, sai tồn, sai số liệu hoặc sai phiên bản, dừng mở rộng, tắt phần thay đổi, giữ dữ liệu và tác vụ đang chờ, đối chiếu nguồn chính thức rồi kiểm thử lại.
 - [ ] Chốt đợt sau khi các ca liên quan đều đạt, đã thử quay lại và không còn lỗi nghiệp vụ chưa xử lý. Giữ dữ liệu gốc, không tự chuyển sang phát triển module mới.
+
+**Kết quả lượt cuối** — 139/150 mục. Bản chuẩn bị v26.12.24-b03, chưa phát hành. `npm test` 1.858 lượt đạt, 0 lỗi, 1 ca bỏ qua có từ trước. Trong đó Rules, API và luồng xuyên suốt 125 ca. Quy trình thông báo 16 ca. Lint không lỗi, còn một cảnh báo cũ. Kiểu ứng dụng, kiểu API, build, kiểm tra bố cục, bốn bài Chrome và emulator GĐ2 đến GĐ5 đều đạt. Chưa thử trên dữ liệu và thiết bị thật.

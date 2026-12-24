@@ -57,6 +57,13 @@ class MemoryArchiveCache implements ArchiveCache {
 }
 
 const MANUAL_SYNC_COOLDOWN_MS = 15_000;
+const WORKER_MESSAGES: Record<string, string> = {
+  IDLE: 'Máy chủ không có thay đổi chờ đồng bộ.',
+  PUBLISHED: 'Máy chủ đã đồng bộ các thay đổi đang chờ.',
+  RECOVERED_ACKS: 'Máy chủ đã hoàn tất lần đồng bộ trước.',
+  LEASE_BUSY: 'Máy chủ đang đồng bộ ở một lượt khác.',
+  BUDGET_EXHAUSTED: 'Máy chủ đã hết hạn mức đồng bộ hôm nay, dữ liệu chờ vẫn được giữ lại.',
+};
 const PERMISSION_SCOPE = 'sop_workspace';
 
 @Injectable({ providedIn: 'root' })
@@ -193,7 +200,9 @@ export class QcSpikeSyncService {
    */
   async loadAndRefresh(force = false): Promise<void> {
     if (this.inFlight && !force) return this.inFlight;
-    const task = this.runLoadAndRefresh(force).finally(() => {
+    // A forced refresh follows the running one, otherwise both would try to activate.
+    const running = this.inFlight;
+    const task = (running ? running.then(() => this.runLoadAndRefresh(force)) : this.runLoadAndRefresh(force)).finally(() => {
       if (this.inFlight === task) this.inFlight = null;
     });
     this.inFlight = task;
@@ -311,11 +320,21 @@ export class QcSpikeSyncService {
       return 'Vui lòng chờ vài giây trước khi đồng bộ tiếp.';
     }
     this.lastManualSyncMs = now;
+    // Two separate steps: the server worker (managers only) and this screen's copy.
+    // A failed worker leaves its events queued, so the screen can still refresh.
+    let worker = '';
     if (this.canAdminSync()) {
-      await this.client.triggerSync(50);
+      try {
+        worker = WORKER_MESSAGES[String((await this.client.triggerSync(50))['status'])] ?? '';
+      } catch {
+        worker = 'Máy chủ chưa đồng bộ được kho, dữ liệu chờ vẫn được giữ lại.';
+      }
     }
     await this.loadAndRefresh(true);
-    return 'Đã kiểm tra và đồng bộ kho lịch sử QC Spike.';
+    const view = this.status() === 'READY' ? 'Màn hình đang hiển thị bản mới nhất của kho.'
+      : this.status() === 'PARTIAL' ? 'Màn hình đang hiển thị bản mới nhất, nhưng kho còn thiếu nguồn.'
+        : 'Chưa làm mới được dữ liệu trên màn hình.';
+    return worker ? `${worker} ${view}` : view;
   }
 
   async triggerAdminReconcile(partition = 'all'): Promise<Record<string, unknown>> {

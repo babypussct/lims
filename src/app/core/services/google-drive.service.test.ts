@@ -384,3 +384,46 @@ test('ignores late silent OAuth grants after changing access scope', async () =>
   await assert.rejects(pending, /DRIVE_SCOPE_CHANGED/);
   assert.equal(drive.hasValidToken, false);
 });
+
+test('shares one download between viewers only while enabled, and never across accounts', async () => {
+  const originalFetch = globalThis.fetch;
+  const drive = new GoogleDriveService();
+  drive.bindLimsToken(async () => 'synthetic');
+  let enabled = false, requests = 0;
+  drive.bindSharedReads(() => enabled);
+  const waiting: (() => void)[] = [];
+  globalThis.fetch = async () => {
+    requests++;
+    await new Promise<void>(resolve => waiting.push(resolve));
+    return new Response('pdf');
+  };
+  const settle = async () => { await new Promise(resolve => setTimeout(resolve)); waiting.splice(0).forEach(done => done()); };
+  try {
+    let both = [drive.downloadFile('a'), drive.downloadFile('a')];
+    await settle();
+    await Promise.all(both);
+    assert.equal(requests, 2, 'switched off keeps the previous behaviour');
+
+    enabled = true;
+    both = [drive.downloadFile('a'), drive.downloadFile('a')];
+    await settle();
+    await Promise.all(both);
+    assert.equal(requests, 3);
+    const reopened = drive.downloadFile('a');
+    await settle();
+    await reopened;
+    assert.equal(requests, 4, 'reopening checks access again');
+
+    const old = drive.downloadFile('a');
+    const denied = assert.rejects(old);
+    await new Promise(resolve => setTimeout(resolve));
+    drive.invalidateAccess();
+    const next = drive.downloadFile('a');
+    await settle();
+    await denied;
+    await next;
+    assert.equal(requests, 6, 'another session never joins the old request');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

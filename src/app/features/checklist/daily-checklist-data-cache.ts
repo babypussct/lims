@@ -36,8 +36,14 @@ export class DailyChecklistResultCache {
     expectedGeneration: number,
     now = Date.now()
   ): void {
-    if (this.generation(analysisDate) !== expectedGeneration) return;
+    // An offline copy is shown but not kept, so reconnecting reads the server again.
+    if (result.source === 'cache' || this.generation(analysisDate) !== expectedGeneration) return;
     this.values.set(analysisDate, { result, cachedAt: now });
+  }
+
+  /** Forget every date; loads still running for the old session are not stored. */
+  clear(dates: Iterable<string> = []): void {
+    for (const date of new Set([...this.values.keys(), ...dates])) this.invalidate(date);
   }
 
   invalidate(analysisDate: string): void {

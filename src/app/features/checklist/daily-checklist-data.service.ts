@@ -20,6 +20,7 @@ import {
 } from 'firebase/firestore';
 import { Request } from '../../core/models/request.model';
 import { DailyChecklistDocument } from '../../core/models/daily-checklist.model';
+import { AuthService } from '../../core/services/auth.service';
 import { FirebaseService } from '../../core/services/firebase.service';
 import { FirestoreReadMonitor } from '../../core/services/firestore-read-monitor.service';
 import { DailyChecklistMaterializerService } from '../../core/services/daily-checklist-materializer.service';
@@ -44,6 +45,8 @@ export type { DailyChecklistDateResult } from './daily-checklist-data-cache';
 @Injectable({ providedIn: 'root' })
 export class DailyChecklistDataService {
   private readonly fb = inject(FirebaseService);
+  private readonly auth = inject(AuthService);
+  private scope = '';
   private readonly readMonitor = inject(FirestoreReadMonitor);
   private readonly dailyChecklistMaterializer = inject(DailyChecklistMaterializerService);
   private readonly requestCacheTtlMs = 5 * 60 * 1000;
@@ -64,6 +67,8 @@ export class DailyChecklistDataService {
       return { requests: [], source: 'server', materialized: true };
     }
 
+    this.syncScope();
+    const scope = this.scope;
     const cached = this.requestCache.get(analysisDate);
     if (!forceRefresh && cached) {
       onPage?.(cached.requests.length);
@@ -83,11 +88,22 @@ export class DailyChecklistDataService {
     this.requestLoads.set(analysisDate, load);
     try {
       const result = await load;
+      this.syncScope();
+      if (scope !== this.scope) throw new Error('Phiên truy cập đã thay đổi.');
       this.requestCache.setIfCurrent(analysisDate, result, cacheGeneration);
       return this.cloneDateResult(result);
     } finally {
       if (this.requestLoads.get(analysisDate) === load) this.requestLoads.delete(analysisDate);
     }
+  }
+
+  /** Days read by one account or permission set are never shown to the next one. */
+  private syncScope(): void {
+    const scope = `${this.fb.APP_ID}|${this.auth.currentUser()?.uid || ''}|${this.auth.getDeltaCacheScope()}`;
+    if (scope === this.scope) return;
+    this.requestCache.clear(this.requestLoads.keys());
+    this.requestLoads.clear();
+    this.scope = scope;
   }
 
   private async fetchRequestsForDate(

@@ -576,6 +576,7 @@ export class BatchDetailViewComponent implements OnInit, OnDestroy {
   showAllTargets = signal(false);
 
   private unsubscribeFromDraft?: () => void;
+  private destroyed = false;
 
   // Detected prefixes list
   detectedPrefixes = computed(() => {
@@ -669,6 +670,8 @@ export class BatchDetailViewComponent implements OnInit, OnDestroy {
       console.warn('Failed to load master analytes in Viewer', e);
     }
 
+    // The page may have been left while the analytes were loading.
+    if (this.destroyed) return;
     void this.loadHistory();
     this.isLoading.set(true);
 
@@ -701,7 +704,8 @@ export class BatchDetailViewComponent implements OnInit, OnDestroy {
           }
         }
         this.isLoading.set(false);
-      }
+      },
+      () => this.isLoading.set(false),
     );
   }
 
@@ -715,6 +719,7 @@ export class BatchDetailViewComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    this.destroyed = true;
     this.state.focusMode.set(false);
     if (this.unsubscribeFromDraft) {
       this.unsubscribeFromDraft();

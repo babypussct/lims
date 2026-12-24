@@ -1,6 +1,7 @@
 import { inject, Injectable, signal } from '@angular/core';
 import { environment } from '../../../environments/environment';
 import { ToastService } from './toast.service';
+import { SharedRequests } from '../utils/shared-requests';
 
 // Declare global Google Identity Services type
 declare const google: any;
@@ -51,6 +52,18 @@ export class GoogleDriveService {
   // Thêm bộ nhớ đệm (caching) cho thư mục
   private limsToken?: () => Promise<string | null>;
   readonly accessGeneration = signal(0);
+  private readonly inFlight = new SharedRequests();
+  private sharedReads: () => boolean = () => false;
+
+  bindSharedReads(enabled: () => boolean): void {
+    this.sharedReads = enabled;
+  }
+
+  /** Join an identical request of the same session, never one of another account. */
+  private shareRead<T>(key: string, signal: AbortSignal | undefined, read: (signal?: AbortSignal) => Promise<T>): Promise<T> {
+    if (!this.sharedReads()) return read(signal);
+    return this.inFlight.run(`${this.accessGeneration()}|${key}`, signal, read);
+  }
 
   bindLimsToken(provider: () => Promise<string | null>): void {
     this.limsToken = provider;
@@ -97,8 +110,10 @@ export class GoogleDriveService {
   clearCache(folderId?: string): void {
     if (folderId) {
       this.folderCache.delete(folderId);
+      this.inFlight.forget(`${this.accessGeneration()}|folder|${folderId}`);
     } else {
       this.folderCache.clear();
+      this.inFlight.forget();
     }
   }
 
@@ -647,6 +662,8 @@ export class GoogleDriveService {
     const token = await this.requestAccessToken();
 
     const fileId = await this.uploadToDrive(file, fileName, token);
+    // The destination folder changed, so its cached listing is no longer current.
+    this.clearCache((environment as any).googleDrive?.folderId);
 
     // Set permission (non-fatal if fails; allowFileDiscovery stays false)
     if (options?.sharePublicly ?? ((environment as any).googleDrive?.shareUploadedFilesPublicly !== false)) { await this.setPublicPermission(fileId, token); }
@@ -748,7 +765,11 @@ export class GoogleDriveService {
    * Download a file from Google Drive as a Blob.
    * Uses OAuth token for authorized download to bypass CORS restrictions.
    */
-  async downloadFile(fileId: string, signal?: AbortSignal): Promise<Blob> {
+  downloadFile(fileId: string, signal?: AbortSignal): Promise<Blob> {
+    return this.shareRead(`file|${fileId}`, signal, shared => this.fetchFile(fileId, shared));
+  }
+
+  private async fetchFile(fileId: string, signal?: AbortSignal): Promise<Blob> {
       const generation = this.accessGeneration();
       const res = await fetch(`/api/google/drive/download?fileId=${encodeURIComponent(fileId)}`, {
           headers: await this.limsHeaders(),
@@ -773,7 +794,11 @@ export class GoogleDriveService {
    * The proxy prefers the signed-in user's OAuth session and falls back to the
    * configured API key for public files, avoiding third-party iframe CSP rules.
    */
-  async exportFile(fileId: string, mimeType: string, signal?: AbortSignal): Promise<Blob> {
+  exportFile(fileId: string, mimeType: string, signal?: AbortSignal): Promise<Blob> {
+    return this.shareRead(`export|${mimeType}|${fileId}`, signal, shared => this.fetchExport(fileId, mimeType, shared));
+  }
+
+  private async fetchExport(fileId: string, mimeType: string, signal?: AbortSignal): Promise<Blob> {
     const params = new URLSearchParams({ fileId, exportMimeType: mimeType });
     const generation = this.accessGeneration();
     const res = await fetch(`/api/google/drive/download?${params.toString()}`, {
@@ -864,7 +889,11 @@ export class GoogleDriveService {
   /**
    * Fetch contents of a specific public folder using API Key
    */
-  async getFolderContents(folderId: string, signal?: AbortSignal): Promise<any[]> {
+  getFolderContents(folderId: string, signal?: AbortSignal): Promise<any[]> {
+    return this.shareRead(`folder|${folderId}`, signal, shared => this.fetchFolder(folderId, shared));
+  }
+
+  private async fetchFolder(folderId: string, signal?: AbortSignal): Promise<any[]> {
     const config = (environment as any).googleDrive;
     if (!config?.apiKey) {
       throw new Error('Chưa thiết lập kết nối Google Drive để đọc thư mục công khai.');
