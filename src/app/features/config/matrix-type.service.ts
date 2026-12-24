@@ -1,4 +1,4 @@
-import { CatalogueScope } from '../../core/services/catalogue-scope';
+import { CatalogueScope, readStableCatalogue } from '../../core/services/catalogue-scope';
 import { AuthService } from '../../core/services/auth.service';
 import { Injectable, inject } from '@angular/core';
 import { FirebaseService } from '../../core/services/firebase.service';
@@ -24,7 +24,11 @@ export class MatrixTypeService {
     return collection(this.fb.db, `artifacts/${this.fb.APP_ID}/matrix_types`);
   }
 
-  async getAll(forceRefresh = false): Promise<MatrixType[]> {
+  getAll(forceRefresh = false): Promise<MatrixType[]> {
+    return readStableCatalogue(() => this.auth.getRequestScope(), () => this.loadAll(forceRefresh));
+  }
+
+  private async loadAll(forceRefresh: boolean): Promise<MatrixType[]> {
     const generation = this.reads.begin();
     if (!forceRefresh && this.cachedAll && Date.now() - this.cachedAt < this.cacheTtlMs) {
       return this.cachedAll;
