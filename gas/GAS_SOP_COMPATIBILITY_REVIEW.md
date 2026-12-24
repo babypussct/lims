@@ -83,12 +83,23 @@ Acceptance criteria:
 
 Current source behavior: `resolveFormDonResultValue()` preserves explicit `0`, `"0"`, `ND`, `N/A`, and explicit empty values, but falls back to `ND` when no result value exists at all. This is a business-dependent item, not something to mark correct from source inspection alone.
 
-Verified 2026-12-24 with draft → Angular builder → GAS renderer regressions in `scripts/gas-report-regression.test.ts` (in-memory Docs mock, not a real template). The fallback is unchanged. Questions for the business owner:
+Verified 2026-12-24 with draft → Angular builder → GAS renderer regressions in `scripts/gas-report-regression.test.ts` (in-memory Docs mock, not a real template). The fallback is unchanged.
 
-1. When the result key is absent from every source, should Form Đơn print `ND` (today), print blank, or block publishing? The current web app always sends the key, so an unfilled value prints blank and does not reach this fallback.
-2. A new draft starts as an empty value with `<compound>_nd = true`. Form Đơn prints that as blank, while Form Check ticks the ND box. Should Form Đơn print `ND`, stay blank, or block publishing until someone types a result?
-3. Should `N/A` print as `N/A` everywhere? Trifluralin, Fipronil/Chlorpyrifos and the compact SOP 9.14 form print it as blank; Dichlorvos, Chloroform and Form Đơn print `N/A`.
-4. In a rendered cell, missing and empty string both look blank. Is that acceptable, or does missing need its own mark?
+Business owner decision, 2026-12-24: how an unentered result prints depends on the SOP, and the current behavior is correct. Do not unify it. An unentered result currently behaves as follows:
+
+| SOP | Prints | Blocks publishing |
+| --- | --- | --- |
+| Trifluralin, Fipronil/Chlorpyrifos | blank | no |
+| Dichlorvos, Chloroform, 9.23 Form Đơn | blank | yes |
+| 9.14 compact | blank | yes, if any assigned analyte is missing |
+| 9.14 full | ND box ticked by default | only if the box is cleared and nothing is entered |
+| Lân hữu cơ, Chlor hữu cơ, Nhóm Cúc, Nhóm I, TBVTV trong nước | Form Check: ND box ticked by default; Form Đơn: blank | no, while the default ND flag is on |
+
+Not covered by that decision, and left unchanged:
+
+- The `ND` fallback for a key absent from every source. The current web app always sends the key, so it does not reach this path.
+- `N/A` prints blank on Trifluralin, Fipronil/Chlorpyrifos and compact SOP 9.14, and prints `N/A` on Dichlorvos, Chloroform and Form Đơn.
+- Missing and empty string look the same in a rendered cell.
 
 ### 3.2 Real template and deployment smoke tests
 

@@ -4337,9 +4337,9 @@ test('Type3B Form Don prints a typed result even when the default ND flag is sti
   }
 });
 
-// OPEN BUSINESS QUESTION (gas/GAS_SOP_COMPATIBILITY_REVIEW.md 3.1). This pins what the
-// code does today so that it cannot change unnoticed. It does not say the policy is right.
-test('Type3B Form Don open policy: pins current output for an absent key and for the ND checkbox', () => {
+// Policy per SOP: gas/GAS_SOP_COMPATIBILITY_REVIEW.md 3.1. The business owner confirmed that an
+// unentered Form Don result prints blank. The absent-key fallback is pinned as existing behavior.
+test('Type3B Form Don prints an unentered result blank and keeps the ND fallback for an absent key', () => {
   const sopId = 'lan-huu-co';
   const compound = (ANGULAR_SOP_CONFIG[sopId].compounds as string[])[0];
 
