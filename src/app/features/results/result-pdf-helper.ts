@@ -276,7 +276,7 @@ export function buildDichlorvosPdfPayload(currentDraft: any, currentRun: any, ac
             if (!note.startsWith('(') || !note.endsWith(')')) {
               note = `(${note})`;
             }
-            mergedVal = mergedVal ? `${mergedVal} ${note}` : note;
+            mergedVal = mergedVal !== '' ? `${mergedVal} ${note}` : note;
           }
           rowData[col] = mergedVal;
         } else {
@@ -332,7 +332,7 @@ export function buildDichlorvosPdfPayload(currentDraft: any, currentRun: any, ac
             if (!note.startsWith('(') || !note.endsWith(')')) {
               note = `(${note})`;
             }
-            mergedVal = mergedVal ? `${mergedVal} ${note}` : note;
+            mergedVal = mergedVal !== '' ? `${mergedVal} ${note}` : note;
           }
           rowData[col] = mergedVal;
         } else {
@@ -417,7 +417,7 @@ export function buildChloroformPdfPayload(currentDraft: any, currentRun: any, ac
             if (!note.startsWith('(') || !note.endsWith(')')) {
               note = `(${note})`;
             }
-            mergedVal = mergedVal ? `${mergedVal} ${note}` : note;
+            mergedVal = mergedVal !== '' ? `${mergedVal} ${note}` : note;
           }
           rowData[col] = mergedVal;
         } else {
@@ -474,7 +474,7 @@ export function buildChloroformPdfPayload(currentDraft: any, currentRun: any, ac
             if (!note.startsWith('(') || !note.endsWith(')')) {
               note = `(${note})`;
             }
-            mergedVal = mergedVal ? `${mergedVal} ${note}` : note;
+            mergedVal = mergedVal !== '' ? `${mergedVal} ${note}` : note;
           }
           rowData[col] = mergedVal;
         } else {
@@ -1890,8 +1890,11 @@ export function buildUnifiedType3bPdfPayload(
     }
     const isNd = hasEffectiveNdFlag(resObj, compound);
     const rawVal = rawResultText(resObj[compound]);
+    // Form Đơn has no ND checkbox, so text typed in the result cell must be printed
+    // even though new drafts keep the default ND flag on.
+    const isTypedFormDonResult = isDon && rawVal.trim() !== '';
     return {
-      [compound]: isNd ? '' : rawVal,
+      [compound]: isNd && !isTypedFormDonResult ? '' : rawVal,
       [`${compound}_nd`]: isNd,
       [`${compound}_qc1`]: resObj[`${compound}_qc1`] || '',
       [`${compound}_qc2`]: resObj[`${compound}_qc2`] || '',
