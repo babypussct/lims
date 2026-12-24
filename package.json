@@ -15,7 +15,7 @@
     "release:verify": "npm run verify:runtime && npm run lint && npm test && npx tsc -p tsconfig.app.json --noEmit && npm run typecheck:api && npm run build && npm run test:ui-zero-jump && node scripts/release-gate.js verify",
     "release:discipline": "node scripts/release-discipline.js",
     "release:prepush": "npm run verify:runtime && npm run validate:release-notes && npm run release:discipline && node scripts/release-gate.js prepush",
-    "release:predeploy": "npm run verify:runtime && npm run validate:release-notes && node scripts/release-discipline.js --base=HEAD^ && node scripts/release-gate.js predeploy",
+    "release:predeploy": "npm run verify:runtime && npm run validate:release-notes && node scripts/release-discipline.js --base=HEAD~1 && node scripts/release-gate.js predeploy",
     "release:patch": "npm run release:prepare",
     "release:minor": "npm run release:prepare",
     "release:major": "npm run release:prepare",
