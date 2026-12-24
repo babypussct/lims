@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { sendFirestoreQuotaError } from './firestore-quota.js';
 import type { VercelRequest, VercelResponse } from './vercel-types.js';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
 import { FieldValue, getFirestore, type DocumentData, type Firestore } from 'firebase-admin/firestore';
@@ -133,6 +134,7 @@ export async function requireBackupAuthorization(
     };
   } catch (error) {
     console.error('[BackupAuth] Authorization failed:', error instanceof Error ? error.message : error);
+    if (sendFirestoreQuotaError(res, error)) return null;
     res.status(401).json({ error: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.' });
     return null;
   }

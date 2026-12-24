@@ -1,6 +1,6 @@
 # LIMS · Kế hoạch tái cấu trúc và checklist triển khai
 
-V3 · GĐ1, GĐ2 và GĐ3 đã phát hành trong v26.12.24-b01, hiện chạy v26.12.24-b02 · GĐ4 đến GĐ6 làm trên nhánh riêng, chưa phát hành
+V3 · GĐ1 đến GĐ3 phát hành trong v26.12.24-b01, GĐ4 đến GĐ6 trong v26.12.24-b03. Từ 24/12/2026 chạy v26.12.24-b04, GAS phiên bản 138 từ 25/12/2026 · 141/150 mục, còn thử trên thiết bị thật, kiểm tra kết nối QC và các mục chốt
 
 Sau khi phát hành GĐ1–GĐ3 phát hiện và đã sửa hai lỗi của đợt tái cấu trúc trong PR 33: không duyệt được mẻ có SOP lưu trữ, danh mục báo CATALOGUE_CHANGED khi metadata đến muộn. Các ghi chú "Chưa deploy" bên dưới đúng tại thời điểm chốt từng giai đoạn.
 
@@ -342,12 +342,14 @@ Nếu có lỗi — Bỏ cache mới, quay về bộ đọc kho hiện tại. Kh
 
 - [x] Dùng cache thư mục Drive theo tài khoản, quyền và ID thư mục. Làm mới khi thay tệp hoặc đổi quyền.
 - [x] Gộp yêu cầu tải cùng tệp, hủy tải khi đóng và giải phóng URL tạm.
-- [ ] Giữ proxy xác thực cho PDF, COA và Excel. Không chia sẻ tệp bằng liên kết công khai hoặc đặt thông tin xác thực trong URL.
+- [x] Giữ proxy xác thực cho PDF, COA và Excel. Không chia sẻ tệp bằng liên kết công khai hoặc đặt thông tin xác thực trong URL. **→** Ngoại lệ do chủ hệ thống quyết định ngày 25/12/2026: tệp COA giữ chế độ "ai có liên kết đều xem được".
 - [ ] Kiểm thử — Đổi tài khoản, thu hồi quyền, tệp cập nhật, tải thư mục và xem trên điện thoại.
 
 **M24 · Kiểm tra cục bộ** — Cache thư mục và yêu cầu đang tải gắn với phiên quyền, xóa khi đổi tài khoản, đổi quyền hoặc tải tệp mới lên. Các nơi mở cùng một tệp cùng lúc dùng chung một lượt tải, người cuối cùng đóng thì hủy. Không giữ nội dung tệp, nên lần mở sau vẫn qua proxy kiểm tra quyền. Cửa sổ xem PDF hủy tải khi đóng. Công tắc `config/system.readPathDriveCache`, mặc định tắt.
 
-**Còn mở** — Tệp COA tải lên hiện được đặt "ai có liên kết đều xem được" (`google-drive.service.ts`, `uploadFile`). Đây là cách làm có từ trước, trái với mục 3. Tắt đi có thể làm người chưa kết nối Drive không xem được COA, nên cần chủ hệ thống quyết định. Chưa thử trên điện thoại thật.
+**COA** — Chỉ các chỗ tải COA của chất chuẩn gọi `uploadFile` (`google-drive.service.ts`) và đặt "ai có liên kết đều xem được". Chủ hệ thống chấp nhận cách này. Phiếu kết quả, QC và bản sao lưu vẫn riêng tư.
+
+**Còn mở** — Chưa thử trên điện thoại thật.
 
 Nếu có lỗi — Xóa cache hiển thị của phiên và tải lại qua proxy hiện hành.
 
@@ -364,7 +366,7 @@ Nếu có lỗi — Xóa cache hiển thị của phiên và tải lại qua pro
 
 **M18 · Kiểm tra cục bộ** — Số phiên bản lấy từ bản ghi có `version` lớn nhất và tra đúng ID, thay cho đọc mọi bản sao kết quả. Dữ liệu cũ thiếu `version` hoặc lưu dạng chữ thì quay về đọc đủ. Giao dịch job và quy tắc chỉ thêm vẫn quyết định phiên bản cuối. [Emulator](../scripts/gd4-emulator.ts) chạy `publishReport` với GAS giả, tắt và bật công tắc cho cùng dãy phiên bản: có khoảng khuyết, sau reset, theo nhóm, hai người cùng phát hành, thử lại sau khi lưu lỗi dùng lại đúng mã yêu cầu PDF. Công tắc `config/system.readPathReportVersion`, mặc định tắt.
 
-**GAS** — Khi lưu trữ tệp, chỉ đọc lịch sử nếu tệp không có trong tài liệu mẻ. Tệp không xác minh được vẫn bị từ chối. Không thêm chỉ mục file. Mã GAS mới chưa đưa lên, cần `gas:push` riêng.
+**GAS** — Khi lưu trữ tệp, chỉ đọc lịch sử nếu tệp không có trong tài liệu mẻ. Tệp không xác minh được vẫn bị từ chối. Không thêm chỉ mục file. Đã đưa lên ngày 25/12/2026, phiên bản 138.
 
 Nếu có lỗi — Tắt tái dùng PDF, giữ lịch sử bất biến. Đối chiếu job dở dang trước khi tiếp tục.
 
@@ -381,7 +383,9 @@ Nếu có lỗi — Tắt tái dùng PDF, giữ lịch sử bất biến. Đối
 
 **M20 · Kiểm tra cục bộ** — Nút đồng bộ nay báo riêng kết quả của máy chủ và của màn hình. Máy chủ lỗi thì vẫn làm mới màn hình và giữ sự kiện chờ. Kho cũ, ngoại tuyến hoặc thiếu nguồn không còn được báo là đã đồng bộ. Lần làm mới bắt buộc chờ lần đang chạy. Không thêm cron, trigger GAS hay lần gọi sau mỗi lần ghi. Thế hệ mới chỉ thay thế hệ cũ sau khi kiểm tra hash, số lượng và phạm vi. Bộ test QC và worker trên emulator bao gồm zero, ND, mẻ bị loại, sự kiện đến muộn, baseline, tệp hỏng và phục hồi.
 
-**Còn mở** — Mục 1 cần quản trị viên đăng nhập bản đang chạy để xem trạng thái kết nối Drive và hai cờ.
+**Kiểm tra bản đang chạy, 25/12/2026** — Cờ đọc đang bật cho tài khoản quản trị. Chưa xem được cờ ghi và kết nối Drive vì Firestore hết hạn mức trong ngày: `/api/qc-spike` sập với lỗi 500 không rõ nguyên nhân. Đã sửa: hết hạn mức trả về 429 kèm giờ đặt lại, lỗi Drive trả về 503. Đọc hỏng không còn bị hiểu là "chưa kết nối Drive", và không thể làm tắt nhầm cờ khi lưu cấu hình. Các API sao lưu, xem tệp Drive, tra cứu kết quả, QR và thông báo dùng chung cách báo này. [Kiểm thử](../api/_lib/firestore-quota.test.ts).
+
+**Còn mở** — Mục 1 cần xem lại sau khi hạn mức được đặt lại.
 
 Nếu có lỗi — Quay về thế hệ hợp lệ hoặc luồng đọc cũ theo quyền. Bảo toàn sự kiện chưa đồng bộ.
 
@@ -521,7 +525,7 @@ Nếu có lỗi — Quay về chọn người nhận cũ, bảo toàn trạng th
 ## Giai đoạn 6 · Kiểm thử tích hợp và phát hành từng phần
 
 - [x] Chỉ khi thay đổi index hoặc Rules đã duyệt, kiểm tra đích production và bản diff. Chạy npm run deploy:indexes cho index mới, chờ READY trước truy vấn phụ thuộc. Chạy npm run deploy:rules khi đổi Rules, giữ tương thích client cũ và kiểm tra quyền từ chối. Vercel không thực hiện hai bước Firebase này. **→** Bản này không đổi Rules và index, không cần deploy Firebase.
-- [ ] Tách phát hành GAS khỏi Vercel khi sửa .gs. Xác minh phiên bản triển khai và giữ phiên bản quay lại. Không chạy lệnh deploy khi duyệt kế hoạch. **→** Chờ duyệt: `gas/LIMS_ReportGenerator.gs` có thay đổi nhỏ khi lưu trữ tệp, chưa đưa lên. Bản GAS đang chạy vẫn tương thích.
+- [x] Tách phát hành GAS khỏi Vercel khi sửa .gs. Xác minh phiên bản triển khai và giữ phiên bản quay lại. Không chạy lệnh deploy khi duyệt kế hoạch. **→** Đã đưa lên ngày 25/12/2026: phiên bản 138, cùng đường dẫn và quyền truy cập. Mã trên Google khớp kho mã. Phiên bản quay lại là 137. Chưa thử lưu trữ tệp thật vì thao tác đó xóa kết quả của mẻ.
 
 - [x] Chạy kiểm tra kiểu, build, unit test, kiểm thử Rules và API trên emulator với dữ liệu mô phỏng. Bổ sung ca dữ liệu nhiều trang, thiếu trường cũ và thay đổi đồng thời. **→** Xem kết quả lượt cuối bên dưới.
 - [x] Chạy xuyên suốt luồng cấp chuẩn → sử dụng → hoàn → xem lịch sử → thống kê. Đối chiếu tồn và nhật ký từng bước. **→** [Kiểm thử xuyên suốt](../src/app/core/services/lifecycle.emulator.test.ts) với Rules thật. Phát hiện và sửa lỗi: chuẩn thiếu số CAS, hãng hoặc số lô không ghi sử dụng được.
@@ -533,4 +537,4 @@ Nếu có lỗi — Quay về chọn người nhận cũ, bảo toàn trạng th
 - [ ] Nếu sai quyền, sai tồn, sai số liệu hoặc sai phiên bản, dừng mở rộng, tắt phần thay đổi, giữ dữ liệu và tác vụ đang chờ, đối chiếu nguồn chính thức rồi kiểm thử lại.
 - [ ] Chốt đợt sau khi các ca liên quan đều đạt, đã thử quay lại và không còn lỗi nghiệp vụ chưa xử lý. Giữ dữ liệu gốc, không tự chuyển sang phát triển module mới.
 
-**Kết quả lượt cuối** — 139/150 mục. Bản chuẩn bị v26.12.24-b03, chưa phát hành. `npm test` 1.858 lượt đạt, 0 lỗi, 1 ca bỏ qua có từ trước. Trong đó Rules, API và luồng xuyên suốt 125 ca. Quy trình thông báo 16 ca. Lint không lỗi, còn một cảnh báo cũ. Kiểu ứng dụng, kiểu API, build, kiểm tra bố cục, bốn bài Chrome và emulator GĐ2 đến GĐ5 đều đạt. Chưa thử trên dữ liệu và thiết bị thật.
+**Kết quả lượt cuối** — 141/150 mục tính đến 25/12/2026. Số liệu kiểm thử dưới đây là của v26.12.24-b03, đã phát hành. `npm test` 1.858 lượt đạt, 0 lỗi, 1 ca bỏ qua có từ trước. Trong đó Rules, API và luồng xuyên suốt 125 ca. Quy trình thông báo 16 ca. Lint không lỗi, còn một cảnh báo cũ. Kiểu ứng dụng, kiểu API, build, kiểm tra bố cục, bốn bài Chrome và emulator GĐ2 đến GĐ5 đều đạt. Chưa thử trên dữ liệu và thiết bị thật.

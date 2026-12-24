@@ -2,7 +2,26 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.24-b04
+## Phiên bản hiện tại: v26.12.25-b01
+
+### v26.12.25-b01
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Khi hệ thống hết hạn mức dữ liệu trong ngày, thông báo nêu rõ nguyên nhân và giờ dùng lại được, thay vì báo lỗi chung chung.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Trang Theo dõi QC Spike nói rõ lỗi do hết hạn mức hay do kết nối Google Drive.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Hết hạn mức không còn bị báo nhầm là hết phiên đăng nhập khi sao lưu hoặc xem tệp Google Drive.
+- Lưu cấu hình kho QC Spike lúc máy chủ không đọc được dữ liệu sẽ dừng lại, không làm tắt nhầm chức năng đang bật.
 
 ### v26.12.24-b04
 

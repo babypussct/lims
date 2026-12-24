@@ -3,6 +3,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, type DocumentData, type Firestore } from 'firebase-admin/firestore';
 import { initializeFirebaseAdminIfNeeded } from '../firebase-admin.js';
 import { configuredBackupAppId } from '../backup-contract.js';
+import { sendFirestoreQuotaError } from '../firestore-quota.js';
 import { fallbackRolePermissions } from '../activity-notification-dispatch.js';
 import type { VercelRequest, VercelResponse } from '../vercel-types.js';
 
@@ -127,7 +128,21 @@ export async function authorizeQcSpikeRequest(
     return null;
   }
 
-  const db = deps?.getDb ? deps.getDb() : getFirestore();
+  try {
+    return await authorizeQcSpikeProfile(decoded, res, options, appId, deps?.getDb ? deps.getDb() : getFirestore());
+  } catch (error) {
+    if (sendFirestoreQuotaError(res, error)) return null;
+    throw error;
+  }
+}
+
+async function authorizeQcSpikeProfile(
+  decoded: { uid: string; email?: string },
+  res: VercelResponse,
+  options: { requireAdmin?: boolean },
+  appId: string,
+  db: Firestore,
+): Promise<QcSpikeAuthSession | null> {
   const profileSnap = await db.doc(`artifacts/${appId}/users/${decoded.uid}`).get();
   if (!profileSnap.exists) {
     res.status(403).json({ error: 'Tài khoản không thuộc namespace LIMS này.' });

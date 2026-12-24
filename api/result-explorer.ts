@@ -1,6 +1,7 @@
 import { getAuth } from 'firebase-admin/auth';
 import { FieldPath, getFirestore, Timestamp, type DocumentSnapshot, type Firestore, type QueryDocumentSnapshot, type Transaction } from 'firebase-admin/firestore';
 import { initializeFirebaseAdminIfNeeded } from './_lib/firebase-admin.js';
+import { sendFirestoreQuotaError } from './_lib/firestore-quota.js';
 import { configuredBackupAppId } from './_lib/backup-contract.js';
 import type { VercelRequest, VercelResponse } from './_lib/vercel-types.js';
 import { batchItem, canViewResults, canViewUnfinishedBatches, cursorBinding, decodeCursor, effectiveDate, eligible, encodeCursor,
@@ -882,6 +883,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     if (op === 'batch') { res.status(200).json(await batchDetail(session, id, statusFilter)); return; }
     res.status(200).json(op === 'history' ? await history(req, session, id) : await historicalPublication(req, session, id));
   } catch (error) {
+    if (sendFirestoreQuotaError(res, error)) { status = 429; return; }
     status = error instanceof ExplorerError ? error.status : 503;
     res.status(status).json({
       error: error instanceof ExplorerError ? error.message : 'Không thể tra cứu lúc này. Vui lòng thử lại.',

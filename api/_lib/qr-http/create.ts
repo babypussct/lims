@@ -12,6 +12,7 @@ import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { randomBytes } from 'node:crypto';
 import { enforceQrRateLimit, QrRateLimitError } from '../qr-rate-limit.js';
 import { initializeFirebaseAdminIfNeeded } from '../firebase-admin.js';
+import { sendFirestoreQuotaError } from '../firestore-quota.js';
 import { createQrPollToken, hashQrPollToken } from '../qr-session-auth.js';
 
 const SESSION_TTL_MS = 5 * 60 * 1000; // 5 phút
@@ -65,6 +66,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(429).json({ error: 'Too many QR session requests. Please retry later.' });
     }
     console.error('[QR Create] Error:', err);
+    if (sendFirestoreQuotaError(res, err)) return;
     return res.status(500).json({ error: 'Failed to create QR session' });
   }
 }
