@@ -76,6 +76,7 @@ export function matchesReportSop(
     sopName?: unknown;
     metadata?: Record<string, unknown>;
     printData?: PrintData;
+    sopBasicInfo?: Log['sopBasicInfo'];
   },
   selectedSopId: string,
   selectedSopName = '',
@@ -89,7 +90,7 @@ export function matchesReportSop(
   if (ids.includes(selectedSopId)) return true;
 
   if (!selectedSopName || selectedSopName === 'Tất cả') return false;
-  const names = [record.sopName, record.metadata?.['sopName'], printData?.sop?.name]
+  const names = [record.sopName, record.metadata?.['sopName'], printData?.sop?.name, record.sopBasicInfo?.name]
     .filter((value): value is string => typeof value === 'string' && value.length > 0);
   return names.includes(selectedSopName);
 }
@@ -136,6 +137,16 @@ export function aggregateReportConsumption(
   return Array.from(totals.entries())
     .map(([name, value]) => ({ name, ...value }))
     .sort((a, b) => b.amount - a.amount);
+}
+
+/**
+ * Report rows use the print snapshot only to identify their SOP. Current
+ * activity events already carry the SOP id and name, so downloading their
+ * print_jobs document would cost one read per row for nothing.
+ */
+export function needsPrintDataForSopIdentity(log: Log): boolean {
+  const sopId = log.metadata?.['sopId'];
+  return !(typeof sopId === 'string' && sopId && log.sopBasicInfo?.name);
 }
 
 export function enrichReportLogsWithPrintData(
@@ -186,6 +197,7 @@ function deltasFromPrintData(printData: PrintData | undefined): Record<string, n
 export function resolveNxtInventoryDeltas(log: Log, printData?: PrintData): Record<string, number> {
   const canonical = normalizedInventoryDeltas(log.inventoryDeltas);
   if (Object.keys(canonical).length > 0) return canonical;
+  if (RESULT_APPROVAL_ACTIONS.has(log.action) && recordsNoStockMovement(log)) return canonical;
 
   const targetId = log.targetId || '';
   const oldValue = metadataNumber(log, 'oldValue');
@@ -231,8 +243,16 @@ export function resolveNxtInventoryDeltas(log: Log, printData?: PrintData): Reco
   return canonical;
 }
 
+/** An empty map written by the approval itself records "no stock was used". */
+function recordsNoStockMovement(log: Log): boolean {
+  const deltas: unknown = log.inventoryDeltas;
+  return !!deltas && typeof deltas === 'object' && !Array.isArray(deltas)
+    && Object.values(deltas).every(value => value === 0);
+}
+
 export function needsLegacyNxtPrintData(log: Log): boolean {
   return RESULT_APPROVAL_ACTIONS.has(log.action)
+    && !recordsNoStockMovement(log)
     && Object.keys(normalizedInventoryDeltas(log.inventoryDeltas)).length === 0;
 }
 
@@ -251,6 +271,21 @@ export function findUnresolvedLegacyNxtApprovalLogs(
     && !log.printData
     && !printDataByLog.has(log.id)
   );
+}
+
+/** Name the approvals that block N-X-T so they can be found and corrected. */
+export function describeUnresolvedNxtApprovals(logs: readonly Log[], maxListed = 5): string {
+  const listed = logs.slice(0, maxListed).map(log => {
+    const date = timestampToDate(log.timestamp);
+    const day = date ? toLocalDateKey(date).split('-').reverse().join('/') : '';
+    const sopName = log.sopBasicInfo?.name || (log as Log & { targetName?: string }).targetName || '';
+    const context = [day && `duyệt ${day}`, sopName].filter(Boolean).join(', ');
+    const code = log.requestId ? `phiếu ${log.requestId}` : `nhật ký ${log.id}`;
+    return context ? `${code} (${context})` : code;
+  });
+  const hidden = logs.length - listed.length;
+  return `Thiếu số liệu trừ kho của ${logs.length} lượt duyệt nên chưa tính được nhập - xuất - tồn: `
+    + `${listed.join('; ')}${hidden > 0 ? `; và ${hidden} lượt khác` : ''}.`;
 }
 
 /**
@@ -504,7 +539,7 @@ export function buildReportSopOptions(
         : typeof legacySopId === 'string'
           ? legacySopId
           : printSop?.id,
-      printSop?.name
+      printSop?.name || log.sopBasicInfo?.name
     );
   }
 

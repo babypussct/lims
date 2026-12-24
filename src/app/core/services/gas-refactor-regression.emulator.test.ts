@@ -145,6 +145,23 @@ test('approval never substitutes another SOP version for the recorded one', asyn
   assert.equal((await space.read(`print_jobs/${result?.printJobId}`))?.['sop'].name, 'SOP S cũ');
 });
 
+test('approval without a worksheet still records the stock it deducted', async () => {
+  const space = workspace();
+  await setDoc(space.ref('sops/S'), { name: 'SOP S', category: 'c', version: 1, consumables: [], targets: [] });
+  const request = await pendingRequest(space, 1);
+  delete request.inputs;
+  const { state, toasts } = stateHarness(space, [{ id: 'S', name: 'SOP S', category: 'c', version: 1, consumables: [], targets: [] }]);
+  const events: any[] = [];
+  state.activityEvents = { ...activityEvents, build: (input: unknown) => { events.push(input); return {}; } };
+
+  const result = await state.approveRequest(request);
+
+  assert.ok(result, toasts.join(' | '));
+  assert.equal(result.printJobId, undefined);
+  assert.equal((await space.read('inventory/chem'))?.['stock'], 9);
+  assert.deepEqual(events.map(event => event.legacyFields?.inventoryDeltas), [{ chem: -1 }]);
+});
+
 const catalogues = [
   ['matrix_types', MatrixTypeService, 'getAll'],
   ['master_devices', MasterDeviceService, 'getAll'],

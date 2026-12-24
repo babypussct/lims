@@ -9,14 +9,12 @@
     "!/api/**"
   ],
   "appData": {
-    "version": "v26.12.24-b03",
-    "title": "Duyệt đổi ca hai chiều, ghi sử dụng chuẩn và QR mẻ đã thu hồi",
+    "version": "v26.12.24-b04",
+    "title": "Báo cáo quản trị nhẹ hơn và chỉ rõ phiếu thiếu số liệu kho",
     "features": [
-      "Quản lý duyệt được yêu cầu đổi ca hai chiều; trước đây thao tác này luôn báo lỗi.",
-      "Ghi sử dụng và trả được chất chuẩn có hồ sơ thiếu số CAS, hãng sản xuất hoặc số lô.",
-      "Quét QR cũ của mẻ đã thu hồi hiện đúng trạng thái hiện tại, không còn hiện như đang hợp lệ.",
-      "Nhãn in dừng lại và báo lỗi khi không tạo được mã vạch, thay vì in ra nhãn thiếu mã.",
-      "Smart Batch báo mẫu trùng mã, trùng chỉ tiêu nhưng khác nền ở danh sách chưa phân bổ."
+      "Mở và xuất Báo cáo quản trị nhiều lần không còn tải lại toàn bộ nhật ký, giúp hệ thống ít bị hết lượt đọc trong ngày.",
+      "Khi báo cáo nhập - xuất - tồn thiếu số liệu, thông báo nêu rõ mã phiếu, ngày duyệt và SOP cần kiểm tra.",
+      "Duyệt yêu cầu không có phiếu pha chế vẫn ghi đủ lượng hóa chất đã trừ kho vào nhật ký, để báo cáo nhập - xuất - tồn tính được."
     ]
   },
   "assetGroups": [

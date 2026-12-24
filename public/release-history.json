@@ -1,5 +1,21 @@
 [
   {
+    "version": "v26.12.24-b04",
+    "date": "24/12/2026",
+    "title": "Báo cáo quản trị nhẹ hơn và chỉ rõ phiếu thiếu số liệu kho",
+    "highlights": [
+      "Mở và xuất Báo cáo quản trị nhiều lần không còn tải lại toàn bộ nhật ký, giúp hệ thống ít bị hết lượt đọc trong ngày."
+    ],
+    "features": [],
+    "improvements": [
+      "Khi báo cáo nhập - xuất - tồn thiếu số liệu, thông báo nêu rõ mã phiếu, ngày duyệt và SOP cần kiểm tra."
+    ],
+    "fixes": [
+      "Duyệt yêu cầu không có phiếu pha chế vẫn ghi đủ lượng hóa chất đã trừ kho vào nhật ký, để báo cáo nhập - xuất - tồn tính được."
+    ],
+    "releaseOrder": 26122400004
+  },
+  {
     "version": "v26.12.24-b03",
     "date": "24/12/2026",
     "title": "Duyệt đổi ca hai chiều, ghi sử dụng chuẩn và QR mẻ đã thu hồi",

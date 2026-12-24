@@ -8,6 +8,7 @@ import {
   aggregateNxtMovements,
   aggregateSopFrequency,
   buildReportSopOptions,
+  describeUnresolvedNxtApprovals,
   enrichReportLogsWithPrintData,
   findUnresolvedLegacyNxtApprovalLogs,
   filterReportRequests,
@@ -15,6 +16,7 @@ import {
   getMonthKeysForStatisticsRange,
   matchesReportSop,
   needsLegacyNxtPrintData,
+  needsPrintDataForSopIdentity,
   recoverLegacyNxtApprovalLogsFromRequests,
   resolveNxtInventoryDeltas,
   resolveStatisticsDateRange
@@ -449,4 +451,48 @@ test('N-X-T SOP-specific aggregation filters other SOPs and counts gross exports
     inPeriodExport: 4,
     futureNetChange: 0
   });
+});
+
+test('an approval that recorded no stock movement does not block N-X-T', () => {
+  const approval = log({ id: 'no-stock', action: 'APPROVE_REQUEST', inventoryDeltas: {} });
+
+  assert.equal(needsLegacyNxtPrintData(approval), false);
+  assert.deepEqual(findUnresolvedLegacyNxtApprovalLogs([approval], new Map()), []);
+  assert.deepEqual(resolveNxtInventoryDeltas(approval, printData([{ name: 'chem-a', stockNeed: 3 }])), {});
+});
+
+test('an approval with unreadable deltas still blocks N-X-T', () => {
+  const approval = log({
+    id: 'broken',
+    action: 'APPROVE_REQUEST',
+    inventoryDeltas: { 'chem-a': 'x' } as unknown as Record<string, number>
+  });
+  assert.deepEqual(findUnresolvedLegacyNxtApprovalLogs([approval], new Map()).map(item => item.id), ['broken']);
+});
+
+test('the N-X-T error names each blocking approval and caps a long list', () => {
+  const approval = log({
+    id: 'log-1',
+    action: 'APPROVE_REQUEST',
+    requestId: 'REQ-1',
+    timestamp: new Date(2026, 2, 5, 9),
+    sopBasicInfo: { name: 'SOP A', category: 'c' }
+  });
+  assert.equal(
+    describeUnresolvedNxtApprovals([approval, log({ id: 'log-2', timestamp: new Date(2026, 2, 6, 9) })]),
+    'Thiếu số liệu trừ kho của 2 lượt duyệt nên chưa tính được nhập - xuất - tồn: '
+      + 'phiếu REQ-1 (duyệt 05/03/2026, SOP A); nhật ký log-2 (duyệt 06/03/2026).'
+  );
+  assert.match(describeUnresolvedNxtApprovals(Array.from({ length: 7 }, () => approval)), /; và 2 lượt khác\.$/);
+});
+
+test('report rows skip the print snapshot only when they already identify their SOP', () => {
+  const current = log({ metadata: { sopId: 'sop-a' }, sopBasicInfo: { name: 'SOP A', category: 'c' } });
+  assert.equal(needsPrintDataForSopIdentity(current), false);
+  assert.equal(needsPrintDataForSopIdentity(log({ metadata: { sopId: 'sop-a' } })), true);
+  assert.equal(needsPrintDataForSopIdentity(log({ sopBasicInfo: { name: 'SOP A', category: 'c' } })), true);
+
+  assert.equal(matchesReportSop(current, 'other-id', 'SOP A'), true);
+  const range = resolveStatisticsDateRange('2026-08-01', '2026-08-31', {}, '2026-08-31');
+  assert.deepEqual(buildReportSopOptions([], [], [current], {}, range), [{ id: 'sop-a', name: 'SOP A' }]);
 });
