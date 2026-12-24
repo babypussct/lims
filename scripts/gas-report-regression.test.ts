@@ -1597,6 +1597,7 @@ test('authorized doPost succeeds without logging the raw Firebase ID token', () 
 test('archive ownership guard accepts only Drive files referenced by the same request or history', () => {
   const context = loadGasFiles(['gas/SOP_Configs.gs', 'gas/LIMS_ReportGenerator.gs']);
   const token = 'archive-verified-token';
+  let historyReads = 0;
   const response = (body: unknown) => ({
     getResponseCode: () => 200,
     getContentText: () => JSON.stringify(body),
@@ -1605,6 +1606,7 @@ test('archive ownership guard accepts only Drive files referenced by the same re
     fetch: (url: string, options: { headers?: Record<string, string> }) => {
       assert.equal(options.headers?.['Authorization'], 'Bearer ' + token);
       if (url.includes('/requests/request-archive/history')) {
+        historyReads++;
         return response({
           documents: [{
             fields: {
@@ -1637,6 +1639,8 @@ test('archive ownership guard accepts only Drive files referenced by the same re
   ) => void;
   const authContext = { appId: 'lims-cloud-fixed', idToken: token };
 
+  assertOwnership([{ pdfUrl: 'https://drive.google.com/file/d/allowed-pdf/view' }], 'request-archive', authContext);
+  assert.equal(historyReads, 0, 'files on the batch itself need no history scan');
   assert.doesNotThrow(() => assertOwnership([
     { pdfUrl: 'https://drive.google.com/file/d/allowed-pdf/view' },
     { docsUrl: 'https://docs.google.com/document/d/allowed-doc/edit' },
@@ -1645,6 +1649,11 @@ test('archive ownership guard accepts only Drive files referenced by the same re
     () => assertOwnership([
       { pdfUrl: 'https://drive.google.com/file/d/not-owned-pdf/view' },
     ], 'request-archive', authContext),
+    /not referenced by request request-archive/,
+  );
+  assert.equal(historyReads, 2);
+  assert.throws(
+    () => assertOwnership([{ pdfUrl: 'not-a-drive-link' }], 'request-archive', authContext),
     /not referenced by request request-archive/,
   );
 });

@@ -68,6 +68,7 @@ export class PrintService {
   previewPreparedAt = signal(new Date());
   private pdfLoadRevision = 0;
   private pdfPrintController?: AbortController;
+  private pdfLoadController?: AbortController;
   
   // NEW PDF VIEWING STATE
   isPreviewPdfOpen = signal<boolean>(false);
@@ -173,6 +174,7 @@ export class PrintService {
   closePdfPreview() {
       this.pdfLoadRevision++;
       this.pdfPrintController?.abort();
+      this.pdfLoadController?.abort();
       this.isPreviewPdfOpen.set(false);
       this.pdfUrl.set(null);
       this.loadedPdfId.set(null);
@@ -250,6 +252,11 @@ export class PrintService {
       }
   }
 
+  private startPdfLoad(): AbortSignal {
+      this.pdfLoadController?.abort();
+      return (this.pdfLoadController = new AbortController()).signal;
+  }
+
   // --- FETCH BLOB FOR PREVIEW (Bypass Google iframe CSP) ---
   // This runs automatically and only calls the same-origin Drive proxy. If
   // authorization is missing, the modal shows an explicit redirect button.
@@ -261,13 +268,14 @@ export class PrintService {
           return;
       }
 
+      const signal = this.startPdfLoad();
       this.isPdfBlobLoading.set(true);
       try {
           // Download through the same-origin server proxy. Google access and
           // refresh tokens remain in an encrypted HttpOnly cookie.
           let rawBlob: Blob;
           try {
-              rawBlob = await this.googleDriveService.downloadFile(id);
+              rawBlob = await this.googleDriveService.downloadFile(id, signal);
           } catch (downloadErr: any) {
               if (downloadErr?.code === 'oauth_required') {
                   console.log('[Preview] Server OAuth session required.');
@@ -298,6 +306,7 @@ export class PrintService {
               URL.revokeObjectURL(blobUrl);
           }
       } catch (err: any) {
+          if (signal.aborted) return;
           console.error('[Preview] Failed to load PDF blob:', err);
           // pdfBlobUrl = null → UI hiện nút retry
       } finally {
@@ -314,6 +323,7 @@ export class PrintService {
       const id = this.getFileId(pdfUrl);
       if (!id) return;
       const revision = ++this.pdfLoadRevision;
+      const signal = this.startPdfLoad();
 
       this.persistPendingPdfPreview(pdfUrl);
       this.loadedPdfId.set(null);
@@ -328,7 +338,7 @@ export class PrintService {
               return;
           }
 
-          const rawBlob = await this.googleDriveService.downloadFile(id);
+          const rawBlob = await this.googleDriveService.downloadFile(id, signal);
           const blob = await this.validatedPdfBlob(rawBlob, !!this.publicationPreview());
           const blobUrl = URL.createObjectURL(blob);
 
@@ -342,6 +352,7 @@ export class PrintService {
               URL.revokeObjectURL(blobUrl);
           }
       } catch (err: any) {
+          if (signal.aborted) return;
           this.toast.show('Xác thực thất bại: ' + (err.message || 'Không xác định'), 'error');
       } finally {
           if (revision === this.pdfLoadRevision) this.isPdfBlobLoading.set(false);

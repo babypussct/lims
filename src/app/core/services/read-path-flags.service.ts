@@ -1,5 +1,6 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { AuthService } from './auth.service';
+import { GoogleDriveService } from './google-drive.service';
 import { isFeatureEnabledForUser, normalizeFeatureCanaryUids } from './feature-rollout';
 
 /**
@@ -27,6 +28,11 @@ export function resolveReadPathFlags(config: Record<string, unknown> | null | un
 export class ReadPathFlagsService {
   private readonly auth = inject(AuthService);
   private readonly configured = signal(resolveReadPathFlags(null));
+
+  constructor() {
+    // Drive cannot inject this service: AuthService already depends on Drive.
+    inject(GoogleDriveService, { optional: true })?.bindSharedReads(() => this.isEnabled('driveCache'));
+  }
 
   applySystemConfig(config: Record<string, unknown> | null | undefined): void {
     this.configured.set(resolveReadPathFlags(config));

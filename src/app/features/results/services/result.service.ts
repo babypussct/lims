@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { FirebaseService as CoreFirebaseService } from '../../../core/services/firebase.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { FirestoreReadMonitor } from '../../../core/services/firestore-read-monitor.service';
-import { doc, getDoc, getDocFromServer, updateDoc, collection, query, orderBy, getDocs, getDocsFromServer, setDoc, deleteDoc, deleteField, onSnapshot, serverTimestamp, writeBatch, runTransaction, DocumentSnapshot, DocumentReference, DocumentData, SetOptions, Transaction } from 'firebase/firestore';
+import { doc, getDoc, getDocFromServer, updateDoc, collection, query, orderBy, limit, getDocs, getDocsFromServer, setDoc, deleteDoc, deleteField, onSnapshot, serverTimestamp, writeBatch, runTransaction, DocumentSnapshot, DocumentReference, DocumentData, SetOptions, Transaction } from 'firebase/firestore';
 import { AnalysisResultDraft } from '../../../core/models/analysis-result.model';
 import { ReportService, GenerateReportPayload } from '../../../core/services/report.service';
 import { ToastService } from '../../../core/services/toast.service';
@@ -30,6 +30,8 @@ import {
   ResultWriteOperation
 } from './result-write-guard';
 import { QcSpikeArchiveFlagsService } from '../../quality-control/archive/qc-spike-archive-flags.service';
+import { ReadPathFlagsService } from '../../../core/services/read-path-flags.service';
+import { nextFreeVersion, scannedHistory, targetedHistory, type PublicationHistoryReader } from './publication-history';
 import {
   applyDocMutation,
   applyQcSpikeCaptureInTransaction,
@@ -59,6 +61,7 @@ export class ResultService {
   private notificationCenter = inject(NotificationCenterService);
   private readMonitor = inject(FirestoreReadMonitor);
   private qcArchiveFlags = inject(QcSpikeArchiveFlagsService);
+  private readPaths = inject(ReadPathFlagsService);
 
   private getDocRef(requestId: string) {
     // Tái sử dụng collection 'requests' để có đầy đủ quyền đọc/ghi trên Production
@@ -1167,6 +1170,15 @@ export class ResultService {
     }
   }
 
+  private publicationHistoryReader(requestId: string): PublicationHistoryReader {
+    const rows = collection(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', requestId, 'history');
+    return {
+      get: async id => (await getDocFromServer(doc(rows, id))).data(),
+      latest: async () => (await getDocsFromServer(query(rows, orderBy('version', 'desc'), limit(1)))).docs[0]?.data(),
+      all: async () => (await getDocsFromServer(rows)).docs.map(row => ({ id: row.id, data: row.data() })),
+    };
+  }
+
   /**
    * Xuất bản PDF báo cáo và lưu backup trực tiếp vào Sub-collection history
    */
@@ -1238,16 +1250,9 @@ export class ResultService {
       const currentVersion = currentDraft.version || 0;
 
       // Xác định version cao nhất đã ghi nhận trong lịch sử append-only (tránh trùng ID sau reset)
-      const existingHistorySnap = await getDocsFromServer(collection(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', requestId, 'history'));
-      let maxHistoryVersion = 0;
-      const existingHistoryIds = new Set<string>();
-      let currentAllHistory: Record<string, unknown> | undefined;
-      existingHistorySnap.forEach(d => {
-        existingHistoryIds.add(d.id);
-        const v = Number(d.data()?.['version'] || 0);
-        if (Number.isFinite(v) && v > maxHistoryVersion) maxHistoryVersion = v;
-        if (d.id === `v${currentVersion}`) currentAllHistory = d.data();
-      });
+      const historyReader = this.publicationHistoryReader(requestId);
+      const history = this.readPaths.isEnabled('reportVersion')
+        ? targetedHistory(historyReader) : scannedHistory(historyReader);
 
       // Xác định xem đây là báo cáo theo nhóm tiền tố hay báo cáo chung (Tất cả mẫu)
       const isPrefixReport = prefix !== undefined && prefix !== null && prefix !== 'ALL';
@@ -1279,17 +1284,20 @@ export class ResultService {
           targetReportId = `${prefixKey}_${Date.now()}`;
           nextVersion = 1;
         }
-        while (existingHistoryIds.has(`v${nextVersion}_${targetReportId}`)) {
-          nextVersion++;
-        }
+        nextVersion = await nextFreeVersion(history, targetReportId, nextVersion);
       } else {
-        nextVersion = Math.max(currentVersion + 1, maxHistoryVersion + 1);
+        nextVersion = Math.max(currentVersion, await history.maxVersion()) + 1;
         const scope = JSON.stringify([...(includedSamples || [])].sort());
         targetReportId = Object.entries(effectiveReports).find(([key, report]) =>
           (report.prefix || key) === 'ALL'
           && JSON.stringify([...(report.includedSamples || [])].sort()) === scope
         )?.[0] || `ALL_${nextVersion}`;
       }
+
+      // Read the previous publication now, so a read failure stops here and not after the PDF exists.
+      const previousReport = isPrefixReport ? reports[targetReportId] : undefined;
+      if (previousReport?.pdfUrl) await history.data(`v${previousReport.version}_${targetReportId}`);
+      if (!isPrefixReport && currentDraft.pdfUrl) await history.data(`v${currentVersion}`);
 
       // Gán version vào payload gửi sang Google Apps Script
       const ownerUid = this.auth.currentUserUid();
@@ -1365,7 +1373,7 @@ export class ResultService {
         const existingReport = targetReportId ? reports[targetReportId] : null;
         if (existingReport && existingReport.pdfUrl) {
           const legacyHistoryId = `v${existingReport.version}_${targetReportId}`;
-          if (!existingHistoryIds.has(legacyHistoryId)) {
+          if (!await history.data(legacyHistoryId)) {
             legacyHistory = { id: legacyHistoryId, data: {
               version: existingReport.version || 1,
               prefix: prefixKey,
@@ -1387,7 +1395,7 @@ export class ResultService {
         report.prefix === 'ALL' && getSafeGoogleUrl(report.pdfUrl, 'pdf') === getSafeGoogleUrl(currentDraft.pdfUrl, 'pdf')
       )) {
         const legacyHistoryId = `v${currentVersion}`;
-        if (!existingHistoryIds.has(legacyHistoryId)) {
+        if (!await history.data(legacyHistoryId)) {
           legacyHistory = { id: legacyHistoryId, data: {
             version: currentVersion || 1,
             pdfUrl: currentDraft.pdfUrl,
@@ -1466,6 +1474,7 @@ export class ResultService {
         // The old root may contain the union of several PDFs. Only migrate the
         // exact scope of a matching history entry, never assign that union to a file.
         const previousPdf = getSafeGoogleUrl(currentDraft.pdfUrl, 'pdf');
+        const currentAllHistory = previousPdf ? await history.data(`v${currentVersion}`) : undefined;
         const historyPdf = getSafeGoogleUrl(currentAllHistory?.['pdfUrl'] as string | undefined, 'pdf');
         const historySamples = currentAllHistory?.['includedSamples'];
         if (previousPdf && historyPdf === previousPdf && Array.isArray(historySamples)

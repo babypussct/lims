@@ -340,10 +340,14 @@ Nếu có lỗi — Bỏ cache mới, quay về bộ đọc kho hiện tại. Kh
 
 ### M24 · Tài liệu, COA, xem Excel và PDF
 
-- [ ] Dùng cache thư mục Drive theo tài khoản, quyền và ID thư mục. Làm mới khi thay tệp hoặc đổi quyền.
-- [ ] Gộp yêu cầu tải cùng tệp, hủy tải khi đóng và giải phóng URL tạm.
+- [x] Dùng cache thư mục Drive theo tài khoản, quyền và ID thư mục. Làm mới khi thay tệp hoặc đổi quyền.
+- [x] Gộp yêu cầu tải cùng tệp, hủy tải khi đóng và giải phóng URL tạm.
 - [ ] Giữ proxy xác thực cho PDF, COA và Excel. Không chia sẻ tệp bằng liên kết công khai hoặc đặt thông tin xác thực trong URL.
 - [ ] Kiểm thử — Đổi tài khoản, thu hồi quyền, tệp cập nhật, tải thư mục và xem trên điện thoại.
+
+**M24 · Kiểm tra cục bộ** — Cache thư mục và yêu cầu đang tải gắn với phiên quyền, xóa khi đổi tài khoản, đổi quyền hoặc tải tệp mới lên. Các nơi mở cùng một tệp cùng lúc dùng chung một lượt tải, người cuối cùng đóng thì hủy. Không giữ nội dung tệp, nên lần mở sau vẫn qua proxy kiểm tra quyền. Cửa sổ xem PDF hủy tải khi đóng. Công tắc `config/system.readPathDriveCache`, mặc định tắt.
+
+**Còn mở** — Tệp COA tải lên hiện được đặt "ai có liên kết đều xem được" (`google-drive.service.ts`, `uploadFile`). Đây là cách làm có từ trước, trái với mục 3. Tắt đi có thể làm người chưa kết nối Drive không xem được COA, nên cần chủ hệ thống quyết định. Chưa thử trên điện thoại thật.
 
 Nếu có lỗi — Xóa cache hiển thị của phiên và tải lại qua proxy hiện hành.
 
@@ -351,12 +355,16 @@ Nếu có lỗi — Xóa cache hiển thị của phiên và tải lại qua pro
 
 ### M18 · Phát hành kết quả, báo cáo GAS và in
 
-- [ ] Tách tìm số phiên bản khỏi kiểm tra quyền dùng file. GAS cũng duyệt history để xác minh file Drive. Giữ kiểm tra quyền và đối chiếu mẻ kể cả khi dùng lại PDF.
-- [ ] Nếu cần chỉ mục file, dùng ánh xạ có giới hạn theo mẻ và phiên bản do backend tin cậy duy trì. Không lưu mảng tăng vô hạn ở tài liệu cha. Thử ID của mẻ khác, tệp bị thu hồi và lịch sử thiếu trang. Không xác minh được thì từ chối.
-- [ ] Tách tạo bản phát hành khỏi xem và in lại. Khóa nhận dạng gồm mẻ, phiên bản và phạm vi phiếu.
-- [ ] Giữ kiểm tra quyền, job, SOP và trạng thái trên máy chủ. Chỉ thay quét lịch sử khi có cách cấp phiên bản duy nhất sau reset, kể cả hai người phát hành cùng lúc.
-- [ ] GAS tái dùng dữ liệu hợp lệ trong cùng tác vụ và PDF đúng phiên bản trên Drive. Khi thử lại kiểm tra job hiện có trước khi tạo tệp.
-- [ ] Kiểm thử — Hai lần phát hành đồng thời, retry, phiên bản khuyết, PDF cũ, thu hồi, phân quyền và đối chiếu nội dung phải đúng.
+- [x] Tách tìm số phiên bản khỏi kiểm tra quyền dùng file. GAS cũng duyệt history để xác minh file Drive. Giữ kiểm tra quyền và đối chiếu mẻ kể cả khi dùng lại PDF.
+- [x] Nếu cần chỉ mục file, dùng ánh xạ có giới hạn theo mẻ và phiên bản do backend tin cậy duy trì. Không lưu mảng tăng vô hạn ở tài liệu cha. Thử ID của mẻ khác, tệp bị thu hồi và lịch sử thiếu trang. Không xác minh được thì từ chối.
+- [x] Tách tạo bản phát hành khỏi xem và in lại. Khóa nhận dạng gồm mẻ, phiên bản và phạm vi phiếu.
+- [x] Giữ kiểm tra quyền, job, SOP và trạng thái trên máy chủ. Chỉ thay quét lịch sử khi có cách cấp phiên bản duy nhất sau reset, kể cả hai người phát hành cùng lúc.
+- [x] GAS tái dùng dữ liệu hợp lệ trong cùng tác vụ và PDF đúng phiên bản trên Drive. Khi thử lại kiểm tra job hiện có trước khi tạo tệp.
+- [x] Kiểm thử — Hai lần phát hành đồng thời, retry, phiên bản khuyết, PDF cũ, thu hồi, phân quyền và đối chiếu nội dung phải đúng.
+
+**M18 · Kiểm tra cục bộ** — Số phiên bản lấy từ bản ghi có `version` lớn nhất và tra đúng ID, thay cho đọc mọi bản sao kết quả. Dữ liệu cũ thiếu `version` hoặc lưu dạng chữ thì quay về đọc đủ. Giao dịch job và quy tắc chỉ thêm vẫn quyết định phiên bản cuối. [Emulator](../scripts/gd4-emulator.ts) chạy `publishReport` với GAS giả, tắt và bật công tắc cho cùng dãy phiên bản: có khoảng khuyết, sau reset, theo nhóm, hai người cùng phát hành, thử lại sau khi lưu lỗi dùng lại đúng mã yêu cầu PDF. Công tắc `config/system.readPathReportVersion`, mặc định tắt.
+
+**GAS** — Khi lưu trữ tệp, chỉ đọc lịch sử nếu tệp không có trong tài liệu mẻ. Tệp không xác minh được vẫn bị từ chối. Không thêm chỉ mục file. Mã GAS mới chưa đưa lên, cần `gas:push` riêng.
 
 Nếu có lỗi — Tắt tái dùng PDF, giữ lịch sử bất biến. Đối chiếu job dở dang trước khi tiếp tục.
 
@@ -365,11 +373,15 @@ Nếu có lỗi — Tắt tái dùng PDF, giữ lịch sử bất biến. Đối
 ### M20 · QC Spike và biểu đồ
 
 - [ ] Đợt kiểm thử riêng, không phụ thuộc M06. Hai cờ đã bật khi kiểm toán, chưa xác nhận trạng thái xác thực hiện tại. Chỉ kiểm tra trạng thái đã cấu hình qua API quản trị, không đọc giá trị bí mật. Nguồn có thể là môi trường hoặc kho mã hóa.
-- [ ] Giữ triggerManualSync hiện có với quyền quản trị và thời gian chờ giữa hai lần gọi. Phân biệt làm mới giao diện với kích hoạt worker. Giữ đối soát riêng cho quản trị viên, không thêm cron hoặc gọi sau mỗi lần ghi.
-- [ ] Giữ worker QC, không tạo trigger GAS song song. Đối chiếu outbox, mốc đồng bộ và các thế hệ Drive.
-- [ ] Xác minh tệp trước khi kích hoạt IndexedDB, giữ thế hệ hợp lệ liền trước. Lọc theo ngày và SOP trong dữ liệu đã đủ.
-- [ ] Giữ nguồn baseline chính thức và xử lý chỉnh sửa, loại bỏ mẻ, phiên bản muộn. Không coi thiếu lịch sử là không có điểm QC.
-- [ ] Kiểm thử — So điểm, baseline, giới hạn, revision, zero, ND, mẻ bị loại và lịch sử trước khi tin bản lưu. Kiểm tra phục hồi khi Drive lỗi.
+- [x] Giữ triggerManualSync hiện có với quyền quản trị và thời gian chờ giữa hai lần gọi. Phân biệt làm mới giao diện với kích hoạt worker. Giữ đối soát riêng cho quản trị viên, không thêm cron hoặc gọi sau mỗi lần ghi.
+- [x] Giữ worker QC, không tạo trigger GAS song song. Đối chiếu outbox, mốc đồng bộ và các thế hệ Drive.
+- [x] Xác minh tệp trước khi kích hoạt IndexedDB, giữ thế hệ hợp lệ liền trước. Lọc theo ngày và SOP trong dữ liệu đã đủ.
+- [x] Giữ nguồn baseline chính thức và xử lý chỉnh sửa, loại bỏ mẻ, phiên bản muộn. Không coi thiếu lịch sử là không có điểm QC.
+- [x] Kiểm thử — So điểm, baseline, giới hạn, revision, zero, ND, mẻ bị loại và lịch sử trước khi tin bản lưu. Kiểm tra phục hồi khi Drive lỗi.
+
+**M20 · Kiểm tra cục bộ** — Nút đồng bộ nay báo riêng kết quả của máy chủ và của màn hình. Máy chủ lỗi thì vẫn làm mới màn hình và giữ sự kiện chờ. Kho cũ, ngoại tuyến hoặc thiếu nguồn không còn được báo là đã đồng bộ. Lần làm mới bắt buộc chờ lần đang chạy. Không thêm cron, trigger GAS hay lần gọi sau mỗi lần ghi. Thế hệ mới chỉ thay thế hệ cũ sau khi kiểm tra hash, số lượng và phạm vi. Bộ test QC và worker trên emulator bao gồm zero, ND, mẻ bị loại, sự kiện đến muộn, baseline, tệp hỏng và phục hồi.
+
+**Còn mở** — Mục 1 cần quản trị viên đăng nhập bản đang chạy để xem trạng thái kết nối Drive và hai cờ.
 
 Nếu có lỗi — Quay về thế hệ hợp lệ hoặc luồng đọc cũ theo quyền. Bảo toàn sự kiện chưa đồng bộ.
 

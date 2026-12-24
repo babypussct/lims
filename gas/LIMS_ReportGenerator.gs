@@ -2280,14 +2280,19 @@ function assertArchiveFilesBelongToRequest(files, requestId, authContext) {
 
   const allowedFileIds = {};
   collectDriveFileIdsFromFirestoreDocument(requestDocument, allowedFileIds);
-  listFirestoreHistoryDocuments(authContext.appId, requestId, authContext.idToken)
-    .forEach(document => collectDriveFileIdsFromFirestoreDocument(document, allowedFileIds));
+  const requested = files.map(fileObj => [fileObj.pdfUrl, fileObj.docsUrl]
+    .filter(value => value !== undefined && value !== null)
+    .map(url => getFileIdFromUrl(url)));
+  // History holds full result snapshots. Read it only for files the batch itself
+  // does not reference; anything still unknown afterwards is rejected.
+  if (requested.some(ids => ids.some(fileId => fileId && !allowedFileIds[fileId]))) {
+    listFirestoreHistoryDocuments(authContext.appId, requestId, authContext.idToken)
+      .forEach(document => collectDriveFileIdsFromFirestoreDocument(document, allowedFileIds));
+  }
 
-  files.forEach((fileObj, index) => {
-    [fileObj.pdfUrl, fileObj.docsUrl]
-      .filter(value => value !== undefined && value !== null)
-      .forEach(url => {
-        const fileId = getFileIdFromUrl(url);
+  requested.forEach((ids, index) => {
+    ids
+      .forEach(fileId => {
         if (!fileId || !allowedFileIds[fileId]) {
           throw new Error(`Authorization failed: files[${index}] is not referenced by request ${requestId}`);
         }
