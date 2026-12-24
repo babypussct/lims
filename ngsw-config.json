@@ -9,11 +9,14 @@
     "!/api/**"
   ],
   "appData": {
-    "version": "v26.12.21-b03",
-    "title": "Sửa lỗi mở tệp Excel chất chuẩn",
+    "version": "v26.12.24-b01",
+    "title": "Kho hóa chất, chất chuẩn và in kết quả an toàn hơn",
     "features": [
-      "Khắc phục cảnh báo phục hồi nội dung khi mở một số tệp Excel chất chuẩn trong Microsoft Excel.",
-      "Điều chỉnh cấu trúc trang tính để giữ dữ liệu, thiết lập in và gom nhóm khi mở tệp."
+      "Nhập Excel chất chuẩn dùng lại mã của lô đã hết hạn sẽ tạo hồ sơ mới cho lô mới, không ghi đè hồ sơ lô cũ.",
+      "Kho hóa chất kiểm soát chặt hơn việc sửa tồn kho; thẻ kho chỉ được thêm dòng mới, không sửa hoặc xóa dòng cũ.",
+      "Phiếu kết quả giữ đúng ND và 0 đã nhập khi in.",
+      "Thêm nút In tình trạng kho chuẩn trong trang Thống kê.",
+      "Trang chủ và Thống kê dùng chung số liệu theo tháng, hiện dấu — khi số liệu chưa tải xong thay vì hiện số 0."
     ]
   },
   "assetGroups": [

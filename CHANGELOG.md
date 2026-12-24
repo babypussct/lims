@@ -2,7 +2,35 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.21-b03
+## Phiên bản hiện tại: v26.12.24-b01
+
+### v26.12.24-b01
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Nhập Excel chất chuẩn dùng lại mã của lô đã hết hạn sẽ tạo hồ sơ mới cho lô mới, không ghi đè hồ sơ lô cũ.
+- Kho hóa chất kiểm soát chặt hơn việc sửa tồn kho; thẻ kho chỉ được thêm dòng mới, không sửa hoặc xóa dòng cũ.
+- Phiếu kết quả giữ đúng ND và 0 đã nhập khi in.
+
+#### ✨ Tính Năng Mới
+
+- Thêm nút In tình trạng kho chuẩn trong trang Thống kê.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Trang chủ và Thống kê dùng chung số liệu theo tháng, hiện dấu — khi số liệu chưa tải xong thay vì hiện số 0.
+- Danh mục, kho và lịch sử tải theo từng phần, giảm số lần đọc lại dữ liệu khi chuyển trang.
+- Bảng xem trước khi nhập Excel chất chuẩn hiện cảnh báo của từng dòng.
+- Đổi tài khoản hoặc thu hồi quyền sẽ xóa dữ liệu đã lưu tạm trên máy. Để mở tệp riêng tư trên Google Drive, có thể cần kết nối lại Drive một lần.
+- Bản sao lưu bao gồm thêm các nhóm dữ liệu mới. Bản sao lưu đang tạo dở từ phiên bản trước cần được tạo lại.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Phiếu Form Đơn không còn bỏ trống ô đã nhập ND.
+- Phiếu Dichlorvos và Chloroform không còn mất kết quả 0 khi dòng có ghi chú.
+- Duyệt được mẻ đang chờ khi SOP của mẻ đã chuyển vào lưu trữ, nếu đúng phiên bản SOP mẻ đã ghi.
+- Danh mục nền mẫu, thiết bị, mô tả mẫu và công thức không còn báo lỗi khi mở ngay sau lúc khởi động ứng dụng.
+- Đồng bộ mã chất chuẩn không còn tự gắn nhật ký của lọ cũ sang lọ mới dùng lại cùng mã; trường hợp không rõ được chuyển sang đối chiếu thủ công.
 
 ### v26.12.21-b03
 
