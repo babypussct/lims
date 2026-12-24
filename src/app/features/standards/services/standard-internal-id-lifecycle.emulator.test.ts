@@ -10,6 +10,7 @@ import {
   collection,
   doc,
   getDocs,
+  serverTimestamp,
   setDoc,
   setLogLevel,
 } from 'firebase/firestore';
@@ -19,6 +20,7 @@ import { DeltaSyncService } from '../../../core/services/delta-sync.service';
 import { FirebaseService } from '../../../core/services/firebase.service';
 import { FirestoreReadMonitor } from '../../../core/services/firestore-read-monitor.service';
 import { NotificationCenterService } from '../../../core/services/notification-center.service';
+import { ProgressService } from '../../../core/services/progress.service';
 import { ToastService } from '../../../core/services/toast.service';
 import type {
   ReferenceStandard,
@@ -30,6 +32,7 @@ import { StandardSyncPartialFailureError } from '../../../shared/utils/standard-
 import { StandardCacheService } from './standard-cache.service';
 import { StandardCodeRegistryService } from './standard-code-registry.service';
 import { StandardCrudService } from './standard-crud.service';
+import { StandardImportService } from './standard-import.service';
 import { StandardInternalIdSyncService } from './standard-internal-id-sync.service';
 import { StandardRequestService } from './standard-request.service';
 import { StandardTagCatalogService } from './standard-tag-catalog.service';
@@ -119,7 +122,10 @@ function servicesFor(user: typeof manager) {
   };
   const cache = { getAllStandardsFromCache: () => [], _mergeAndSave: () => {}, invalidateExpiryAlertCache: () => {} };
   const values = new Map<unknown, unknown>([
-    [FirebaseService, { db, APP_ID, updateMetadata: async () => {} }],
+    [FirebaseService, {
+      db, APP_ID, updateMetadata: async () => {},
+      getMetadataUpdateOp: () => ({ ref: doc(db, `${BASE}/system/metadata`), data: { standards: serverTimestamp() } }),
+    }],
     [AuthService, auth],
     [ToastService, { show: () => {} }],
     [StandardCacheService, cache],
@@ -127,6 +133,7 @@ function servicesFor(user: typeof manager) {
     [FirestoreReadMonitor, { record: () => {} }],
     [StandardTagCatalogService, {}],
     [DeltaSyncService, { getSingletonStatus: () => null }],
+    [ProgressService, new Proxy({}, { get: () => () => {} })],
   ]);
   const create = <T>(type: new () => T): T => {
     const injector = Injector.create({
@@ -148,6 +155,7 @@ function servicesFor(user: typeof manager) {
   return {
     registry, crud, requests,
     usage: create(StandardUsageService),
+    imports: create(StandardImportService),
     sync: create(StandardInternalIdSyncService),
   };
 }
@@ -412,6 +420,27 @@ test('sync does not attach a legacy code reference to the new lot when the old l
   });
   const report = await servicesFor(manager).sync.scan();
   assert.deepEqual(report.safeChanges.filter(change => change.documentId === 'use-ambiguous'), []);
+});
+
+// Known defect: saveImportedData() matches by code before checking expiry, so the
+// AUTO_EXPIRED_REUSE branch is unreachable for a registered expired owner and the
+// old lot is overwritten. Remove `todo` together with the fix.
+test('importing a new lot over an expired owner keeps the old physical record intact', {
+  todo: 'import turns the row into UPDATE_SAFE on the expired record instead of reissuing the code',
+}, async () => {
+  const { crud, imports } = servicesFor(manager);
+  await crud.addStandard(standard('expired', 'BA04', { expiry_date: '2020-01-01' }));
+  const parsed = standard('imported', 'BA04');
+  await imports.saveImportedData([{
+    raw: {}, parsed, logs: [], isValid: true, mode: 'CREATE',
+    presentFields: ['name', 'lot_number', 'expiry_date', 'internal_id'],
+  }]);
+
+  const state = await dump();
+  assert.equal(state['reference_standards/expired']['lot_number'], 'LOT-expired');
+  assert.equal(state['reference_standards/expired']['lifecycle_status'], 'RELEASED');
+  assert.equal(state['reference_standards/imported']['lot_number'], 'LOT-imported');
+  assert.equal(state['standard_code_registry/BA04']['currentStandardId'], 'imported');
 });
 
 // ─── Sync: dry-run / apply / idempotency / conflict ─────────────────────────

@@ -88,3 +88,4 @@
 - [x] Lịch sử: tồn kho, phiếu mượn, nhật ký và sự kiện mã của lọ cũ không đổi khi lọ mới dùng lại mã.
 - [x] Đồng bộ: dry-run không ghi dữ liệu nghiệp vụ, apply ghi đúng danh sách kèm audit, chạy lại không ghi thêm, xung đột được giữ nguyên, tiếp tục được sau khi đứt giữa hai đợt.
 - [ ] Lỗi đã tái hiện, chưa sửa (test đánh dấu `todo`): khi lọ cũ đã trả mã và bị ẩn, tham chiếu kiểu cũ lưu bằng mã (`standardId = "BA03"`) bị coi là khớp duy nhất với lọ mới, nên đồng bộ đề xuất gắn nhật ký/phiếu của lọ cũ sang lọ mới. Vị trí: `inspectReferenceSnapshot()` trong `standard-internal-id-sync.service.ts`.
+- [ ] Lỗi đã tái hiện, chưa sửa (test đánh dấu `todo`): nhập Excel một lọ mới dùng mã của lọ đã hết HSD nhưng chưa trả mã sẽ ghi đè hồ sơ lọ cũ thay vì đóng vòng đời cũ và tạo hồ sơ mới, trái với mục "Import chuẩn áp dụng cùng quy tắc mã và tái cấp" ở trên. Vị trí: `saveImportedData()` trong `standard-import.service.ts`.
