@@ -1,9 +1,11 @@
 import type { VercelRequest, VercelResponse } from '../vercel-types.js';
 import { authorizeQcSpikeRequest, type QcSpikeAuthSession } from './auth.js';
+import { sendFirestoreQuotaError } from '../firestore-quota.js';
 import { gunzipVerifiedJson, MAX_COMPRESSED_SHARD, MAX_MANIFEST_BYTES, manifestReferencedFileIds, verifyManifestBytes, type ArchiveManifestV2, type RevisionEntry } from './manifest.js';
 import {
   DriveQcArchiveStore,
   InMemoryQcArchiveBlobStore,
+  QcArchiveStorageError,
   getQcSpikeDriveAccessToken,
   getQcSpikeDriveOAuthStatus,
   qcSpikeDriveFolderId,
@@ -78,20 +80,30 @@ async function resolveBlobStore(session: QcSpikeAuthSession, deps?: QcSpikeApiDe
 }
 
 async function readArchiveFlags(session: QcSpikeAuthSession): Promise<{ capture: boolean; read: boolean; canaryUids: string[] }> {
-  try {
-    const snap = await session.db.doc(`artifacts/${session.appId}/config/system`).get();
-    const data = snap.exists ? ((snap.data() || {}) as Record<string, unknown>) : {};
-    const canaryUids = Array.isArray(data['qcSpikeArchiveCanaryUids'])
-      ? data['qcSpikeArchiveCanaryUids'].filter((u): u is string => typeof u === 'string' && !!u.trim())
-      : [];
-    return {
-      capture: data['qcSpikeArchiveCapture'] === true,
-      read: data['qcSpikeArchiveRead'] === true,
-      canaryUids,
-    };
-  } catch {
-    return { capture: false, read: false, canaryUids: [] };
+  // Must not fall back to "off" on a failed read: `config` merges these values
+  // back, so a guess here would switch a live flag off and drop its canary list.
+  const snap = await session.db.doc(`artifacts/${session.appId}/config/system`).get();
+  const data = snap.exists ? ((snap.data() || {}) as Record<string, unknown>) : {};
+  const canaryUids = Array.isArray(data['qcSpikeArchiveCanaryUids'])
+    ? data['qcSpikeArchiveCanaryUids'].filter((u): u is string => typeof u === 'string' && !!u.trim())
+    : [];
+  return {
+    capture: data['qcSpikeArchiveCapture'] === true,
+    read: data['qcSpikeArchiveRead'] === true,
+    canaryUids,
+  };
+}
+
+/** Never answers 401/403/404: clients drop their local archive or session on those. */
+function sendQcSpikeFailure(res: VercelResponse, error: unknown): unknown {
+  console.error('[QcSpike] Request failed:', error instanceof Error ? error.message : error);
+  if (sendFirestoreQuotaError(res, error)) return;
+  if (error instanceof QcArchiveStorageError) {
+    return res.status(503).json(error.code === 'AUTH'
+      ? { error: 'Kho QC Spike chưa kết nối được Google Drive. Quản trị viên cần kiểm tra kết nối.', code: 'QC_DRIVE_AUTH' }
+      : { error: 'Máy chủ chưa đọc được tệp kho QC Spike trên Google Drive.', code: 'QC_DRIVE_UNAVAILABLE' });
   }
+  return res.status(500).json({ error: 'Máy chủ chưa xử lý được yêu cầu kho QC Spike.', code: 'QC_INTERNAL' });
 }
 
 export function createQcSpikeRouter(deps: QcSpikeApiDeps = {}): QcSpikeHttpHandler {
@@ -111,7 +123,15 @@ export function createQcSpikeRouter(deps: QcSpikeApiDeps = {}): QcSpikeHttpHandl
     return true;
   }
 
-  return async function qcSpikeHandler(req: VercelRequest, res: VercelResponse): Promise<unknown> {
+  return async function guardedQcSpikeHandler(req, res) {
+    try {
+      return await qcSpikeHandler(req, res);
+    } catch (error) {
+      return sendQcSpikeFailure(res, error);
+    }
+  };
+
+  async function qcSpikeHandler(req: VercelRequest, res: VercelResponse): Promise<unknown> {
     // Reject tokens passed via query string (Section 7 security requirement).
     if (req.query?.['token'] || req.query?.['access_token'] || req.query?.['idToken']) {
       setPrivateNoStoreHeaders(res, 'GET,POST,OPTIONS');
@@ -378,7 +398,7 @@ export function createQcSpikeRouter(deps: QcSpikeApiDeps = {}): QcSpikeHttpHandl
         return res.status(404).json({ error: 'QC Spike operation không hợp lệ.' });
       }
     }
-  };
+  }
 }
 
 export const qcSpikeRouter = createQcSpikeRouter();

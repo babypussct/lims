@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from './_lib/vercel-types.js';
 import { getFirestore } from 'firebase-admin/firestore';
 import { initializeFirebaseAdminIfNeeded } from './_lib/firebase-admin.js';
+import { sendFirestoreQuotaError } from './_lib/firestore-quota.js';
 import {
   NOTIFICATION_CLEANUP_BATCH_SIZE,
   NOTIFICATION_CLEANUP_MAX_DOCS_PER_RUN,
@@ -71,6 +72,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     });
   } catch (error: any) {
     console.error('[NotificationRetention] Cleanup failed:', error?.message || error);
+    if (sendFirestoreQuotaError(res, error)) return;
     return res.status(500).json({ error: 'Notification retention cleanup failed.' });
   }
 }

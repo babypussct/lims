@@ -66,6 +66,10 @@ const WORKER_MESSAGES: Record<string, string> = {
 };
 const PERMISSION_SCOPE = 'sop_workspace';
 
+export function serverReason(error: unknown): string {
+  return error instanceof QcSpikeArchiveHttpError ? error.reason : '';
+}
+
 @Injectable({ providedIn: 'root' })
 export class QcSpikeSyncService {
   private readonly auth = inject(AuthService);
@@ -291,8 +295,8 @@ export class QcSpikeSyncService {
         error instanceof Error && error.message === 'ARCHIVE_STORAGE_QUOTA'
           ? 'Bộ nhớ trình duyệt đầy. Đã giữ nguyên kho chung trên máy chủ.'
           : (local
-            ? 'Không kết nối được kho chung; đang hiển thị phiên bản cục bộ gần nhất.'
-            : 'Không tải được kho lịch sử QC Spike. Vui lòng thử lại sau.'),
+            ? `${serverReason(error) || 'Không kết nối được kho chung.'} Đang hiển thị phiên bản cục bộ gần nhất.`
+            : serverReason(error) || 'Không tải được kho lịch sử QC Spike. Vui lòng thử lại sau.'),
       );
     } finally {
       this.syncBusy.set(false);
@@ -326,8 +330,8 @@ export class QcSpikeSyncService {
     if (this.canAdminSync()) {
       try {
         worker = WORKER_MESSAGES[String((await this.client.triggerSync(50))['status'])] ?? '';
-      } catch {
-        worker = 'Máy chủ chưa đồng bộ được kho, dữ liệu chờ vẫn được giữ lại.';
+      } catch (error) {
+        worker = `${serverReason(error) || 'Máy chủ chưa đồng bộ được kho.'} Dữ liệu chờ vẫn được giữ lại.`;
       }
     }
     await this.loadAndRefresh(true);

@@ -1,13 +1,14 @@
 {
-  "title": "Báo cáo quản trị nhẹ hơn và chỉ rõ phiếu thiếu số liệu kho",
+  "title": "Báo đúng nguyên nhân khi hệ thống hết hạn mức trong ngày",
   "highlights": [
-    "Mở và xuất Báo cáo quản trị nhiều lần không còn tải lại toàn bộ nhật ký, giúp hệ thống ít bị hết lượt đọc trong ngày."
+    "Khi hệ thống hết hạn mức dữ liệu trong ngày, thông báo nêu rõ nguyên nhân và giờ dùng lại được, thay vì báo lỗi chung chung."
   ],
   "features": [],
   "improvements": [
-    "Khi báo cáo nhập - xuất - tồn thiếu số liệu, thông báo nêu rõ mã phiếu, ngày duyệt và SOP cần kiểm tra."
+    "Trang Theo dõi QC Spike nói rõ lỗi do hết hạn mức hay do kết nối Google Drive."
   ],
   "fixes": [
-    "Duyệt yêu cầu không có phiếu pha chế vẫn ghi đủ lượng hóa chất đã trừ kho vào nhật ký, để báo cáo nhập - xuất - tồn tính được."
+    "Hết hạn mức không còn bị báo nhầm là hết phiên đăng nhập khi sao lưu hoặc xem tệp Google Drive.",
+    "Lưu cấu hình kho QC Spike lúc máy chủ không đọc được dữ liệu sẽ dừng lại, không làm tắt nhầm chức năng đang bật."
   ]
 }

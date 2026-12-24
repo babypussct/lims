@@ -869,7 +869,9 @@ export class LoginComponent implements OnInit, OnDestroy {
           });
 
           if (!createRes.ok) {
-              throw new Error(`Không thể tạo phiên đăng nhập (mã lỗi ${createRes.status}).`);
+              const failure = await createRes.json().catch(() => null);
+              const quota = failure?.code === 'FIRESTORE_QUOTA_EXHAUSTED' && typeof failure.error === 'string';
+              throw Object.assign(new Error(`Không thể tạo phiên đăng nhập (mã lỗi ${createRes.status}).`), { userMessage: quota ? failure.error : '' });
           }
 
           const { sessionId, nonce, pollToken, expiresAt } = await createRes.json();
@@ -952,7 +954,7 @@ export class LoginComponent implements OnInit, OnDestroy {
       } catch (e: any) {
           if (generation !== this.qrGeneration) return;
           console.error('[QR generateSession] Error:', e);
-          this.qrError.set('Không thể tạo phiên kết nối. Vui lòng thử lại.');
+          this.qrError.set(e?.userMessage || 'Không thể tạo phiên kết nối. Vui lòng thử lại.');
           this.qrStatus.set('error');
       }
   }

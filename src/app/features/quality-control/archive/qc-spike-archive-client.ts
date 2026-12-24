@@ -28,9 +28,16 @@ export interface QcSpikeRevisionsResponse {
 }
 
 export class QcSpikeArchiveHttpError extends Error {
-  constructor(message: string, readonly status: number) {
+  /** `reason` is the server's explanation, set only for failures it could name. */
+  constructor(message: string, readonly status: number, readonly reason = '') {
     super(message);
   }
+}
+
+async function httpError(res: Response, message: string): Promise<QcSpikeArchiveHttpError> {
+  const body = await res.json().catch(() => null) as { error?: unknown; code?: unknown } | null;
+  const named = typeof body?.code === 'string' && typeof body.error === 'string';
+  return new QcSpikeArchiveHttpError(`${message} (${res.status})`, res.status, named ? body.error as string : '');
 }
 
 /**
@@ -61,7 +68,7 @@ export class QcSpikeArchiveClient implements IncrementalArchiveTransport {
       cache: 'no-store',
       headers: await this.authHeaders({ Accept: 'application/json' }),
     });
-    if (!res.ok) throw new QcSpikeArchiveHttpError(`Không đọc được trạng thái kho QC (${res.status})`, res.status);
+    if (!res.ok) throw await httpError(res, 'Không đọc được trạng thái kho QC');
     return (await res.json()) as QcSpikeApiStatus;
   }
 
@@ -78,7 +85,7 @@ export class QcSpikeArchiveClient implements IncrementalArchiveTransport {
     });
     const nextEtag = res.headers.get('etag');
     if (res.status === 304) return { notModified: true, etag: nextEtag ?? etag ?? null };
-    if (!res.ok) throw new QcSpikeArchiveHttpError(`Không đọc được manifest pointer (${res.status})`, res.status);
+    if (!res.ok) throw await httpError(res, 'Không đọc được manifest pointer');
     const data = (await res.json()) as { pointer: ArchivePointer };
     return { notModified: false, pointer: data.pointer, etag: nextEtag };
   }
@@ -93,7 +100,7 @@ export class QcSpikeArchiveClient implements IncrementalArchiveTransport {
       cache: 'no-store',
       headers: await this.authHeaders(),
     });
-    if (!res.ok) throw new QcSpikeArchiveHttpError(`Không tải được tệp kho QC (${res.status})`, res.status);
+    if (!res.ok) throw await httpError(res, 'Không tải được tệp kho QC');
     const buf = await res.arrayBuffer();
     return new Uint8Array(buf);
   }
@@ -104,7 +111,7 @@ export class QcSpikeArchiveClient implements IncrementalArchiveTransport {
       cache: 'no-store',
       headers: await this.authHeaders({ Accept: 'application/json' }),
     });
-    if (!res.ok) throw new QcSpikeArchiveHttpError(`Không đọc được lịch sử phiên bản (${res.status})`, res.status);
+    if (!res.ok) throw await httpError(res, 'Không đọc được lịch sử phiên bản');
     return (await res.json()) as QcSpikeRevisionsResponse;
   }
 
@@ -115,7 +122,7 @@ export class QcSpikeArchiveClient implements IncrementalArchiveTransport {
       headers: await this.authHeaders({ 'Content-Type': 'application/json', Accept: 'application/json' }),
       body: JSON.stringify({ maxBatchSize }),
     });
-    if (!res.ok) throw new QcSpikeArchiveHttpError(`Đồng bộ thất bại (${res.status})`, res.status);
+    if (!res.ok) throw await httpError(res, 'Đồng bộ thất bại');
     return (await res.json()) as Record<string, unknown>;
   }
 
@@ -126,7 +133,7 @@ export class QcSpikeArchiveClient implements IncrementalArchiveTransport {
       headers: await this.authHeaders({ 'Content-Type': 'application/json', Accept: 'application/json' }),
       body: JSON.stringify({ partition, maxDocs }),
     });
-    if (!res.ok) throw new QcSpikeArchiveHttpError(`Đối chiếu nguồn thất bại (${res.status})`, res.status);
+    if (!res.ok) throw await httpError(res, 'Đối chiếu nguồn thất bại');
     return (await res.json()) as Record<string, unknown>;
   }
 

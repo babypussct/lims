@@ -2,6 +2,7 @@ import '@angular/compiler';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { signal } from '@angular/core';
+import { QcSpikeArchiveClient } from './qc-spike-archive-client';
 import { QcSpikeSyncService } from './qc-spike-sync.service';
 
 function service(manager: boolean, worker: () => Promise<Record<string, unknown>>, view = 'READY') {
@@ -53,4 +54,17 @@ test('a forced refresh waits for the running one instead of racing its activatio
   };
   await Promise.all([target.loadAndRefresh(), target.loadAndRefresh(), target.loadAndRefresh(true)]);
   assert.equal(most, 1);
+});
+
+test('a failure the server can name is shown with its reason', async () => {
+  const reason = 'Firestore đã hết hạn mức sử dụng nên máy chủ chưa đọc được dữ liệu.';
+  const client = new QcSpikeArchiveClient(async () => 'token', '/api/qc-spike', async () => new Response(
+    JSON.stringify({ error: reason, code: 'FIRESTORE_QUOTA_EXHAUSTED' }), { status: 429 },
+  ));
+  const { target } = service(true, () => client.triggerSync(50), 'STALE');
+  const message = await target.triggerManualSync();
+  assert.ok(message.startsWith(`${reason} Dữ liệu chờ vẫn được giữ lại.`));
+
+  const unnamed = new QcSpikeArchiveClient(async () => 'token', '/api/qc-spike', async () => new Response('<html>', { status: 502 }));
+  await assert.rejects(unnamed.status(), { status: 502, reason: '' });
 });

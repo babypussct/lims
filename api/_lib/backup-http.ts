@@ -1,3 +1,4 @@
+import { sendFirestoreQuotaError } from './firestore-quota.js';
 import type { VercelRequest, VercelResponse } from './vercel-types.js';
 import {
   configuredBackupAppId,
@@ -168,6 +169,7 @@ export async function backupStatusHandler(req: VercelRequest, res: VercelRespons
     });
   } catch (error) {
     console.error('[BackupStatus] Failed:', error instanceof Error ? error.message : error);
+    if (sendFirestoreQuotaError(res, error)) return;
     return res.status(500).json({ error: 'Không thể đọc trạng thái backup.' });
   }
 }
@@ -246,6 +248,7 @@ export async function backupListHandler(req: VercelRequest, res: VercelResponse)
     });
   } catch (error) {
     console.error('[BackupList] Failed:', error instanceof Error ? error.message : error);
+    if (sendFirestoreQuotaError(res, error)) return;
     return res.status(500).json({ error: error instanceof Error ? error.message : 'Không thể đọc danh sách backup.' });
   }
 }
@@ -424,6 +427,7 @@ export async function backupCreateHandler(req: VercelRequest, res: VercelRespons
     });
   } catch (error) {
     console.error('[BackupCreate] Failed:', error instanceof Error ? error.message : error);
+    if (sendFirestoreQuotaError(res, error)) return;
     if (error instanceof Error && error.message === 'BACKUP_SESSION_BUSY') {
       return res.status(409).json({ error: 'Backup session đang được một request khác xử lý; hãy tiếp tục sau ít giây.', retryAfterMs: 3000 });
     }
@@ -446,6 +450,7 @@ export async function backupInspectHandler(req: VercelRequest, res: VercelRespon
     return res.status(200).json(loaded);
   } catch (error) {
     console.error('[BackupInspect] Failed:', error instanceof Error ? error.message : error);
+    if (sendFirestoreQuotaError(res, error)) return;
     return res.status(422).json({ error: error instanceof Error ? error.message : 'Không thể đọc manifest backup.' });
   }
 }
@@ -550,6 +555,7 @@ export async function backupVerifyHandler(req: VercelRequest, res: VercelRespons
     return res.status(result.verified ? 200 : 422).json({ success: result.verified, done: true, auditLogged, ...result, warnings });
   } catch (error) {
     console.error('[BackupVerify] Failed:', error instanceof Error ? error.message : error);
+    if (sendFirestoreQuotaError(res, error)) return;
     return res.status(422).json({ success: false, error: error instanceof Error ? error.message : 'Backup không hợp lệ.' });
   }
 }
@@ -630,6 +636,7 @@ export async function backupRestoreHandler(req: VercelRequest, res: VercelRespon
     return res.status(success ? 200 : 422).json({ success, auditLogged, report });
   } catch (error) {
     console.error('[BackupRestore] Failed:', error instanceof Error ? error.message : error);
+    if (sendFirestoreQuotaError(res, error)) return;
     return res.status(422).json({ success: false, error: error instanceof Error ? error.message : 'Restore không hoàn tất.' });
   }
 }

@@ -5,7 +5,7 @@ import { Request } from '../../core/models/request.model';
 import { RequestHistoryPageService } from '../../core/services/request-history-page.service';
 import { SpikeReaderService } from './adapters/spike-reader.service';
 import { QcSpikeArchiveFlagsService } from './archive/qc-spike-archive-flags.service';
-import { QcSpikeSyncService, type ArchiveUiStatus } from './archive/qc-spike-sync.service';
+import { QcSpikeSyncService, serverReason, type ArchiveUiStatus } from './archive/qc-spike-sync.service';
 import { exportQcSpikeCsv, exportQcSpikeXlsx } from './archive/qc-spike-export';
 import type { RevisionEntry } from './archive/qc-spike-manifest';
 
@@ -374,8 +374,8 @@ export class SpikeMonitorComponent {
     try {
       const res = await this.archiveSync.triggerAdminReconcile('all');
       this.message.set(`Đã đối chiếu nguồn: ${String(res['status'] ?? 'OK')} (drift: ${String(res['driftCount'] ?? 0)}).`);
-    } catch {
-      this.message.set('Không thực hiện được đối chiếu nguồn.');
+    } catch (error) {
+      this.message.set(`Không thực hiện được đối chiếu nguồn. ${serverReason(error)}`.trim());
     }
   }
 

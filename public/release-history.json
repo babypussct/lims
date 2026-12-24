@@ -1,5 +1,22 @@
 [
   {
+    "version": "v26.12.25-b01",
+    "date": "25/12/2026",
+    "title": "Báo đúng nguyên nhân khi hệ thống hết hạn mức trong ngày",
+    "highlights": [
+      "Khi hệ thống hết hạn mức dữ liệu trong ngày, thông báo nêu rõ nguyên nhân và giờ dùng lại được, thay vì báo lỗi chung chung."
+    ],
+    "features": [],
+    "improvements": [
+      "Trang Theo dõi QC Spike nói rõ lỗi do hết hạn mức hay do kết nối Google Drive."
+    ],
+    "fixes": [
+      "Hết hạn mức không còn bị báo nhầm là hết phiên đăng nhập khi sao lưu hoặc xem tệp Google Drive.",
+      "Lưu cấu hình kho QC Spike lúc máy chủ không đọc được dữ liệu sẽ dừng lại, không làm tắt nhầm chức năng đang bật."
+    ],
+    "releaseOrder": 26122500001
+  },
+  {
     "version": "v26.12.24-b04",
     "date": "24/12/2026",
     "title": "Báo cáo quản trị nhẹ hơn và chỉ rõ phiếu thiếu số liệu kho",

@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from '../vercel-types.js';
 import { getFirestore } from 'firebase-admin/firestore';
 import { initializeFirebaseAdminIfNeeded } from '../firebase-admin.js';
+import { sendFirestoreQuotaError } from '../firestore-quota.js';
 import { enforceQrRateLimit, isValidQrSessionId, QrRateLimitError } from '../qr-rate-limit.js';
 import { readQrPollTokenHeader, verifyQrPollTokenHash } from '../qr-session-auth.js';
 
@@ -47,6 +48,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(429).json({ error: 'Too many QR cancellation requests. Please retry later.' });
     }
     console.error('[QR Cancel] Error:', err);
+    if (sendFirestoreQuotaError(res, err)) return;
     return res.status(500).json({ error: 'Internal server error' });
   }
 }

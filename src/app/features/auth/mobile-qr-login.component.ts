@@ -167,7 +167,8 @@ export class MobileQrLoginComponent implements OnInit {
 
           if (!response.ok) {
               const err = await response.json().catch(() => ({ error: 'Lỗi không xác định' }));
-              throw new Error(err.error || `HTTP ${response.status}`);
+              const quota = err.code === 'FIRESTORE_QUOTA_EXHAUSTED' && typeof err.error === 'string';
+              throw Object.assign(new Error(err.error || `HTTP ${response.status}`), { userMessage: quota ? err.error : '' });
           }
 
           this.toast.show('Đã xác nhận đăng nhập thành công!', 'success');
@@ -176,7 +177,7 @@ export class MobileQrLoginComponent implements OnInit {
           console.error('[QR Approve] Error:', e);
           const msg = e?.message?.includes('expired')
               ? 'Mã QR đã hết hạn. Vui lòng quét lại mã mới.'
-              : 'Lỗi kết nối. Vui lòng thử lại.';
+              : e?.userMessage || 'Lỗi kết nối. Vui lòng thử lại.';
           this.toast.show(msg, 'error');
           this.scanData.set(null);
           this.isProcessing.set(false);

@@ -112,8 +112,10 @@ export async function getQcSpikeDriveOAuthStatus(
   if (process.env['LIMS_QC_SPIKE_DRIVE_REFRESH_TOKEN']?.trim()) {
     return { configured: true, source: 'env' };
   }
+  // A failed read must surface: answering "not connected" would ask the
+  // administrator to reconnect a Drive account that is still connected.
+  const snap = await db.doc(`artifacts/${appId}/qc_spike_sync/${QC_SPIKE_OAUTH_DOC_ID}`).get();
   try {
-    const snap = await db.doc(`artifacts/${appId}/qc_spike_sync/${QC_SPIKE_OAUTH_DOC_ID}`).get();
     if (!snap.exists) return { configured: false, source: 'none' };
     const data = snap.data() as Record<string, unknown> | undefined;
     const encrypted = typeof data?.['encryptedPayload'] === 'string' ? data['encryptedPayload'] : '';

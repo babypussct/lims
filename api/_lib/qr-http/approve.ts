@@ -9,6 +9,7 @@ import type { VercelRequest, VercelResponse } from '../vercel-types.js';
 import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { initializeFirebaseAdminIfNeeded } from '../firebase-admin.js';
+import { sendFirestoreQuotaError } from '../firestore-quota.js';
 import { isValidQrSessionId } from '../qr-rate-limit.js';
 
 const APP_ID = process.env['VITE_APP_ID'] || process.env['APP_ID'] || 'lims-cloud-fixed';
@@ -67,6 +68,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(200).json({ ok: true });
   } catch (err: any) {
     console.error('[QR Approve] Unexpected error:', err);
+    if (sendFirestoreQuotaError(res, err)) return;
     return res.status(500).json({ error: 'Internal server error' });
   }
 }
