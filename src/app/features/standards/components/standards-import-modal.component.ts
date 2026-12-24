@@ -62,6 +62,9 @@ import { AppModalShellComponent } from '../../../shared/components/ui/modal-shel
                                             <span class="font-bold text-emerald-600 dark:text-emerald-400">
                                                 {{item.mode === 'UPDATE_SAFE' ? 'Cập nhật an toàn' : 'Tạo mới'}}
                                             </span>
+                                            @for (warning of item.warnings || []; track $index) {
+                                                <p class="mt-1 text-amber-700 dark:text-amber-400">{{warning}}</p>
+                                            }
                                         } @else {
                                             <span class="font-bold text-red-600 dark:text-red-400">{{item.errorMessage || 'Dữ liệu không hợp lệ'}}</span>
                                         }
@@ -96,7 +99,7 @@ export class StandardsImportDataModalComponent {
   invalidCount() { return this.data().length - this.validCount(); }
   previewRows() {
     return [...this.data()]
-      .sort((a, b) => Number(a.isValid) - Number(b.isValid))
+      .sort((a, b) => Number(a.isValid) - Number(b.isValid) || (b.warnings?.length || 0) - (a.warnings?.length || 0))
       .slice(0, 10);
   }
   onCancel() { this.cancel.emit(); }

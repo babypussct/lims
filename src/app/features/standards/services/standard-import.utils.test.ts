@@ -295,3 +295,25 @@ test('canonical export headers round-trip unambiguously through the import parse
   assert.equal(item.parsed.current_amount, 80);
   assert.equal(item.parsed.expiry_date, '2027-12-31');
 });
+
+test('previews another lot over an expired idle code holder as a new record', () => {
+  const owner: ReferenceStandard = {
+    id: 'old-lot', name: 'Aldrin', internal_id: 'AB48', lot_number: 'LOT-1', expiry_date: '2020-01-01',
+    initial_amount: 5, current_amount: 4, unit: 'mg', status: 'AVAILABLE',
+  };
+  const preview = (row: Record<string, unknown>, existing: ReferenceStandard = owner) => parse([{
+    'Tên chuẩn': 'Aldrin', 'Khối lượng chai': '5 mg', 'Số nhận diện': 'AB48', ...row,
+  }], [existing])[0];
+
+  const replacement = preview({ 'Số lô': 'LOT-2' });
+  assert.equal(replacement.mode, 'CREATE');
+  assert.equal(replacement.isValid, true);
+  assert.notEqual(replacement.parsed.id, 'old-lot');
+  assert.equal(replacement.warnings?.some(warning => /LOT-1.*hết hạn.*LOT-2/.test(warning)), true);
+
+  assert.equal(preview({ 'Số lô': ' lot-1 ' }).mode, 'UPDATE_SAFE');
+  assert.equal(preview({}).mode, 'UPDATE_SAFE');
+  assert.equal(preview({ 'Số lô': 'LOT-2' }, { ...owner, expiry_date: '2099-01-01' }).mode, 'UPDATE_SAFE');
+  assert.equal(preview({ 'Số lô': 'LOT-2' }, { ...owner, status: 'IN_USE' }).mode, 'UPDATE_SAFE');
+  assert.equal(preview({ 'Số lô': 'LOT-2' }, { ...owner, has_pending_request: true }).mode, 'UPDATE_SAFE');
+});
