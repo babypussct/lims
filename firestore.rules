@@ -1793,7 +1793,8 @@ service cloud.firestore {
               (exists(itemPath) && (
                 (data.actionType == 'IMPORT' && data.amountChange > 0) ||
                 (data.actionType == 'EXPORT' && data.amountChange < 0) ||
-                data.actionType == 'ADJUST'
+                data.actionType == 'ADJUST' ||
+                (data.actionType == 'RECONCILE' && data.amountChange == 0 && isManager(appId))
               ))
             );
         }
@@ -1814,9 +1815,38 @@ service cloud.firestore {
             validInventoryHistoryDelta(data);
         }
 
+        // Batch workflows touch many items per commit, so checking each parent
+        // would exceed the 20 document reads allowed per transaction. These
+        // entries are tied to the batch written by the same commit instead; the
+        // stock card still verifies every balance before it can be printed.
+        function validWorkflowHistoryCreate(data) {
+          return data.keys().hasOnly([
+              'timestamp', 'lastUpdated', 'actionType', 'amountChange', 'stockAfter',
+              'reference', 'user', 'requestId'
+            ]) &&
+            data.timestamp == request.time &&
+            data.lastUpdated == request.time &&
+            data.amountChange is number &&
+            (
+              (data.actionType == 'SOP_DEDUCT' && data.amountChange < 0) ||
+              (data.actionType == 'SOP_RETURN' && data.amountChange > 0)
+            ) &&
+            validInventoryStock(data.stockAfter) &&
+            data.reference is string && data.reference.size() <= 5000 &&
+            isCurrentActorName(appId, data.user) &&
+            data.requestId is string && data.requestId.matches('[^/]+') &&
+            getAfter(/databases/$(database)/documents/artifacts/$(appId)/requests/$(data.requestId))
+              .data.lastUpdated == request.time;
+        }
+
         allow read: if hasPermission(appId, 'inventory_view');
-        allow create: if hasPermission(appId, 'inventory_edit') &&
-          validInventoryHistoryCreate(request.resource.data);
+        allow create: if (
+            hasPermission(appId, 'inventory_edit') &&
+            validInventoryHistoryCreate(request.resource.data)
+          ) || (
+            canApproveSop(appId) &&
+            validWorkflowHistoryCreate(request.resource.data)
+          );
         allow update, delete: if false;
       }
     }

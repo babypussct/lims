@@ -14,7 +14,7 @@ test('inventory low-stock alert fires only when crossing from healthy to low sto
 test('inventory writers persist and dispatch canonical low-stock transitions', () => {
   const source = readFileSync('src/app/features/inventory/inventory.service.ts', 'utf8');
   assert.match(source, /action:\s*'INVENTORY_LOW_STOCK'/);
-  assert.match(source, /crossedInventoryLowStockThreshold\(oldStock, item\.stock, lowStockThreshold\)/);
+  assert.match(source, /crossedInventoryLowStockThreshold\(previousStock, committedStock, lowStockThreshold\)/);
   assert.match(source, /crossedInventoryLowStockThreshold\(freshStock, newStock, threshold\)/);
   assert.match(source, /dispatchActivityProjectionIfEnabled\(lowStockActivityRef\.id\)/);
   assert.match(source, /dispatchActivityProjectionIfEnabled\(globalLogRef\.id\)/);

@@ -24,6 +24,9 @@ export interface InventoryPage {
   hasMore: boolean;
 }
 
+/** The balance changed after the edit form was opened; saving it would overwrite that change. */
+export const INVENTORY_STOCK_CHANGED = 'INVENTORY_STOCK_CHANGED';
+
 @Injectable({ providedIn: 'root' })
 export class InventoryService {
   private fb = inject(FirebaseService);
@@ -320,12 +323,34 @@ export class InventoryService {
     const globalLogRef = this.activityEvents.createRef();
     const lowStockActivityRef = this.activityEvents.createRef();
     const lowStockThreshold = resolveInventoryLowStockThreshold(item.threshold);
-    const crossedLowStockThreshold = !isNew
-      && crossedInventoryLowStockThreshold(oldStock, item.stock, lowStockThreshold);
+    let crossedLowStockThreshold = false;
+    let previousStock = oldStock;
+    let committedStock: number = item.stock;
+    // Normalizing the unit (L -> ml) rescales the balance even when nobody typed a new one.
+    const changesStock = isNew || itemData.stock !== oldStock || item.stock !== itemData.stock;
     
     await runTransaction(this.fb.db, async (transaction) => {
         // A. Inventory Write
-        transaction.set(invRef, { ...item, lastUpdated: serverTimestamp() }, { merge: true });
+        if (isNew) {
+            transaction.set(invRef, { ...item, lastUpdated: serverTimestamp() }, { merge: true });
+        } else {
+            const snapshot = await transaction.get(invRef);
+            if (!snapshot.exists()) throw new Error(`Không tìm thấy vật tư "${item.id}".`);
+            previousStock = Number(snapshot.data()['stock'] || 0);
+            if (changesStock && Math.abs(previousStock - Number(oldStock || 0)) > 1e-6) {
+                throw new Error(INVENTORY_STOCK_CHANGED);
+            }
+            // The form holds the balance from when it was opened. Unless the user
+            // changed it, leave the stored value alone: a batch may have been
+            // approved in the meantime.
+            const { stock, ...info } = item;
+            committedStock = changesStock ? stock : previousStock;
+            transaction.set(invRef, {
+                ...info, ...(changesStock ? { stock } : {}), lastUpdated: serverTimestamp()
+            }, { merge: true });
+        }
+        crossedLowStockThreshold = !isNew
+          && crossedInventoryLowStockThreshold(previousStock, committedStock, lowStockThreshold);
         
         // B. Item History
         if (isNew) {
@@ -340,14 +365,14 @@ export class InventoryService {
                 user: currentUser
             };
             transaction.set(historyRef, historyEntry);
-        } else if (item.stock !== oldStock) {
+        } else if (committedStock !== previousStock) {
             const historyRef = doc(collection(this.fb.db, 'artifacts', this.fb.APP_ID, 'inventory', item.id, 'history'));
             const historyEntry: StockHistoryItem = {
                 timestamp: serverTimestamp(),
                 lastUpdated: serverTimestamp(),
-                actionType: item.stock > oldStock ? 'IMPORT' : 'EXPORT',
-                amountChange: item.stock - oldStock,
-                stockAfter: item.stock,
+                actionType: committedStock > previousStock ? 'IMPORT' : 'EXPORT',
+                amountChange: committedStock - previousStock,
+                stockAfter: committedStock,
                 reference: reason || 'Cập nhật thông tin & tồn kho',
                 user: currentUser
             };
@@ -358,7 +383,7 @@ export class InventoryService {
         const action = isNew ? 'CREATE_ITEM' : 'UPDATE_INFO';
         const details = isNew 
             ? `Tạo mới: ${item.id} (${item.stock}${item.unit})`
-            : (item.stock !== oldStock ? `Cập nhật: ${item.id} (Tồn kho: ${oldStock} -> ${item.stock})` : `Cập nhật: ${item.id}`);
+            : (committedStock !== previousStock ? `Cập nhật: ${item.id} (Tồn kho: ${previousStock} -> ${committedStock})` : `Cập nhật: ${item.id}`);
             
         const activityEvent = this.activityEvents.build({
             eventId: globalLogRef.id,
@@ -368,15 +393,15 @@ export class InventoryService {
             targetId: item.id,
             targetName: item.id,
             metadata: {
-              oldValue: isNew ? undefined : oldStock,
-              newValue: item.stock,
+              oldValue: isNew ? undefined : previousStock,
+              newValue: committedStock,
               unit: item.unit,
               reason
             },
             legacyFields: {
               reason,
-              ...((isNew || item.stock !== oldStock) ? {
-                inventoryDeltas: { [item.id]: isNew ? item.stock : item.stock - oldStock }
+              ...((isNew || committedStock !== previousStock) ? {
+                inventoryDeltas: { [item.id]: isNew ? item.stock : committedStock - previousStock }
               } : {})
             }
         });
@@ -386,14 +411,14 @@ export class InventoryService {
             const lowStockEvent = this.activityEvents.build({
               eventId: lowStockActivityRef.id,
               action: 'INVENTORY_LOW_STOCK',
-              details: `Tồn kho xuống ngưỡng thấp: ${item.id} còn ${item.stock} ${item.unit}`,
+              details: `Tồn kho xuống ngưỡng thấp: ${item.id} còn ${committedStock} ${item.unit}`,
               targetType: 'INVENTORY_ITEM',
               targetId: item.id,
               targetName: item.id,
               metadata: {
                 threshold: lowStockThreshold,
-                oldValue: oldStock,
-                newValue: item.stock,
+                oldValue: previousStock,
+                newValue: committedStock,
                 unit: item.unit,
                 sourceAction: action
               }
@@ -406,6 +431,7 @@ export class InventoryService {
     }
     this.state.publishInventoryChanges([{
       ...item,
+      stock: committedStock,
       _isDeleted: false,
       lastUpdated: Date.now()
     }]);
@@ -574,6 +600,41 @@ export class InventoryService {
       await this.notificationCenter.dispatchActivityProjectionIfEnabled(lowStockActivityRef.id);
     }
     if (committedItem) this.state.publishInventoryChanges([committedItem]);
+    this.invalidateLocalInventoryCache();
+    await this.fb.updateMetadata('inventory');
+  }
+
+  /**
+   * Starts a new verifiable period on the stock card without changing the
+   * balance. Earlier entries stay in place; the printed card begins here.
+   */
+  async createStockCheckpoint(id: string) {
+    const invRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'inventory', id);
+    const activityRef = this.activityEvents.createRef();
+    await runTransaction(this.fb.db, async transaction => {
+      const snapshot = await transaction.get(invRef);
+      if (!snapshot.exists()) throw new Error(`Không tìm thấy vật tư "${id}".`);
+      const stock = Number(snapshot.data()['stock'] || 0);
+      transaction.update(invRef, { stock, lastUpdated: serverTimestamp() });
+      const entry: StockHistoryItem = {
+        timestamp: serverTimestamp(),
+        lastUpdated: serverTimestamp(),
+        actionType: 'RECONCILE',
+        amountChange: 0,
+        stockAfter: stock,
+        reference: 'Mốc đối soát thẻ kho',
+        user: this.state.getCurrentUserName()
+      };
+      transaction.set(doc(collection(invRef, 'history')), entry);
+      this.activityEvents.setInTransaction(transaction, activityRef, this.activityEvents.build({
+        eventId: activityRef.id,
+        action: 'UPDATE_INFO',
+        details: `Tạo mốc đối soát thẻ kho: ${id} (Tồn: ${stock})`,
+        targetType: 'INVENTORY_ITEM',
+        targetId: id,
+        targetName: id
+      }));
+    });
     this.invalidateLocalInventoryCache();
     await this.fb.updateMetadata('inventory');
   }

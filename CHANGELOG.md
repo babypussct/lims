@@ -2,7 +2,27 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.24-b01
+## Phiên bản hiện tại: v26.12.24-b02
+
+### v26.12.24-b02
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Thẻ kho ghi lại mọi lần duyệt mẻ, hoàn tác, sửa phiếu và chuyển SOP, kèm mã phiếu.
+- Hoàn tác một mẻ không còn cộng trả kho hai lần khi hai người cùng thao tác.
+
+#### ✨ Tính Năng Mới
+
+- Quản lý có thể tạo mốc đối soát cho hóa chất có lịch sử kho chưa khớp; thẻ kho in từ mốc gần nhất, số tồn và lịch sử cũ giữ nguyên.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Hoàn tác hoặc sửa phiếu dừng lại và nêu tên hóa chất nếu hóa chất đó không còn trong kho, thay vì bỏ qua.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Sửa thông tin hóa chất không còn ghi đè số tồn vừa thay đổi do người khác duyệt mẻ.
+- Duyệt mẻ có một hóa chất xuất hiện nhiều dòng kiểm tra tổng lượng cần trước khi trừ kho.
 
 ### v26.12.24-b01
 

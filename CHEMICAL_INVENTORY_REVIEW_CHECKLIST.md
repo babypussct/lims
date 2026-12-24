@@ -118,6 +118,16 @@ Không phát hiện P0 unauthenticated write trong static review này, nhưng c�
 
 **Cập nhật (2026-12-24):** Vẫn mở. Kiểm tra lại code hiện tại: duyệt, duyệt trực tiếp, Smart Batch, thu hồi và sửa phiếu vẫn không ghi history; `revokeApproval()` vẫn bỏ qua item đã mất. Riêng việc `updateApprovedRequest()` tạo lại inventory thiếu metadata nay bị rules từ chối, nên cả transaction thất bại thay vì tạo bản ghi hỏng. `SOP_DEDUCT`/`SOP_RETURN` chưa được rules chấp nhận và phải được thêm khi client bắt đầu ghi.
 
+**Cập nhật (v26.12.24-b02):** Đã sửa trong code; dữ liệu cũ chưa đối soát.
+
+- [x] Duyệt, duyệt trực tiếp, Smart Batch, thu hồi, sửa phiếu và chuyển/tách SOP ghi `SOP_DEDUCT`/`SOP_RETURN` cùng transaction với tồn kho, qua `src/app/core/services/stock-ledger.ts`.
+- [x] Thu hồi đọc lại phiếu trong transaction: phiếu không còn `approved` thì không hoàn kho lần hai; thiếu bản ghi kho thì dừng toàn bộ.
+- [x] Sửa thông tin hóa chất không ghi đè tồn đã thay đổi sau khi mở form.
+- [x] Thẻ kho in từ mốc `RECONCILE` gần nhất. Chỉ Manager tạo được mốc, và mốc không đổi tồn.
+- [ ] Rules kiểm tra dòng SOP qua phiếu cùng commit, không đối chiếu từng bản ghi kho, vì giới hạn 20 lượt đọc mỗi transaction.
+- [ ] Tạo mốc đối soát cho từng hóa chất sau khi mọi máy đã dùng bản mới.
+- [ ] **Thứ tự deploy:** rules phải lên trước hoặc ngay khi merge. App mới chạy với rules cũ sẽ không duyệt được mẻ.
+
 ### P1-INV-003 — RESOLVED: Đã loại bỏ nghiệp vụ hạn sử dụng khỏi Kho Hóa Chất
 
 **Trạng thái:** [x] Resolved in change 2026-08-10.

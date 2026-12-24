@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildInventoryCountDocument, buildStockCardDocument } from './inventory-print-document';
+import { StockCardGapError, buildInventoryCountDocument, buildStockCardDocument } from './inventory-print-document';
 import { StockHistoryItem } from '../../core/models/inventory.model';
 
 const item = { id: 'HC01', name: 'Dung môi thử', stock: 7, unit: 'mL', lotNumber: 'LOT-A' };
@@ -20,6 +20,16 @@ test('stock cards block incomplete, inconsistent, missing-date and stale histori
   assert.throws(() => buildStockCardDocument(item, [history[0], { ...history[1], amountChange: -2 }]), /liên tục/);
   assert.throws(() => buildStockCardDocument({ ...item, stock: 8 }, history), /chưa khớp/);
   assert.throws(() => buildStockCardDocument(item, [{ ...history[0], timestamp: null }, history[1]]), /liên tục/);
+});
+test('stock cards start at the latest checkpoint and still verify everything after it', () => {
+  const gap: StockHistoryItem = { ...history[1], id: 'gap', stockAfter: 4 };
+  const checkpoint: StockHistoryItem = { id: 'mark', timestamp: new Date('2026-11-01'), actionType: 'RECONCILE', amountChange: 0, stockAfter: 9, user: 'QL', reference: 'Mốc' };
+  const use: StockHistoryItem = { id: 'use', timestamp: new Date('2026-11-02'), actionType: 'SOP_DEDUCT', amountChange: -2, stockAfter: 7, user: 'B', reference: 'Mẻ', requestId: 'R' };
+  const doc = buildStockCardDocument(item, [use, gap, checkpoint, history[0]]);
+  assert.deepEqual(doc.sections[1].rows.map(row => row.key), ['mark', 'use']);
+  assert.match(doc.sections[1].rows[1].cells[1], /Dùng SOP/);
+  assert.match(doc.sections[0].rows[1].cells[1], /mốc đối soát gần nhất/);
+  assert.throws(() => buildStockCardDocument(item, [checkpoint, { ...use, stockAfter: 6 }]), StockCardGapError);
 });
 test('inventory count prints all filtered items, preserves zero balances and leaves actual counts blank', () => {
   const doc = buildInventoryCountDocument([item, { ...item, id: 'HC02', stock: 0 }], 'Phạm vi đang lọc');

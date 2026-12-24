@@ -9,14 +9,14 @@
     "!/api/**"
   ],
   "appData": {
-    "version": "v26.12.24-b01",
-    "title": "Kho hóa chất, chất chuẩn và in kết quả an toàn hơn",
+    "version": "v26.12.24-b02",
+    "title": "Thẻ kho ghi đủ khi duyệt mẻ và tồn kho chính xác hơn",
     "features": [
-      "Nhập Excel chất chuẩn dùng lại mã của lô đã hết hạn sẽ tạo hồ sơ mới cho lô mới, không ghi đè hồ sơ lô cũ.",
-      "Kho hóa chất kiểm soát chặt hơn việc sửa tồn kho; thẻ kho chỉ được thêm dòng mới, không sửa hoặc xóa dòng cũ.",
-      "Phiếu kết quả giữ đúng ND và 0 đã nhập khi in.",
-      "Thêm nút In tình trạng kho chuẩn trong trang Thống kê.",
-      "Trang chủ và Thống kê dùng chung số liệu theo tháng, hiện dấu — khi số liệu chưa tải xong thay vì hiện số 0."
+      "Thẻ kho ghi lại mọi lần duyệt mẻ, hoàn tác, sửa phiếu và chuyển SOP, kèm mã phiếu.",
+      "Hoàn tác một mẻ không còn cộng trả kho hai lần khi hai người cùng thao tác.",
+      "Quản lý có thể tạo mốc đối soát cho hóa chất có lịch sử kho chưa khớp; thẻ kho in từ mốc gần nhất, số tồn và lịch sử cũ giữ nguyên.",
+      "Hoàn tác hoặc sửa phiếu dừng lại và nêu tên hóa chất nếu hóa chất đó không còn trong kho, thay vì bỏ qua.",
+      "Sửa thông tin hóa chất không còn ghi đè số tồn vừa thay đổi do người khác duyệt mẻ."
     ]
   },
   "assetGroups": [
