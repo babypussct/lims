@@ -519,3 +519,32 @@ test('POST /api/oauth/google/qc-spike-start and callback require manager auth, v
     assert.equal(callbackCookies.includes(`${GOOGLE_BACKUP_SESSION_COOKIE}=`), false);
   });
 });
+
+test('Drive requires an approved LIMS actor and binds OAuth state and status to that UID', async () => {
+  const { approvedDriveProfile } = await import('./drive-access.js');
+  for (const profile of [undefined, {role: 'pending'}, {role: 'manager', accountAnonymizedAt: 1}]) {
+    assert.equal(approvedDriveProfile(profile), false);
+  }
+  for (const role of ['manager', 'staff', 'viewer']) assert.equal(approvedDriveProfile({role}), true);
+  await withOAuthEnv(async () => {
+    const { default: download } = await import('../google/drive/download.js');
+    const denied = mockRes();
+    await download({method: 'GET', headers: {}, query: {fileId: 'demo'}}, denied.res);
+    assert.equal(denied.state.statusCode, 401);
+    let actor = 'demo-a';
+    const handler = createGoogleOAuthStartHandler({
+      authorizeBackup: async () => null,
+      authorizeDrive: async () => actor,
+      getSession: async () => ({accessToken: 'synthetic', actorUid: 'demo-a', expiresAt: 1}),
+    });
+    const start = mockRes();
+    await handler({method: 'POST', headers: {}, query: {mode: 'drive'}}, start.res);
+    const raw = String(start.headers.get('set-cookie')).split(';')[0].split('=')[1];
+    assert.equal(decryptCookie<OAuthState>(decodeURIComponent(raw))?.actorUid, actor);
+    for (actor of ['demo-a', 'demo-b']) {
+      const status = mockRes();
+      await handler({method: 'GET', headers: {}, query: {action: 'status'}}, status.res);
+      assert.deepEqual(status.state.body, { authenticated: actor === 'demo-a' });
+    }
+  });
+});

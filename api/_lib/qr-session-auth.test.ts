@@ -58,3 +58,15 @@ test('QR routes retain their method checks through the Vercel router', async () 
     assert.equal(statusCode, expected, url);
   }
 });
+
+test('QR expiry boundary, cancellation and reuse are terminal', async () => {
+  const { qrSessionEnded } = await import('./qr-session-auth.js');
+  for (const status of ['cancelled', 'expired', 'used', 'invalid']) {
+    assert.equal(qrSessionEnded({ status, expiresAt: 11 }, 10), true);
+  }
+  for (const status of ['approved', 'waiting']) {
+    assert.equal(qrSessionEnded({ status, expiresAt: 11 }, 10), false);
+    assert.equal(qrSessionEnded({ status, expiresAt: 10 }, 10), true);
+    assert.equal(qrSessionEnded({ status }, 10), true);
+  }
+});

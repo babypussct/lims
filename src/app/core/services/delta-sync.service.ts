@@ -1,11 +1,19 @@
+import { resolveDeviceMode } from '../auth/device-mode';
 import { Injectable, inject } from '@angular/core';
 import {
-  collection, query, onSnapshot, where, orderBy, getDocs, getDocsFromServer, limit, QueryConstraint
+  documentId, startAfter, type QueryDocumentSnapshot, type QuerySnapshot, collection, query, onSnapshot, where, orderBy, getDocs, getDocsFromServer, limit, QueryConstraint
 } from 'firebase/firestore';
 import { FirebaseService } from './firebase.service';
 import { timestampToMillis } from '../../shared/utils/timestamp';
 import { FirestoreReadMonitor } from './firestore-read-monitor.service';
 import { DeltaIndexedDbStorage } from './delta-indexeddb';
+
+export type DeltaCoverage = 'unknown' | 'partial' | 'complete';
+
+export function seedCoverage(count: number, cap: number, fromCache: boolean): DeltaCoverage {
+  if (fromCache) return 'unknown';
+  return count >= cap ? 'partial' : 'complete';
+}
 
 export interface DeltaSyncConfig {
   cacheKey: string;
@@ -461,6 +469,18 @@ interface SingletonEntry<T = any> {
 
 @Injectable({ providedIn: 'root' })
 export class DeltaSyncService {
+  private readonly coverage = new WeakMap<DeltaSyncConfig, DeltaCoverage>();
+
+  getCoverage(key: string): DeltaCoverage {
+    const entry = this._singletons.get(key);
+    return entry ? this.coverage?.get(entry.config) ?? 'unknown' : 'unknown';
+  }
+
+  private canPersist(): boolean {
+    try { return typeof window === 'undefined' || resolveDeviceMode(window.localStorage) === 'personal'; }
+    catch { return false; }
+  }
+
   private firebaseService = inject(FirebaseService);
   private fb = this.firebaseService.db;
   private readMonitor = inject(FirestoreReadMonitor);
@@ -489,11 +509,10 @@ export class DeltaSyncService {
     const existing = this._singletons.get(key) as SingletonEntry<T> | undefined;
     if (existing) {
       if (config.onError || config.onReady) {
-        existing.config = {
-          ...existing.config,
+        Object.assign(existing.config, {
           ...(config.onError ? { onError: config.onError } : {}),
           ...(config.onReady ? { onReady: config.onReady } : {}),
-        };
+        });
       }
       existing.callbacks.add(onData);
       const pauseState = this._resourceLimitPauses?.get(key);
@@ -534,7 +553,7 @@ export class DeltaSyncService {
       };
     }
 
-    this._registerStorageKeys(config.cacheKey, config.cursorKey, this._syncAtKey(config.cursorKey));
+    if (this.canPersist()) this._registerStorageKeys(config.cacheKey, config.cursorKey, this._syncAtKey(config.cursorKey));
     const isDeleted = config.isDeletedFn || ((document: any) => document._isDeleted === true);
     const cachedCursor = this._loadCursor(config.cursorKey, config);
     const resetStaleCache = shouldResetStaleDeltaCache(
@@ -603,7 +622,7 @@ export class DeltaSyncService {
     config: DeltaSyncConfig,
     onData: (data: T[]) => void
   ): () => void {
-    this._registerStorageKeys(config.cacheKey, config.cursorKey, this._syncAtKey(config.cursorKey));
+    if (this.canPersist()) this._registerStorageKeys(config.cacheKey, config.cursorKey, this._syncAtKey(config.cursorKey));
     const isDeleted = config.isDeletedFn || ((document: any) => document._isDeleted === true);
     const cachedCursor = this._loadCursor(config.cursorKey, config);
     const resetStaleCache = shouldResetStaleDeltaCache(
@@ -735,11 +754,12 @@ export class DeltaSyncService {
       }
       const capturedGeneration = ++generation;
       try {
-        if (!hasHydratedCache && !needsServerSeed && this.idb.isAvailable()) {
+        if (!hasHydratedCache && !needsServerSeed && this.canPersist() && this.idb.isAvailable()) {
           const persisted = await this.idb.getEntry<T>(config.cacheKey);
           if (destroyed || capturedGeneration !== generation || this.isResourceLimitPaused(config.cacheKey)) return;
           const validPersisted = extractValidPersistedDeltaEntry<T>(persisted, config.maxCatchUpAgeMs);
           if (validPersisted) {
+            this.coverage?.set(config, persisted?.coverage ?? 'unknown');
             this._volatileCursors.set(config.cursorKey, validPersisted.cursorMillis);
             replaceDeltaArrayContents(
               cachedItems,
@@ -774,6 +794,7 @@ export class DeltaSyncService {
               false
             );
             replaceDeltaArrayContents(cachedItems, filtered);
+            this.coverage?.set(config, seedCoverage(initialBatch.items.length, config.maxCacheSize ?? 1000, false));
             this._updateCacheAndCursor(cachedItems, config, seedCursor);
             hasHydratedCache = true;
             needsServerSeed = false;
@@ -812,6 +833,7 @@ export class DeltaSyncService {
     entry.retryTimer = null;
     entry.callbacks.clear();
     entry.memCache.splice(0);
+    this._volatileCursors?.delete(entry.config.cursorKey);
     this._singletons.delete(cacheKey);
   }
 
@@ -930,6 +952,46 @@ export class DeltaSyncService {
     return entry ? [...entry.memCache] as T[] : null;
   }
 
+  private readonly catalogueLoads = new WeakMap<SingletonEntry, Promise<unknown[]>>();
+
+  // Only for unfiltered catalogues. Walk by ID so documents without a
+  // timestamp are included. Never replace the listener with a partial page.
+  async completeCatalogue<T>(key: string): Promise<T[]> {
+    const entry = this._singletons.get(key);
+    if (!entry || entry.config.queryConstraints?.length || !entry.config.initialCollectionScan) {
+      throw new Error('CATALOGUE_NOT_REGISTERED');
+    }
+    if (entry.status === 'starting') await this.waitForSingletonReady(key);
+    const current = () => this._singletons.get(key) === entry && !entry.destroyed;
+    if (!current()) throw new Error('CATALOGUE_CHANGED');
+    if (this.getCoverage(key) === 'complete') return [...entry.memCache] as T[];
+    if (entry.status !== 'listening' || this.isResourceLimitPaused(key)) throw new Error('CATALOGUE_INCOMPLETE');
+    const pending = this.catalogueLoads.get(entry);
+    if (pending) return pending as Promise<T[]>;
+    const read = async () => {
+      const result: T[] = [];
+      const path = entry.config.collectionPath;
+      let cursor: QueryDocumentSnapshot | undefined;
+      for (;;) {
+        const page: QuerySnapshot = await getDocsFromServer(query(collection(this.fb, path),
+          orderBy(documentId()), ...(cursor ? [startAfter(cursor)] : []), limit(500)));
+        if (!current() || this.isResourceLimitPaused(key)) throw new Error('CATALOGUE_CHANGED');
+        this.readMonitor.record('getDocs', path, page.size, { phase: 'batch' });
+        for (const row of page.docs) {
+          const data = row.data();
+          data['id'] = row.id;
+          if (!(entry.config.isDeletedFn?.(data) ?? data['_isDeleted'] === true)) result.push(data as T);
+        }
+        if (page.size < 500) return result;
+        cursor = page.docs[page.size - 1];
+      }
+    };
+    const load = read();
+    this.catalogueLoads.set(entry, load);
+    try { return await load; }
+    finally { this.catalogueLoads.delete(entry); }
+  }
+
   public getSingletonStatus(key: string): DeltaSyncStatus | null {
     return this._singletons.get(key)?.status ?? null;
   }
@@ -975,6 +1037,7 @@ export class DeltaSyncService {
       const sortField = entry.config.orderByField || 'timestamp';
       const sortDirection = entry.config.orderDirection || 'desc';
       const maxCacheSize = entry.config.maxCacheSize || 1000;
+      if (items.length >= maxCacheSize) this.coverage?.set(entry.config, 'partial');
       sortAndTrimDeltaItems(items, sortField, sortDirection, maxCacheSize);
       replaceDeltaArrayContents(entry.memCache, items);
       this._emitEntry(entry);
@@ -983,11 +1046,6 @@ export class DeltaSyncService {
     const published = entry?.memCache ?? items;
     if (entry) {
       this._updateCacheAndCursor(entry.memCache, entry.config);
-    } else if (!this.idb.isAvailable() && !this._persistenceDisabledKeys.has(key)) {
-      const config = { cacheKey: key, cursorKey: '', collectionPath: 'local-cache' };
-      this._persistWithQuotaRecovery(config, () => {
-        localStorage.setItem(key, JSON.stringify(published));
-      });
     }
     return [...published];
   }
@@ -1046,11 +1104,12 @@ export class DeltaSyncService {
 
     const finish = async () => {
       try {
-        if (!entry.hasHydratedCache && !entry.needsServerSeed && this.idb.isAvailable()) {
+        if (!entry.hasHydratedCache && !entry.needsServerSeed && this.canPersist() && this.idb.isAvailable()) {
           const persisted = await this.idb.getEntry<T>(entry.config.cacheKey);
           if (!this._entryIsActive(entry, capturedGeneration) || this.isResourceLimitPaused(entry.key)) return;
           const validPersisted = extractValidPersistedDeltaEntry<T>(persisted, entry.config.maxCatchUpAgeMs);
           if (validPersisted) {
+            this.coverage?.set(entry.config, persisted?.coverage ?? 'unknown');
             this._volatileCursors.set(entry.config.cursorKey, validPersisted.cursorMillis);
             replaceDeltaArrayContents(
               entry.memCache,
@@ -1086,6 +1145,7 @@ export class DeltaSyncService {
               false
             );
             replaceDeltaArrayContents(entry.memCache, filtered);
+            this.coverage?.set(entry.config, seedCoverage(initialBatch.items.length, entry.config.maxCacheSize ?? 1000, false));
             this._updateCacheAndCursor(entry.memCache, entry.config, seedCursor);
             entry.hasHydratedCache = true;
             entry.needsServerSeed = false;
@@ -1353,67 +1413,25 @@ export class DeltaSyncService {
     const maxCacheSize = config.maxCacheSize ?? 1000;
     const storedCursor = this._loadCursor(config.cursorKey, config);
     const cursorMillis = getMaxDeltaCursorMillis(items, observedCursorMillis, storedCursor);
+    if (items.length >= maxCacheSize) this.coverage?.set(config, 'partial');
     sortAndTrimDeltaItems(items, sortField, sortDirection, maxCacheSize);
     if (cursorMillis > 0) this._volatileCursors.set(config.cursorKey, cursorMillis);
 
-    if (this.idb.isAvailable()) {
-      // Persist the snapshot and its cursor together. Never couple a successful
-      // IndexedDB write to localStorage quota recovery or advance its cursor
-      // independently of the corresponding documents.
-      void this.idb.set(config.cacheKey, items, cursorMillis).then(persisted => {
-        if (!persisted) this._persistLegacyCache(items, config, cursorMillis);
-      });
-      return cursorMillis;
+    // IndexedDB is the only durable snapshot. On failure keep the active
+    // listener in RAM and reseed from the server when the session restarts.
+    if (this.canPersist() && this.idb.isAvailable()) {
+      void this.idb.set(config.cacheKey, items, cursorMillis, this.coverage?.get(config));
     }
-
-    this._persistLegacyCache(items, config, cursorMillis);
     return cursorMillis;
   }
 
-  private _persistLegacyCache<T>(items: T[], config: DeltaSyncConfig, cursorMillis: number): void {
-
-    if (this._persistenceDisabledKeys.has(config.cacheKey)) return;
-
-    this._persistWithQuotaRecovery(config, () => {
-      localStorage.setItem(config.cacheKey, JSON.stringify(items));
-      if (cursorMillis > 0) {
-        localStorage.setItem(config.cursorKey, cursorMillis.toString());
-        localStorage.setItem(this._syncAtKey(config.cursorKey), Date.now().toString());
-      }
-    });
+  private _loadFromCache<T>(_key: string, _config?: DeltaSyncConfig): T[] {
+    // Synchronous reads can only use an active in-memory projection.
+    return [];
   }
 
-  private _loadFromCache<T>(key: string, config?: DeltaSyncConfig): T[] {
-    if (this.idb.isAvailable()) return [];
-    try {
-      const data = localStorage.getItem(key);
-      if (!data) return [];
-      const parsed = JSON.parse(data);
-      if (!Array.isArray(parsed)) throw new Error('Delta cache payload is not an array.');
-      return parsed as T[];
-    } catch (error) {
-      try { localStorage.removeItem(key); } catch {}
-      if (config) this._recordDiagnostic(config, error, 'cache-read', 0, false);
-      return [];
-    }
-  }
-
-  private _loadCursor(key: string, config?: DeltaSyncConfig): number {
-    const volatileCursor = this._volatileCursors.get(key);
-    if (volatileCursor && volatileCursor > 0) return volatileCursor;
-    try {
-      const data = localStorage.getItem(key);
-      if (!data) return 0;
-      const parsed = sanitizeDeltaCursorMillis(data);
-      if (parsed === 0 && Number(data) !== 0) throw new Error('Delta cursor is invalid or too far in the future.');
-      if (parsed > 0) this._volatileCursors.set(key, parsed);
-      return parsed;
-    } catch (error) {
-      try { localStorage.removeItem(key); } catch {}
-      this._volatileCursors.delete(key);
-      if (config) this._recordDiagnostic(config, error, 'cache-read', 0, false);
-      return 0;
-    }
+  private _loadCursor(key: string, _config?: DeltaSyncConfig): number {
+    return this._volatileCursors.get(key) ?? 0;
   }
 
   private _clearPersistentData(config: DeltaSyncConfig, clearVolatileCursor = true): void {

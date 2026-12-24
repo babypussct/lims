@@ -1,6 +1,7 @@
+import { timestampToMillis } from '../../../shared/utils/timestamp';
 
 import { Injectable, inject } from '@angular/core';
-import { doc, runTransaction, serverTimestamp, collection, getDocs, writeBatch, updateDoc } from 'firebase/firestore';
+import { doc, runTransaction, serverTimestamp, collection, documentId, query, orderBy, startAfter, limit, type QueryDocumentSnapshot, getDocs, writeBatch, updateDoc } from 'firebase/firestore';
 import { Sop, Consumable } from '../../../core/models/sop.model';
 import { FirebaseService } from '../../../core/services/firebase.service';
 import { generateSlug } from '../../../shared/utils/utils';
@@ -11,7 +12,7 @@ export class SopService {
   private firebaseService = inject(FirebaseService);
   private state = inject(StateService);
 
-  async saveSop(sop: Sop): Promise<void> {
+  async saveSop(sop: Sop, expected?: Sop | null): Promise<void> {
     const appId = this.firebaseService.APP_ID;
     const sopRef = doc(this.firebaseService.db, `artifacts/${appId}/sops/${sop.id}`);
     
@@ -25,6 +26,15 @@ export class SopService {
       await runTransaction(this.firebaseService.db, async (transaction) => {
         const sfDoc = await transaction.get(sopRef);
         
+        if (expected !== undefined) {
+          const current = sfDoc.data();
+          if (expected ? (!current || expected.id !== sop.id ||
+            (current['version'] ?? 1) !== (expected.version ?? 1) ||
+            timestampToMillis(current['lastUpdated']) !== timestampToMillis(expected.lastUpdated))
+            : sfDoc.exists()) {
+            throw new Error('SOP đã thay đổi hoặc trùng mã. Hãy tải lại trước khi lưu.');
+          }
+        }
         if (sfDoc.exists()) {
           // UPDATE: Backup old version
           const currentData = sfDoc.data() as Sop;
@@ -91,14 +101,21 @@ export class SopService {
   async getSopHistory(id: string): Promise<Sop[]> {
     const appId = this.firebaseService.APP_ID;
     const historyRef = collection(this.firebaseService.db, `artifacts/${appId}/sops/${id}/history`);
-    const snapshot = await getDocs(historyRef);
-    const items = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as Sop));
-    
+    const items: Sop[] = [];
+    let cursor: QueryDocumentSnapshot | undefined;
+    for (;;) {
+      // Document IDs also include legacy snapshots without version or archivedAt.
+      const page = await getDocs(query(historyRef, orderBy(documentId()),
+        ...(cursor ? [startAfter(cursor)] : []), limit(100)));
+      items.push(...page.docs.map(d => ({ id: d.id, ...d.data() } as Sop)));
+      if (page.size < 100) break;
+      cursor = page.docs[page.size - 1];
+    }
     // Sort in memory: Newest first
     return items.sort((a, b) => {
         const tA = (a.archivedAt?.seconds || 0);
         const tB = (b.archivedAt?.seconds || 0);
-        return tB - tA;
+        return (b.version ?? 0) - (a.version ?? 0) || tB - tA;
     });
   }
 

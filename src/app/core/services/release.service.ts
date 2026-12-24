@@ -58,7 +58,7 @@ export class ReleaseService {
       // Older migrated data may not have releaseOrder yet. A one-time fallback
       // keeps the UI usable while the migration is being completed.
       console.warn('[ReleaseService] Không thể query releaseOrder, dùng fallback:', error);
-      const snapshot = await getDocs(this.releasesCollection);
+      const snapshot = await getDocs(query(this.releasesCollection, limit(safeLimit)));
       return snapshot.docs
         .map(item => this.toReleaseDoc(item.id, item.data()))
         .sort((a, b) => this.compareReleases(a, b))

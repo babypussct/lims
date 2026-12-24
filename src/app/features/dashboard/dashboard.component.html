@@ -212,15 +212,15 @@
                     <div class="mb-3 grid grid-cols-3 divide-x divide-slate-100 border-y border-slate-100 py-2.5 dark:divide-slate-800 dark:border-slate-800">
                         <div class="flex flex-col justify-center px-2 sm:px-3 first:pl-0">
                             <p class="text-[9px] font-bold uppercase tracking-wide text-slate-400">Tổng số mẫu</p>
-                            <h4 class="mt-0.5 text-lg font-bold text-fuchsia-600 dark:text-fuchsia-400">{{chartKpis().totalSamples}}</h4>
+                            <h4 class="mt-0.5 text-lg font-bold text-fuchsia-600 dark:text-fuchsia-400">{{monthlyReady() ? chartKpis().totalSamples : '—'}}</h4>
                         </div>
                         <div class="flex flex-col justify-center px-2 sm:px-3">
                             <p class="text-[9px] font-bold uppercase tracking-wide text-slate-400">Tổng số mẻ</p>
-                            <h4 class="mt-0.5 text-lg font-bold text-blue-600 dark:text-blue-400">{{chartKpis().totalBatches}}</h4>
+                            <h4 class="mt-0.5 text-lg font-bold text-blue-600 dark:text-blue-400">{{monthlyReady() ? chartKpis().totalBatches : '—'}}</h4>
                         </div>
                         <div class="flex flex-col justify-center px-2 sm:px-3 last:pr-0">
                             <p class="text-[9px] font-bold uppercase tracking-wide text-slate-400">Trung bình mẫu/mẻ</p>
-                            <h4 class="mt-0.5 text-lg font-bold text-emerald-600 dark:text-emerald-400">{{chartKpis().avgSamplesPerBatch}}</h4>
+                            <h4 class="mt-0.5 text-lg font-bold text-emerald-600 dark:text-emerald-400">{{monthlyReady() ? chartKpis().avgSamplesPerBatch : '—'}}</h4>
                         </div>
                     </div>
 

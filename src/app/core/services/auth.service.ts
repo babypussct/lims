@@ -198,6 +198,8 @@ export class AuthService {
     return this.canUnlink() && this.authProviderIds().includes(providerId);
   }
 
+  private authGeneration = 0;
+  private profileGeneration = 0;
   private userUnsub: any = null;
   private rolesUnsub: any = null;
   private rolesInitPromise: Promise<void> | null = null;
@@ -212,6 +214,11 @@ export class AuthService {
 
   constructor() {
     this.auth = getAuth(this.fb.app);
+    this.googleDriveService.bindLimsToken(async () => {
+      const uid = this.currentUserUid();
+      if (!uid || uid !== this.auth.currentUser?.uid) return null;
+      return this.getIdToken();
+    });
     if (this.fb.emulatorConfig) {
       connectAuthEmulator(this.auth, this.fb.emulatorConfig.authUrl, { disableWarnings: true });
     }
@@ -242,11 +249,29 @@ export class AuthService {
 
     // 2. Lắng nghe trạng thái đăng nhập
     onAuthStateChanged(this.auth, async (firebaseUser: User | null) => {
+      const generation = ++this.authGeneration;
+      this.profileGeneration++;
+      if (firebaseUser && this.currentUserUid() && this.currentUserUid() !== firebaseUser.uid) {
+        this.stopRolesConfigListener();
+        this.userUnsub?.();
+        this.currentUser.set(null);
+        this.rolesConfig.set({});
+        this.revokeLocalAccess();
+      }
       if (firebaseUser) {
         // Reload từ server để providerData phản ánh đúng trạng thái provider
         // (đặc biệt sau khi link password provider ở phiên trước).
-        try { await firebaseUser.reload(); } catch (_) { /* offline fallback */ }
-        const freshUser = this.auth.currentUser || firebaseUser;
+        try {
+          await firebaseUser.reload();
+        } catch (error: any) {
+          if (['auth/user-disabled', 'auth/user-token-expired', 'auth/user-not-found'].includes(error?.code)) {
+            if (generation === this.authGeneration) await signOut(this.auth);
+            return;
+          }
+          // A transient network error can still use the current Firebase session.
+        }
+        if (generation !== this.authGeneration || this.auth.currentUser?.uid !== firebaseUser.uid) return;
+        const freshUser = this.auth.currentUser;
         this.isProcessingRedirect.set(false); // Tắt overlay khi đã có user
         this.updateAuthProviderState(freshUser);
         this.syncUser(freshUser);
@@ -258,6 +283,7 @@ export class AuthService {
           sessionStorage.removeItem('__lims_intended_route');
           // Delay nhỏ để đảm bảo Firestore snapshot của syncUser đã set currentUser
           setTimeout(() => {
+            if (generation !== this.authGeneration) return;
             this.ngZone.run(() => {
               this.router.navigateByUrl(intendedRoute.replace(/^#/, ''));
             });
@@ -269,6 +295,10 @@ export class AuthService {
         // Bao phủ cả trường hợp token hết hạn / phiên bị thu hồi ngoài nút Logout.
         this.deltaSync.destroyAll(true);
         void QcSpikeIndexedDb.purgeAllSafe();
+        this.fb.invalidateUsersCache();
+        this.googleDriveService.invalidateAccess();
+        this.googleDriveService.forgetClientToken();
+        this.rolesConfig.set({});
         this.clearQrLoginCache();
         this.authProviderIds.set([]);
         this.passwordSetupRequested.set(false);
@@ -805,7 +835,18 @@ export class AuthService {
     }
   }
 
+  private revokeLocalAccess(): void {
+    this.fb.invalidateUsersCache();
+    this.googleDriveService.invalidateAccess();
+    this.googleDriveService.forgetClientToken();
+    this.deltaSync.destroyAll(true);
+    void QcSpikeIndexedDb.purgeAllSafe();
+  }
+
   async logout() {
+    this.authGeneration++;
+    this.profileGeneration++;
+    this.fb.invalidateUsersCache();
     if (this.userUnsub) { this.userUnsub(); this.userUnsub = null; }
     this.stopRolesConfigListener();
     try {
@@ -869,6 +910,9 @@ export class AuthService {
   }
 
   private syncUser(firebaseUser: User) {
+    if (this.auth.currentUser?.uid !== firebaseUser.uid) return;
+    const generation = ++this.profileGeneration;
+    const current = () => generation === this.profileGeneration && this.auth.currentUser?.uid === firebaseUser.uid;
     if (this.userUnsub) { this.userUnsub(); }
     this.rolesSessionActive = true;
     const userRef = doc(this.fb.db, `artifacts/${this.fb.APP_ID}/users/${firebaseUser.uid}`);
@@ -879,9 +923,15 @@ export class AuthService {
     });
     
     this.userUnsub = onSnapshot(userRef, async (snap: any) => {
+        if (!current()) return;
         try {
             if (snap.exists()) {
-              const data = snap.data() as UserProfile;
+              const data = snap.data() as UserProfile & { accountAnonymizedAt?: unknown };
+              if (data.accountAnonymizedAt != null) {
+                this.revokeLocalAccess();
+                await signOut(this.auth);
+                return;
+              }
               data.uid = firebaseUser.uid; // Ensure uid is present
 
               // Ensure we sync Google Avatar to Firestore so others can see it
@@ -904,8 +954,15 @@ export class AuthService {
                 data.localPasswordConfigured = true;
               }
 
+              const previous = this.getDeltaCacheScope();
               this.currentUser.set(data);
+              if (existingProfile && previous !== this.getDeltaCacheScope()) this.revokeLocalAccess();
             } else {
+              if (this.currentUserUid() === firebaseUser.uid) {
+                this.revokeLocalAccess();
+                await signOut(this.auth);
+                return;
+              }
               const newUser: UserProfile = {
                 uid: firebaseUser.uid,
                 email: firebaseUser.email || '',
@@ -917,14 +974,15 @@ export class AuthService {
                 createdAt: serverTimestamp()
               };
               await setDoc(userRef, newUser);
-              this.currentUser.set(newUser);
+              if (current()) this.currentUser.set(newUser);
             }
         } catch (e) {
             console.error("Error processing user sync:", e);
         } finally {
-            this.isAuthReady.set(true);
+            if (current()) this.isAuthReady.set(true);
         }
     }, async (error: any) => {
+        if (!current()) return;
         console.error("Error listening to user:", error);
         
         // Critical Fix: If we get a permission denied or listener is cancelled, 
@@ -992,6 +1050,10 @@ export class AuthService {
   );
 
   /** Phạm vi bảo mật dùng để tách cache DeltaSync theo đúng người dùng và quyền hiện tại. */
+  getRequestScope(): string {
+    return JSON.stringify([this.fb.APP_ID, this.authGeneration, this.getDeltaCacheScope()]);
+  }
+
   getDeltaCacheScope(): string {
     return buildDeltaAuthScope(this.currentUser(), this.userPermissions());
   }
@@ -1015,6 +1077,7 @@ export class AuthService {
 
       const rolesRef = collection(this.fb.db, `artifacts/${this.fb.APP_ID}/roles_config`);
       const unsubscribe = onSnapshot(rolesRef, (snap: any) => {
+          if (generation !== this.rolesListenerGeneration || !this.rolesSessionActive) return;
           // The first server snapshot already tells us whether the collection is
           // empty. Reusing it avoids a separate getDocs(limit(1)) on every login.
           if (snap.empty && snap.metadata?.fromCache !== true) {
@@ -1025,9 +1088,13 @@ export class AuthService {
               const data = doc.data();
               config[doc.id] = Array.isArray(data['permissions']) ? data['permissions'].filter((value: unknown): value is string => typeof value === 'string') : [];
           });
+          const previous = this.getDeltaCacheScope();
           this.rolesConfig.set(config);
+          if (previous !== this.getDeltaCacheScope()) this.revokeLocalAccess();
       }, (err: any) => {
+          if (generation !== this.rolesListenerGeneration || !this.rolesSessionActive) return;
           console.warn("[Auth] Failed to listen to roles_config:", err);
+          if (err.code === 'permission-denied') void this.logout();
       });
 
       if (generation !== this.rolesListenerGeneration || !this.rolesSessionActive) {

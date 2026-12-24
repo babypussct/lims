@@ -16,26 +16,42 @@ import { resolveBackupStaffPermissions } from './backup-auth.js';
 
 describe('LIMS backup coverage contract', () => {
   it('keeps the audited Firestore catalog explicit and unique', () => {
-    assert.equal(FIRESTORE_COLLECTION_CATALOG.length, 34);
-    assert.equal(new Set(FIRESTORE_COLLECTION_CATALOG).size, 34);
+    assert.equal(FIRESTORE_COLLECTION_CATALOG.length, 48);
+    assert.equal(new Set(FIRESTORE_COLLECTION_CATALOG).size, 48);
     assert.deepEqual(FIRESTORE_COLLECTION_CATALOG.filter(collection => collection.startsWith('duty_')), [
       'duty_schedules',
-      'duty_staff',
+      'duty_staff', 'duty_ai_profiles', 'duty_swap_requests',
     ]);
     assert.deepEqual(FIRESTORE_RETAINED_LEGACY_COLLECTION_CATALOG, [
       'daily_checks',
       'public',
       'stats_aggregates',
     ]);
-    assert.equal(FIRESTORE_BACKUP_COLLECTION_CATALOG.length, 37);
-    assert.equal(new Set(FIRESTORE_BACKUP_COLLECTION_CATALOG).size, 37);
+    assert.equal(FIRESTORE_BACKUP_COLLECTION_CATALOG.length, 51);
+    assert.equal(new Set(FIRESTORE_BACKUP_COLLECTION_CATALOG).size, 51);
     assert.deepEqual(FIRESTORE_ROOT_COLLECTION_CATALOG, ['releases']);
     assert.deepEqual(FIRESTORE_SUBCOLLECTION_CATALOG, [
       { parentCollection: 'inventory', collection: 'history' },
       { parentCollection: 'reference_standards', collection: 'logs' },
       { parentCollection: 'sops', collection: 'history' },
       { parentCollection: 'requests', collection: 'history' },
+      { parentCollection: 'duty_ai_profiles', collection: 'reviews' },
+      { parentCollection: 'duty_swap_requests', collection: 'audit' },
+      { parentCollection: 'standard_code_recall_runs', collection: 'items' },
+      { parentCollection: 'requests', collection: 'publication_jobs' },
     ]);
+  });
+
+  it('protects runtime paths and prevents v1 replacement from deleting new schema data', () => {
+    for (const path of ['qc_spike_sync/oauth_credentials', 'qc_spike_ledger/a', 'maintenance_runs/a',
+      'qc_spike_outbox/b', 'security_rate_limits/a', 'requests/a/publication_jobs/active', 'unknown/b']) {
+      for (const version of [1, 2]) assert.equal(isRestoreablePath('artifacts/app/' + path, 'app', version), false);
+    }
+    for (const path of ['duty_ai_profiles/a/reviews/b', 'duty_swap_requests/a/audit/b',
+      'standard_code_recall_runs/a/items/b', 'qc_spike_baselines/b']) {
+      assert.equal(isRestoreablePath('artifacts/app/' + path, 'app', 1), false);
+      assert.equal(isRestoreablePath('artifacts/app/' + path, 'app', 2), true);
+    }
   });
 
   it('accepts only document paths in the LIMS namespace or releases', () => {

@@ -3,7 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { FirebaseService } from '../../../core/services/firebase.service';
 import { AuthService } from '../../../core/services/auth.service';
 import {
-  doc, collection, getDocs, getDoc, setDoc, updateDoc,
+  doc, collection, getDocsFromServer, documentId, getDocs, getDoc, setDoc, updateDoc,
   serverTimestamp, runTransaction, query, orderBy, limit,
   startAfter, where, QueryDocumentSnapshot, QueryConstraint,
   Unsubscribe
@@ -54,6 +54,7 @@ export class StandardUsageService {
   }
 
   publishUsageChanges(changed: UsageLog[], deletedIds: string[] = []): void {
+    this.invalidateUsageHistory();
     if (this.deltaSync.getSingletonStatus(this.usageCacheKey)) {
       this.deltaSync.mergeSingletonCache<UsageLog>(this.usageCacheKey, changed, deletedIds);
     }
@@ -69,7 +70,10 @@ export class StandardUsageService {
       maxCacheSize: 1000,
       orderByField: 'timestamp',
       orderDirection: 'desc'
-    }, logs => callback(logs.filter(log => !log._isDeleted)));
+    }, logs => {
+      this.invalidateUsageHistory();
+      callback(logs.filter(log => !log._isDeleted));
+    });
   }
 
   async getUsageLogsForExport(): Promise<UsageLog[]> {
@@ -83,19 +87,48 @@ export class StandardUsageService {
   }
 
   // ─── Paginated Queries ────────────────────────────────────────────────────────
-  async getUsageHistoryPage(
+  private readonly historyPages = new Map<string, {
+    expires: number;
+    page: ReturnType<StandardUsageService['readHistoryPage']>;
+  }>();
+
+  invalidateUsageHistory(): void {
+    this.historyPages.clear();
+  }
+
+  async getUsageHistoryPage(stdId: string, pageSize = STANDARD_USAGE_HISTORY_PAGE_SIZE,
+    lastDoc: QueryDocumentSnapshot | null = null) {
+    const scope = this.auth.getRequestScope();
+    const key = JSON.stringify([scope, stdId, pageSize, lastDoc?.ref.path, lastDoc?.get('timestamp')]);
+    let entry = this.historyPages.get(key);
+    if (!entry || entry.expires <= Date.now()) {
+      if (this.historyPages.size >= 32) this.historyPages.clear();
+      entry = { expires: Date.now() + 30000, page: this.readHistoryPage(stdId, pageSize, lastDoc) };
+      this.historyPages.set(key, entry);
+    }
+    try {
+      const result = await entry.page;
+      if (scope !== this.auth.getRequestScope()) throw new Error('Phiên đăng nhập đã thay đổi.');
+      return { ...result, items: result.items.map(log => ({ ...log })) };
+    } catch (error) {
+      if (this.historyPages.get(key) === entry) this.historyPages.delete(key);
+      throw error;
+    }
+  }
+
+  private async readHistoryPage(
     stdId: string,
     pageSize = STANDARD_USAGE_HISTORY_PAGE_SIZE,
     lastDoc: QueryDocumentSnapshot | null = null
   ): Promise<{ items: UsageLog[]; lastDoc: QueryDocumentSnapshot | null; hasMore: boolean }> {
     const logsRef = collection(this.fb.db, `artifacts/${this.fb.APP_ID}/reference_standards/${stdId}/logs`);
     const constraints: QueryConstraint[] = [
-      orderBy('timestamp', 'desc'),
+      orderBy('timestamp', 'desc'), orderBy(documentId(), 'desc'),
       limit(Math.max(1, Math.min(pageSize, 500)))
     ];
     if (lastDoc) constraints.push(startAfter(lastDoc));
 
-    const snapshot = await getDocs(query(logsRef, ...constraints));
+    const snapshot = await getDocsFromServer(query(logsRef, ...constraints));
     this.readMonitor.record(
       'getDocs',
       `artifacts/${this.fb.APP_ID}/reference_standards/${stdId}/logs`,
@@ -122,7 +155,7 @@ export class StandardUsageService {
 
   async getEarliestUsageLog(stdId: string): Promise<UsageLog | null> {
     const logsRef = collection(this.fb.db, `artifacts/${this.fb.APP_ID}/reference_standards/${stdId}/logs`);
-    const snapshot = await getDocs(query(logsRef, orderBy('timestamp', 'asc'), limit(1)));
+    const snapshot = await getDocsFromServer(query(logsRef, orderBy('timestamp', 'asc'), limit(1)));
     this.readMonitor.record(
       'getDocs',
       `artifacts/${this.fb.APP_ID}/reference_standards/${stdId}/logs`,
@@ -145,11 +178,11 @@ export class StandardUsageService {
     const constraints: QueryConstraint[] = [
       where('timestamp', '>=', fromTimestamp),
       where('timestamp', '<=', toTimestamp),
-      orderBy('timestamp', 'desc'),
+      orderBy('timestamp', 'desc'), orderBy(documentId(), 'desc'),
       limit(pageSize)
     ];
     if (lastDoc) constraints.push(startAfter(lastDoc));
-    const snapshot = await getDocs(query(colRef, ...constraints));
+    const snapshot = await getDocsFromServer(query(colRef, ...constraints));
     return {
       items: snapshot.docs.map(d => ({ id: d.id, ...d.data() } as UsageLog)).filter(log => !log._isDeleted),
       lastDoc: snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null,
@@ -162,9 +195,9 @@ export class StandardUsageService {
     lastDoc: QueryDocumentSnapshot | null = null
   ): Promise<{ items: UsageLog[]; lastDoc: QueryDocumentSnapshot | null; hasMore: boolean }> {
     const colRef = collection(this.fb.db, `artifacts/${this.fb.APP_ID}/standard_usages`);
-    const constraints: QueryConstraint[] = [orderBy('timestamp', 'desc'), limit(pageSize)];
+    const constraints: QueryConstraint[] = [orderBy('timestamp', 'desc'), orderBy(documentId(), 'desc'), limit(pageSize)];
     if (lastDoc) constraints.push(startAfter(lastDoc));
-    const snapshot = await getDocs(query(colRef, ...constraints));
+    const snapshot = await getDocsFromServer(query(colRef, ...constraints));
     return {
       items: snapshot.docs.map(d => ({ id: d.id, ...d.data() } as UsageLog)).filter(log => !log._isDeleted),
       lastDoc: snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null,
@@ -250,6 +283,7 @@ export class StandardUsageService {
       });
       this.activityEvents.setInTransaction(transaction, activityRef, activityEvent);
     });
+    this.invalidateUsageHistory();
   }
 
   // ─── Backfill Usage Log (Manager — nhập bù lịch sử, ngày tùy chỉnh) ──────────
@@ -348,6 +382,7 @@ export class StandardUsageService {
       });
       this.activityEvents.setInTransaction(transaction, activityRef, activityEvent);
     });
+    this.invalidateUsageHistory();
   }
 
   // ─── Log Usage For Request ────────────────────────────────────────────────────
@@ -482,6 +517,7 @@ export class StandardUsageService {
       }
       return null;
     });
+    this.invalidateUsageHistory();
 
     if (lowStockContext) {
       await this.notificationCenter.publishActivityProjection(lowStockActivityRef.id, {
@@ -595,25 +631,25 @@ export class StandardUsageService {
       this.activityEvents.setInTransaction(transaction, activityRef, activityEvent);
       didRollback = true;
     });
+    this.invalidateUsageHistory();
   }
 
   async queryUsageLogsBeforeTimestamp(
     beforeTimestamp: number,
-    pageSize = 100
+    pageSize = 100, beforeId?: string
   ): Promise<{ items: UsageLog[]; hasMore: boolean }> {
     const colRef = collection(this.fb.db, `artifacts/${this.fb.APP_ID}/standard_usages`);
-    const snapshot = await getDocs(query(
-      colRef,
-      orderBy('timestamp', 'desc'),
-      startAfter(beforeTimestamp),
-      limit(pageSize)
-    ));
-    return {
-      items: snapshot.docs
-        .map(d => ({ id: d.id, ...d.data() } as UsageLog))
-        .filter(log => !log._isDeleted),
-      hasMore: snapshot.docs.length === pageSize
-    };
+    let cursor = beforeId ? startAfter(beforeTimestamp, beforeId) : startAfter(beforeTimestamp);
+    const size = Math.max(1, Math.min(pageSize, 500));
+    while (true) {
+      const snapshot = await getDocsFromServer(query(
+        colRef, orderBy('timestamp', 'desc'), orderBy(documentId(), 'desc'), cursor, limit(size)
+      ));
+      const items = snapshot.docs.map(d => ({ ...d.data(), id: d.id } as UsageLog))
+        .filter(log => !log._isDeleted);
+      if (items.length || snapshot.size < size) return { items, hasMore: snapshot.size === size };
+      cursor = startAfter(snapshot.docs[snapshot.size - 1]);
+    }
   }
 
   // ─── Admin Utilities ─────────────────────────────────────────────────────────

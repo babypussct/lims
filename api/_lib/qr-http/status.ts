@@ -9,7 +9,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { initializeFirebaseAdminIfNeeded } from '../firebase-admin.js';
 import { enforceQrRateLimit, isValidQrSessionId, QrRateLimitError } from '../qr-rate-limit.js';
-import { readQrPollTokenHeader, verifyQrPollTokenHash } from '../qr-session-auth.js';
+import { qrSessionEnded, readQrPollTokenHeader, verifyQrPollTokenHash } from '../qr-session-auth.js';
 
 const APP_ID = process.env['VITE_APP_ID'] || process.env['APP_ID'] || 'lims-cloud-fixed';
 const RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
@@ -53,7 +53,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return { kind: 'forbidden' as const };
       }
 
-      if (data['expiresAt'] < Date.now()) {
+      if (qrSessionEnded(data, Date.now())) {
         txn.delete(sessionRef);
         return { kind: 'expired' as const };
       }

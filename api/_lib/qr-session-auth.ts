@@ -32,3 +32,10 @@ export function verifyQrPollTokenHash(token: unknown, expectedHash: unknown): bo
   const expected = Buffer.from(expectedHash, 'hex');
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
+
+/** Only approved, unexpired sessions may be redeemed. */
+export function qrSessionEnded(data: Record<string, unknown>, now: number): boolean {
+  const expires = data['expiresAt'];
+  return typeof expires !== 'number' || !Number.isFinite(expires) || expires <= now ||
+    !['waiting', 'scanned', 'approved'].includes(String(data['status']));
+}

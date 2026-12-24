@@ -1,3 +1,5 @@
+import { CatalogueScope } from '../../core/services/catalogue-scope';
+import { AuthService } from '../../core/services/auth.service';
 
 import { Injectable, inject } from '@angular/core';
 import { FirebaseService } from '../../core/services/firebase.service';
@@ -9,6 +11,12 @@ import { Recipe } from '../../core/models/recipe.model';
 
 @Injectable({ providedIn: 'root' })
 export class RecipeService {
+  private readonly auth = inject(AuthService);
+  private readonly reads = new CatalogueScope(
+    () => this.auth.getRequestScope() + ':' + this.fb.catalogueVersion('recipes'),
+    () => this.invalidateCache(),
+  );
+
   private fb = inject(FirebaseService);
   private recipesCache: Recipe[] | null = null;
   private recipesLoadedAt = 0;
@@ -17,19 +25,29 @@ export class RecipeService {
   private recipeByIdRequests = new Map<string, Promise<Recipe | null>>();
   private readonly cacheTtlMs = 2 * 60 * 1000;
 
+  private invalidateCache(): void {
+    this.recipesCache = null;
+    this.recipesLoadedAt = 0;
+    this.recipesRequest = undefined;
+    this.recipeByIdCache.clear();
+    this.recipeByIdRequests.clear();
+  }
+
   private get collectionRef() {
     return collection(this.fb.db, `artifacts/${this.fb.APP_ID}/recipes`);
   }
 
   async getAllRecipes(forceRefresh = false): Promise<Recipe[]> {
+    const generation = this.reads.begin();
     if (!forceRefresh && this.recipesCache && Date.now() - this.recipesLoadedAt < this.cacheTtlMs) {
       return [...this.recipesCache];
     }
-    if (!forceRefresh && this.recipesRequest) return this.recipesRequest;
+    if (this.recipesRequest) return this.recipesRequest;
 
     const request = getDocs(query(this.collectionRef, orderBy('name')))
       .then(snapshot => snapshot.docs.map(d => ({ id: d.id, ...d.data() } as Recipe)))
       .then(items => {
+        this.reads.verify(generation);
         const loadedAt = Date.now();
         this.recipesCache = items;
         this.recipesLoadedAt = loadedAt;
@@ -46,6 +64,7 @@ export class RecipeService {
   }
 
   async getRecipesByIds(ids: string[]): Promise<Recipe[]> {
+    this.reads.begin();
     if (!ids || ids.length === 0) return [];
     const uniqueIds = [...new Set(ids)];
 
@@ -68,6 +87,7 @@ export class RecipeService {
   }
 
   private async getRecipeByIdCached(id: string): Promise<Recipe | null> {
+    const generation = this.reads.begin();
     const cached = this.recipeByIdCache.get(id);
     if (cached && Date.now() - cached.loadedAt < this.cacheTtlMs) return cached.item;
 
@@ -80,6 +100,7 @@ export class RecipeService {
         : null
       )
       .then(item => {
+        this.reads.verify(generation);
         this.recipeByIdCache.set(id, { item, loadedAt: Date.now() });
         return item;
       });
@@ -94,18 +115,14 @@ export class RecipeService {
   async saveRecipe(recipe: Recipe): Promise<void> {
     const ref = doc(this.fb.db, `artifacts/${this.fb.APP_ID}/recipes/${recipe.id}`);
     await setDoc(ref, { ...recipe, lastUpdated: serverTimestamp() });
-    this.recipesCache = null;
-    this.recipesLoadedAt = 0;
-    this.recipeByIdCache.set(recipe.id, { item: recipe, loadedAt: Date.now() });
+    this.reads.invalidate();
     await this.fb.updateMetadata('recipes');
   }
 
   async deleteRecipe(id: string): Promise<void> {
     const ref = doc(this.fb.db, `artifacts/${this.fb.APP_ID}/recipes/${id}`);
     await deleteDoc(ref);
-    this.recipesCache = null;
-    this.recipesLoadedAt = 0;
-    this.recipeByIdCache.set(id, { item: null, loadedAt: Date.now() });
+    this.reads.invalidate();
     await this.fb.updateMetadata('recipes');
   }
 }

@@ -1,3 +1,4 @@
+import { readStandardPages } from './standard-pages';
 import { Injectable, inject } from '@angular/core';
 import {
   collection,
@@ -226,11 +227,11 @@ export class StandardCodeRegistryService {
         collection(this.fb.db, `artifacts/${this.fb.APP_ID}/reference_standards`),
         where('internal_id', '==', normalizedCode),
       );
-      const snapshot = await getDocs(sameCodeQuery);
+      const snapshot = await getDocsFromServer(sameCodeQuery);
       this.readMonitor?.record?.('getDocs', `artifacts/${this.fb.APP_ID}/reference_standards`, snapshot.docs.length, { phase: 'single' });
       return snapshot.docs.map(docSnap => ({ id: docSnap.id, ...docSnap.data() } as ReferenceStandard));
     }
-    const snapshot = await getDocs(collection(this.fb.db, `artifacts/${this.fb.APP_ID}/reference_standards`));
+    const snapshot = await readStandardPages(collection(this.fb.db, `artifacts/${this.fb.APP_ID}/reference_standards`));
     this.readMonitor?.record?.('getDocs', `artifacts/${this.fb.APP_ID}/reference_standards`, snapshot.docs.length, { phase: 'batch' });
     return snapshot.docs
       .map(docSnap => ({ id: docSnap.id, ...docSnap.data() } as ReferenceStandard))
@@ -242,6 +243,7 @@ export class StandardCodeRegistryService {
     extraCandidateIds: readonly string[] = [],
     excludeStandardId?: string,
   ): Promise<string[]> {
+    normalizedCode = normalizeInternalId(normalizedCode);
     const isCertified = await this.isNormalizationCertified();
     let baseIds: string[];
     if (isCertified) {
@@ -728,13 +730,13 @@ export class StandardCodeRegistryService {
       collection(this.fb.db, `artifacts/${this.fb.APP_ID}/reference_standards`),
       where('internal_id', '==', normalizedCode),
     );
-    const snapshot = await getDocs(sameCodeQuery);
+    const snapshot = await getDocsFromServer(sameCodeQuery);
     this.readMonitor?.record?.('getDocs', `artifacts/${this.fb.APP_ID}/reference_standards`, snapshot.docs.length, { phase: 'single' });
     return snapshot.docs.map(docSnap => docSnap.id);
   }
 
   protected async scanAllSameCodeStandardIds(normalizedCode: string, excludeStandardId: string): Promise<string[]> {
-    const snapshot = await getDocs(collection(this.fb.db, `artifacts/${this.fb.APP_ID}/reference_standards`));
+    const snapshot = await readStandardPages(collection(this.fb.db, `artifacts/${this.fb.APP_ID}/reference_standards`));
     this.readMonitor?.record?.('getDocs', `artifacts/${this.fb.APP_ID}/reference_standards`, snapshot.docs.length, { phase: 'batch' });
     return snapshot.docs
       .filter(docSnap => docSnap.id !== excludeStandardId)

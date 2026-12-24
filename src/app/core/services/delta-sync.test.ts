@@ -5,6 +5,7 @@ import test from 'node:test';
 import { StandardCacheService } from '../../features/standards/services/standard-cache.service';
 import {
   DeltaSyncService,
+  seedCoverage,
   buildDeltaAuthScope,
   buildDeltaStorageEvictionPlan,
   buildScopedDeltaKey,
@@ -1137,4 +1138,30 @@ test('offline empty fromCache seed never anchors a synthetic cursor and recovers
   } finally {
     idb.resetForTest();
   }
+});
+
+test('shared devices and failed IndexedDB writes never fall back to persistent local data', async () => {
+  const service = Object.create(DeltaSyncService.prototype) as any;
+  service._volatileCursors = new Map();
+  let attempts = 0;
+  let fallback = 0;
+  service._idbStorage = { isAvailable: () => true, set: async () => { attempts++; return false; } };
+  service._persistLegacyCache = () => fallback++;
+  const config = { cacheKey: 'test', cursorKey: 'clock', collectionPath: 'demo' };
+  service.canPersist = () => false;
+  service._updateCacheAndCursor([{ id: 'shared' }], config, 100);
+  await Promise.resolve();
+  assert.equal(attempts, 0);
+  service.canPersist = () => true;
+  service._updateCacheAndCursor([{ id: 'personal' }], config, 200);
+  await Promise.resolve();
+  assert.equal(attempts, 1);
+  assert.equal(fallback, 0);
+});
+
+test('coverage is conservative at the query boundary and when offline', () => {
+  assert.equal(seedCoverage(0, 100, false), 'complete');
+  assert.equal(seedCoverage(100, 100, false), 'partial');
+  assert.equal(seedCoverage(101, 100, false), 'partial');
+  assert.equal(seedCoverage(0, 100, true), 'unknown');
 });

@@ -14,16 +14,36 @@ export interface DeltaIndexedDbEntry<T = unknown> {
   items: T[];
   updatedAt: number;
   cursorMillis?: number;
+  revision?: number;
+  coverage?: 'unknown' | 'partial' | 'complete';
 }
 
 export class DeltaIndexedDbStorage {
   private static instance: DeltaIndexedDbStorage | null = null;
+  private epoch = 0;
+  private channel?: BroadcastChannel;
+  private readonly observed = new Map<string, number>();
   private dbPromise: Promise<IDBDatabase | null> | null = null;
   private mockDb: any = null;
   private unavailable = false;
 
   readonly DB_NAME = 'lims_delta_sync_v1';
   readonly STORE_NAME = 'cache_entries';
+
+  constructor() {
+    if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return;
+    try {
+      this.channel = new BroadcastChannel('lims-delta-invalidations-v1');
+      this.channel.onmessage = event => {
+        // A hint only. The transaction still compares the stored revision.
+        if (event.data === 'purged') this.epoch++;
+      };
+    } catch { /* IndexedDB remains authoritative when channels are unavailable. */ }
+  }
+
+  private purgeCommitted(): void {
+    try { this.channel?.postMessage('purged'); } catch { /* Optional hint. */ }
+  }
 
   static getInstance(): DeltaIndexedDbStorage {
     if (!this.instance) {
@@ -44,6 +64,7 @@ export class DeltaIndexedDbStorage {
   }
 
   resetForTest(): void {
+    this.observed.clear();
     this.mockDb = null;
     this.dbPromise = null;
     this.unavailable = false;
@@ -97,8 +118,10 @@ export class DeltaIndexedDbStorage {
           req.onsuccess = () => {
             const entry = req.result as DeltaIndexedDbEntry<T> | undefined;
             if (entry && Array.isArray(entry.items)) {
+              this.observed.set(key, entry.revision ?? 0);
               resolve(entry);
             } else {
+              this.observed.delete(key);
               resolve(null);
             }
           };
@@ -112,7 +135,10 @@ export class DeltaIndexedDbStorage {
     }
   }
 
-  async set<T>(key: string, items: readonly T[], cursorMillis = 0): Promise<boolean> {
+  async set<T>(key: string, items: readonly T[], cursorMillis = 0,
+    coverage: DeltaIndexedDbEntry<T>['coverage'] = 'unknown'): Promise<boolean> {
+    const epoch = this.epoch;
+    const snapshot = [...items];
     try {
       const db = await this.getDb();
       if (!db) return false;
@@ -121,14 +147,29 @@ export class DeltaIndexedDbStorage {
         try {
           const tx = db.transaction(this.STORE_NAME, 'readwrite');
           const store = tx.objectStore(this.STORE_NAME);
-          const entry: DeltaIndexedDbEntry<T> = {
-            key,
-            items: [...items],
-            updatedAt: Date.now(),
-            cursorMillis,
+          let accepted = 0;
+          const read = store.get(key);
+          read.onsuccess = () => {
+            const previous = read.result as DeltaIndexedDbEntry<T> | undefined;
+            if (epoch !== this.epoch || (previous?.cursorMillis ?? 0) > cursorMillis) return;
+            // Two tabs may share the same millisecond cursor. A writer that
+            // has not seen the latest commit cannot replace that generation.
+            const seen = this.observed.get(key) ?? 0;
+            if (!previous && seen > 0) return;
+            if (previous && cursorMillis === previous.cursorMillis && seen !== (previous.revision ?? 0)) return;
+            const entry: DeltaIndexedDbEntry<T> = {
+              key, items: snapshot, updatedAt: Date.now(), cursorMillis, coverage,
+              revision: (previous?.revision ?? 0) + 1,
+            };
+            try {
+              store.put(entry);
+              accepted = entry.revision!;
+            } catch { tx.abort(); }
           };
-          store.put(entry);
-          tx.oncomplete = () => resolve(true);
+          tx.oncomplete = () => {
+            if (accepted && epoch === this.epoch) this.observed.set(key, accepted);
+            resolve(accepted > 0);
+          };
           tx.onerror = () => resolve(false);
           tx.onabort = () => resolve(false);
         } catch {
@@ -139,6 +180,8 @@ export class DeltaIndexedDbStorage {
   }
 
   async remove(key: string): Promise<void> {
+    this.observed.delete(key);
+    this.epoch++;
     try {
       const db = await this.getDb();
       if (!db) return;
@@ -159,6 +202,8 @@ export class DeltaIndexedDbStorage {
   }
 
   async clear(): Promise<void> {
+    this.observed.clear();
+    this.epoch++;
     try {
       const db = await this.getDb();
       if (!db) return;
@@ -168,7 +213,7 @@ export class DeltaIndexedDbStorage {
           const tx = db.transaction(this.STORE_NAME, 'readwrite');
           const store = tx.objectStore(this.STORE_NAME);
           store.clear();
-          tx.oncomplete = () => resolve();
+          tx.oncomplete = () => { this.purgeCommitted(); resolve(); };
           tx.onerror = () => resolve();
           tx.onabort = () => resolve();
         } catch {
@@ -179,6 +224,7 @@ export class DeltaIndexedDbStorage {
   }
 
   async clearByScope(scopeId: string): Promise<void> {
+    this.epoch++;
     try {
       const db = await this.getDb();
       if (!db || !scopeId) return;
@@ -192,16 +238,18 @@ export class DeltaIndexedDbStorage {
             const cursor = cursorReq.result;
             if (cursor) {
               const key = String(cursor.key);
-              if (key.includes(scopeId)) {
+              const marker = key.lastIndexOf('__ds3__');
+              const scope = marker < 0 ? key.split('__')[0] : key.slice(marker + 7).split('__')[0];
+              if (scope === scopeId) {
+                this.observed.delete(key);
                 cursor.delete();
               }
               cursor.continue();
-            } else {
-              resolve();
             }
           };
+          tx.onabort = () => resolve();
           cursorReq.onerror = () => resolve();
-          tx.oncomplete = () => resolve();
+          tx.oncomplete = () => { this.purgeCommitted(); resolve(); };
           tx.onerror = () => resolve();
         } catch {
           resolve();

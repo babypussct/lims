@@ -96,7 +96,7 @@ describe('dashboard shared UI primitive integration', () => {
 
     assert.ok(helperStart >= 0);
     assert.match(helper, /this\.state\.loadReferenceStandards\(\)/);
-    assert.match(helper, /this\.state\.loadAllStandardRequests\(\)/);
+    assert.match(helper, /this\.state\.loadBorrowedStandards\(\)/);
     assert.match(helper, /Không thể tải đầy đủ dữ liệu bắt buộc cho Trang bìa/);
 
     const coverLoad = component.indexOf('const coverStandardsLoad = this.ensureExportCoverStandardsLoaded();');

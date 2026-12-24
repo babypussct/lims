@@ -7,6 +7,10 @@ import {
   type Firestore,
 } from 'firebase-admin/firestore';
 import {
+  ARCHIVE_ONLY_COLLECTIONS,
+  backupSchema,
+  BACKUP_SCHEMA_VERSION,
+  FIRESTORE_RETAINED_LEGACY_COLLECTION_CATALOG,
   FIRESTORE_BACKUP_COLLECTION_CATALOG,
   FIRESTORE_BACKUP_IGNORED_COLLECTIONS,
   FIRESTORE_ROOT_COLLECTION_CATALOG,
@@ -40,7 +44,6 @@ export interface FirestoreBackupOptions {
   appId: string;
   onRecord: (record: FirestoreBackupRecord) => Promise<void>;
   onDriveReference: (value: unknown, path: string) => void;
-  includeEphemeralRecords?: boolean;
   /** Stop before a single backup can consume the whole daily Spark read quota. */
   maxFirestoreReads?: number;
   /** Reads already committed by earlier resumable chunks. */
@@ -300,16 +303,15 @@ async function emitDocument(
   options: FirestoreBackupOptions,
   stats: FirestoreBackupStats,
   collectionLabel: string,
-  isEphemeral: boolean,
 ): Promise<void> {
   const path = document.ref.path;
-  const rawData = document.data();
-  options.onDriveReference(rawData, path);
-  if (isEphemeral && !options.includeEphemeralRecords) {
+  // Exclude protected paths before decoding fields or discovering Drive references.
+  if (path.split('/').some((part, i) => i % 2 === 0 && NEVER_RESTORE_COLLECTIONS.has(part) && !ARCHIVE_ONLY_COLLECTIONS.has(part))) {
     incrementExcludedStats(stats, collectionLabel);
-    await options.onRecord({ path, collection: collectionLabel, documentId: document.id, parentPath: parentPath(path), excluded: true });
     return;
   }
+  const rawData = document.data();
+  if (!ARCHIVE_ONLY_COLLECTIONS.has(document.ref.parent.id)) options.onDriveReference(rawData, path);
   const sanitized = sanitizeForBackup(rawData, stats);
   const serialized = serializeFirestoreValue(sanitized, options.db);
   const bytes = Buffer.byteLength(JSON.stringify(serialized));
@@ -334,11 +336,11 @@ async function walkCollection(
   const collectionLabel = collectionRef.path.startsWith('artifacts/')
     ? collectionRef.path.split('/').slice(2).join('/')
     : collectionRef.path;
-  const isEphemeral = collectionRef.id === 'auth_sessions';
+
   for (const document of snapshot.docs) {
     if (visitedPaths.has(document.ref.path)) continue;
     visitedPaths.add(document.ref.path);
-    await emitDocument(document, options, stats, collectionLabel, isEphemeral);
+    await emitDocument(document, options, stats, collectionLabel);
     const children = await document.ref.listCollections();
     for (const child of children) {
       const childPath = child.path;
@@ -369,7 +371,7 @@ async function walkKnownCollectionGroup(
     const parentDocumentPath = segments.slice(0, 4).join('/');
     if (!visitedPaths.has(parentDocumentPath)) stats.orphanSubcollectionCount++;
     visitedPaths.add(document.ref.path);
-    await emitDocument(document, options, stats, `${parentCollection}/${collectionId}`, false);
+    await emitDocument(document, options, stats, `${parentCollection}/${collectionId}`);
   }
 }
 
@@ -377,6 +379,10 @@ function collectionLabelFromCollectionPath(path: string): string {
   const segments = path.split('/').filter(Boolean);
   return segments[0] === 'artifacts' ? segments.slice(2).join('/') : segments.join('/');
 }
+
+// Several parent collections use 'history'. Scan each collection group once,
+// otherwise a resumable backup duplicates orphan records across group cursors.
+const nestedGroupIds = [...new Set(FIRESTORE_SUBCOLLECTION_CATALOG.map(item => item.collection))];
 
 function createChunkStats(): FirestoreBackupStats {
   return {
@@ -498,14 +504,13 @@ export async function collectFirestoreBackupChunk(
       state.queue.shift();
       continue;
     }
-    const isEphemeral = task.path.split('/').filter(Boolean).at(-1) === 'auth_sessions';
+
     for (const document of snapshot.docs) {
       await emitDocument(
         document,
         options,
         stats,
         task.collectionLabel,
-        isEphemeral,
       );
       for (const child of await document.ref.listCollections()) {
         if (FIRESTORE_BACKUP_IGNORED_COLLECTIONS.has(child.id)) continue;
@@ -524,11 +529,11 @@ export async function collectFirestoreBackupChunk(
   }
 
   while (remaining > 0 && state.phase === 'GROUPS') {
-    if (state.groupIndex >= FIRESTORE_SUBCOLLECTION_CATALOG.length) {
+    if (state.groupIndex >= nestedGroupIds.length) {
       state.phase = 'COMPLETE';
       break;
     }
-    const collectionId = FIRESTORE_SUBCOLLECTION_CATALOG[state.groupIndex].collection;
+    const collectionId = nestedGroupIds[state.groupIndex];
     const limit = Math.min(pageSize, remaining);
     let query = options.db.collectionGroup(collectionId).orderBy(FieldPath.documentId()).limit(limit);
     if (state.groupCursor) query = query.startAfter(state.groupCursor);
@@ -553,7 +558,7 @@ export async function collectFirestoreBackupChunk(
       // orphaned nested documents whose parent path was not discoverable.
       if (seenCollectionPaths.has(nestedCollectionPath)) continue;
       stats.orphanSubcollectionCount++;
-      await emitDocument(document, options, stats, `${parentCollection}/${collectionId}`, false);
+      await emitDocument(document, options, stats, `${parentCollection}/${collectionId}`);
     }
     if (snapshot.size < limit) {
       state.groupIndex++;
@@ -563,7 +568,7 @@ export async function collectFirestoreBackupChunk(
     }
   }
 
-  if (state.phase === 'GROUPS' && state.groupIndex >= FIRESTORE_SUBCOLLECTION_CATALOG.length) state.phase = 'COMPLETE';
+  if (state.phase === 'GROUPS' && state.groupIndex >= nestedGroupIds.length) state.phase = 'COMPLETE';
   state.seenCollectionPaths = [...seenCollectionPaths];
   state.unknownCollections = [...new Set([...state.unknownCollections, ...stats.unknownCollections])].sort();
   return { queue: state, stats };
@@ -606,7 +611,7 @@ export async function collectFirestoreBackup(options: FirestoreBackupOptions): P
     }
     await walkCollection(collection, options, stats, visitedPaths);
   }
-  for (const { collection: collectionId } of FIRESTORE_SUBCOLLECTION_CATALOG) {
+  for (const collectionId of nestedGroupIds) {
     await walkKnownCollectionGroup(options.db, options, stats, visitedPaths, collectionId);
   }
   return stats;
@@ -620,11 +625,23 @@ export function countRestoreableRecords(records: Iterable<FirestoreBackupRecord>
   return count;
 }
 
-export function isRestoreablePath(path: string, appId: string): boolean {
+export function isRestoreablePath(path: string, appId: string, version = BACKUP_SCHEMA_VERSION): boolean {
+  return isBackupRecordPath(path, appId, version) && !ARCHIVE_ONLY_COLLECTIONS.has(path.split('/')[2]);
+}
+
+export function isBackupRecordPath(path: string, appId: string, version: number): boolean {
   const segments = path.split('/');
   if (segments.some(segment => !segment || segment === '.' || segment === '..')) return false;
-  if (segments.includes('auth_sessions')) return false;
-  if (segments.some(segment => FIRESTORE_BACKUP_IGNORED_COLLECTIONS.has(segment))) return false;
+  if (segments.some((part, i) => i % 2 === 0 && NEVER_RESTORE_COLLECTIONS.has(part) && !ARCHIVE_ONLY_COLLECTIONS.has(part))) return false;
+  if (segments.some((part, i) => i % 2 === 0 && FIRESTORE_BACKUP_IGNORED_COLLECTIONS.has(part))) return false;
   if (path.startsWith('releases/')) return segments.length === 2;
-  return pathBelongsToApp(path, appId) && segments.length >= 4 && segments.length % 2 === 0;
+  if (!pathBelongsToApp(path, appId)) return false;
+  const schema = backupSchema(version);
+  const parent = segments[2];
+  if (segments.length === 4) {
+    return schema.collections.some(name => name === parent)
+      || FIRESTORE_RETAINED_LEGACY_COLLECTION_CATALOG.some(name => name === parent);
+  }
+  return segments.length === 6 && schema.nested.some(item =>
+    item.parentCollection === parent && item.collection === segments[4]);
 }

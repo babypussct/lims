@@ -169,6 +169,7 @@ test('exports Google Workspace files through the same-origin Drive proxy', async
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     requestedUrl = String(input);
     requestedSignal = init?.signal;
+    assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer synthetic');
     return new Response(new Uint8Array([1, 2, 3]), {
       status: 200,
       headers: { 'Content-Type': 'application/pdf' },
@@ -176,7 +177,9 @@ test('exports Google Workspace files through the same-origin Drive proxy', async
   }) as typeof fetch;
 
   try {
-    const blob = await new GoogleDriveService().exportFile('doc-id', 'application/pdf', controller.signal);
+    const drive = new GoogleDriveService();
+    drive.bindLimsToken(async () => 'synthetic');
+    const blob = await drive.exportFile('doc-id', 'application/pdf', controller.signal);
     assert.equal(blob.size, 3);
     assert.match(requestedUrl, /^\/api\/google\/drive\/download\?/);
     assert.match(decodeURIComponent(requestedUrl), /fileId=doc-id/);
@@ -348,4 +351,36 @@ test('clearSession revokes client-only GIS tokens, treats HTTP 204 as unconfirme
       value: originalSessionStorage,
     });
   }
+});
+
+test('rejects a delayed Drive response and forgets cached folders after a scope change', async () => {
+  const originalFetch = globalThis.fetch;
+  const drive = new GoogleDriveService();
+  await assert.rejects(drive.downloadFile('test'), /LIMS_AUTH_REQUIRED/);
+  drive.bindLimsToken(async () => 'synthetic');
+  drive.setCachedFolder('shared', [{ id: 'test' }]);
+  globalThis.fetch = async () => {
+    drive.invalidateAccess();
+    return new Response('synthetic');
+  };
+  try {
+    await assert.rejects(drive.downloadFile('test'), /DRIVE_SCOPE_CHANGED/);
+    assert.equal(drive.getCachedFolder('shared'), null);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('ignores late silent OAuth grants after changing access scope', async () => {
+  const drive = new GoogleDriveService();
+  const client = drive as unknown as {
+    tokenClient: { requestAccessToken(): void };
+    currentCallback(data: object): void;
+  };
+  client.tokenClient = { requestAccessToken() {} };
+  const pending = drive.tryAuthSilent();
+  drive.invalidateAccess();
+  client.currentCallback({ access_token: 'synthetic' });
+  await assert.rejects(pending, /DRIVE_SCOPE_CHANGED/);
+  assert.equal(drive.hasValidToken, false);
 });

@@ -1,3 +1,5 @@
+import { CatalogueScope } from '../../core/services/catalogue-scope';
+import { AuthService } from '../../core/services/auth.service';
 import { Injectable, inject } from '@angular/core';
 import { FirebaseService } from '../../core/services/firebase.service';
 import { collection, doc, getDocs, setDoc, deleteDoc, writeBatch,
@@ -6,6 +8,12 @@ import { MasterDevice } from '../../core/models/sop.model';
 
 @Injectable({ providedIn: 'root' })
 export class MasterDeviceService {
+  private readonly auth = inject(AuthService);
+  private readonly reads = new CatalogueScope(
+    () => this.auth.getRequestScope() + ':' + this.fb.catalogueVersion('master_devices'),
+    () => this.invalidateCache(),
+  );
+
   private fb = inject(FirebaseService);
   private readonly cacheTtlMs = 5 * 60 * 1000;
   private cachedAll: MasterDevice[] | null = null;
@@ -17,6 +25,7 @@ export class MasterDeviceService {
   }
 
   async getAll(forceRefresh = false): Promise<MasterDevice[]> {
+    const generation = this.reads.begin();
     if (!forceRefresh && this.cachedAll && Date.now() - this.cachedAt < this.cacheTtlMs) {
       return this.cachedAll;
     }
@@ -26,6 +35,7 @@ export class MasterDeviceService {
       const q = query(this.colRef, orderBy('name'));
       const snap = await getDocs(q);
       const items = snap.docs.map(d => ({ id: d.id, ...d.data() } as MasterDevice));
+      this.reads.verify(generation);
       this.cachedAll = items;
       this.cachedAt = Date.now();
       return items;
@@ -39,6 +49,7 @@ export class MasterDeviceService {
   }
 
   private invalidateCache() {
+    this.inFlight = undefined;
     this.cachedAll = null;
     this.cachedAt = 0;
   }
@@ -46,13 +57,15 @@ export class MasterDeviceService {
   async save(device: MasterDevice): Promise<void> {
     const ref = doc(this.fb.db, `artifacts/${this.fb.APP_ID}/master_devices/${device.id}`);
     await setDoc(ref, { ...device, lastUpdated: serverTimestamp() });
-    this.invalidateCache();
+    this.reads.invalidate();
+    await this.fb.updateMetadata('master_devices');
   }
 
   async delete(id: string): Promise<void> {
     const ref = doc(this.fb.db, `artifacts/${this.fb.APP_ID}/master_devices/${id}`);
     await deleteDoc(ref);
-    this.invalidateCache();
+    this.reads.invalidate();
+    await this.fb.updateMetadata('master_devices');
   }
 
   async toggleDefault(item: MasterDevice): Promise<void> {
@@ -69,7 +82,8 @@ export class MasterDeviceService {
       }
     }
     await batch.commit();
-    this.invalidateCache();
+    this.reads.invalidate();
+    await this.fb.updateMetadata('master_devices');
   }
 
   async seedDefaults(): Promise<void> {

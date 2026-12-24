@@ -106,42 +106,9 @@ export class MasterTargetService {
     const cacheKey = this._deltaCacheKey;
     this.ensureSingleton();
 
-    // Nếu signal đã có data → trả ngay (0 reads)
-    const current = this.analytes();
-    if (current.length > 0) return current;
-
-    // Chưa có data → đọc từ DeltaSync cache (localStorage)
-    const cached = this.deltaSync.getCache<MasterAnalyte>(cacheKey);
-    if (cached.length > 0) {
-      const sorted = [...cached].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-      this.analytes.set(sorted);
-      return sorted;
-    }
-
-    // Cache hoàn toàn rỗng → đợi singleton fetch xong (chỉ lần đầu tiên)
-    return new Promise<MasterAnalyte[]>((resolve) => {
-      let settled = false;
-      const finish = (data: MasterAnalyte[]) => {
-        if (settled) return;
-        settled = true;
-        clearInterval(check);
-        clearTimeout(timeout);
-        resolve(data);
-      };
-      const check = setInterval(() => {
-        if (this._deltaCacheKey !== cacheKey || this.activeDeltaCacheKey !== cacheKey) {
-          finish([]);
-          return;
-        }
-        const data = this.analytes();
-        const status = this.deltaSync.getSingletonStatus(cacheKey);
-        if (data.length > 0 || status === 'listening' || status === 'failed') {
-          finish(data);
-        }
-      }, 100);
-      // Timeout sau 5s → trả rỗng
-      const timeout = setTimeout(() => finish([]), 5000);
-    });
+    if (!this.auth.currentUser()) return [];
+    const rows = await this.deltaSync.completeCatalogue<MasterAnalyte>(cacheKey);
+    return [...rows].sort((a,b) => (a.name || '').localeCompare(b.name || ''));
   }
 
   async getById(id: string): Promise<MasterAnalyte | undefined> {

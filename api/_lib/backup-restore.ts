@@ -18,11 +18,10 @@ import type {
 } from './backup-contract.js';
 import {
   BACKUP_FORMAT_VERSION,
-  BACKUP_SCHEMA_VERSION,
+  ARCHIVE_ONLY_COLLECTIONS,
+  backupSchema,
   BACKUP_SERIALIZER_VERSION,
-  FIRESTORE_COLLECTION_CATALOG,
   FIRESTORE_ROOT_COLLECTION_CATALOG,
-  FIRESTORE_SUBCOLLECTION_CATALOG,
   NEVER_RESTORE_COLLECTIONS,
   safeBackupName,
   configuredBackupAppId,
@@ -42,6 +41,7 @@ import {
 import {
   collectFirestoreBackup,
   deserializeFirestoreValue,
+  isBackupRecordPath,
   isRestoreablePath,
   sanitizeFirestoreDataForBackup,
   serializeFirestoreValue,
@@ -457,7 +457,7 @@ function validateManifest(value: unknown, backupFolderId: string, key: BackupKey
   if (typeof manifest.backupId !== 'string' || !manifest.backupId) throw new Error('Manifest thiếu backupId.');
   if (typeof manifest.appId !== 'string' || !manifest.appId) throw new Error('Manifest thiếu appId.');
   if (manifest.formatVersion !== BACKUP_FORMAT_VERSION) throw new Error(`Manifest formatVersion ${manifest.formatVersion} không được hỗ trợ.`);
-  if (manifest.schemaVersion !== BACKUP_SCHEMA_VERSION) throw new Error(`Manifest schemaVersion ${manifest.schemaVersion} không được hỗ trợ.`);
+  const schema = backupSchema(manifest.schemaVersion);
   if (manifest.serializerVersion !== BACKUP_SERIALIZER_VERSION) throw new Error(`Manifest serializerVersion ${manifest.serializerVersion} không được hỗ trợ.`);
   if (!['RUNNING', 'COMPLETED', 'COMPLETED_WITH_WARNINGS', 'FAILED'].includes(manifest.status)) throw new Error('Manifest có status không hợp lệ.');
   if (typeof manifest.projectId !== 'string' || !manifest.projectId) throw new Error('Manifest thiếu projectId.');
@@ -491,9 +491,9 @@ function validateManifest(value: unknown, backupFolderId: string, key: BackupKey
   assertStringArray(manifest.firestore.rootCollections, 'firestore.rootCollections');
   assertStringArray(manifest.firestore.nestedPatterns, 'firestore.nestedPatterns');
   assertStringArray(manifest.firestore.unknownCollections, 'firestore.unknownCollections');
-  assertExactStringSet(manifest.firestore.topLevelCollections, FIRESTORE_COLLECTION_CATALOG, 'firestore.topLevelCollections');
+  assertExactStringSet(manifest.firestore.topLevelCollections, schema.collections, 'firestore.topLevelCollections');
   assertExactStringSet(manifest.firestore.rootCollections, FIRESTORE_ROOT_COLLECTION_CATALOG, 'firestore.rootCollections');
-  assertExactStringSet(manifest.firestore.nestedPatterns, FIRESTORE_SUBCOLLECTION_CATALOG.map(item => `${item.parentCollection}/{id}/${item.collection}`), 'firestore.nestedPatterns');
+  assertExactStringSet(manifest.firestore.nestedPatterns, schema.nested.map(item => `${item.parentCollection}/{id}/${item.collection}`), 'firestore.nestedPatterns');
   if (!Array.isArray(manifest.firestore.pathCounts)) throw new Error('Manifest thiếu firestore.pathCounts.');
   for (const item of manifest.firestore.pathCounts) {
     if (!isRecord(item) || typeof item.path !== 'string' || typeof item.collection !== 'string') throw new Error('Manifest có firestore.pathCounts không hợp lệ.');
@@ -548,14 +548,14 @@ function partLabel(part: unknown): string {
 function validateParsedPartRecords(
   part: BackupPartManifest,
   records: unknown[],
-  appId: string,
+  manifest: BackupManifest,
 ): void {
   if (part.category === 'firestore') {
     for (const value of records) {
       if (!isRecord(value) || typeof value['path'] !== 'string' || typeof value['collection'] !== 'string' || typeof value['documentId'] !== 'string' || value['data'] === undefined) {
         throw new Error('Có Firestore record thiếu path/collection/documentId/data.');
       }
-      if (!isRestoreablePath(value['path'] as string, appId)) throw new Error(`Firestore path không được restore: ${value['path']}`);
+      if (!isBackupRecordPath(value['path'] as string, manifest.appId, manifest.schemaVersion)) throw new Error(`Firestore path không được restore: ${value['path']}`);
     }
   }
   if (part.category === 'auth') {
@@ -876,7 +876,7 @@ export async function advanceBackupVerification(
           ? parseNdjson(payload.plaintext, `Phân đoạn ${partLabel(part)}`)
           : [parseJsonBuffer(payload.plaintext, `Phân đoạn ${partLabel(part)}`)];
         if (parsed.length !== part.recordCount) throw new Error(`Số record thực tế ${parsed.length} khác manifest ${part.recordCount}.`);
-        validateParsedPartRecords(part, parsed, loaded.manifest.appId);
+        validateParsedPartRecords(part, parsed, loaded.manifest);
         if (part.category === 'firestore') state.firestoreRecordCount += parsed.length;
         if (part.category === 'auth') state.authRecordCount += parsed.length;
         state.checkedParts++;
@@ -1020,7 +1020,7 @@ export async function verifyBackup(
         ? parseNdjson(payload.plaintext, `Phân đoạn ${partLabel(part)}`)
         : [parseJsonBuffer(payload.plaintext, `Phân đoạn ${partLabel(part)}`)];
       if (parsed.length !== part.recordCount) throw new Error(`Số record thực tế ${parsed.length} khác manifest ${part.recordCount}.`);
-      validateParsedPartRecords(part, parsed, manifest.appId);
+      validateParsedPartRecords(part, parsed, manifest);
       if (part.category === 'firestore') firestoreRecordCount += parsed.length;
       if (part.category === 'auth') authRecordCount += parsed.length;
       checkedParts++;
@@ -1283,7 +1283,9 @@ async function restoreFirestore(
   }> = [];
   for (const record of records) {
     if (record.excluded || record.data === undefined) continue;
-    if (!isRestoreablePath(record.path, manifest.appId) || protectedCollection(record.path)) {
+    if (isBackupRecordPath(record.path, manifest.appId, manifest.schemaVersion)
+        && ARCHIVE_ONLY_COLLECTIONS.has(record.path.split('/')[2])) continue;
+    if (!isRestoreablePath(record.path, manifest.appId, manifest.schemaVersion) || protectedCollection(record.path)) {
       throw new Error(`Backup chứa Firestore path không được restore: ${record.path}`);
     }
     if (seenPaths.has(record.path)) throw new Error(`Backup chứa Firestore path lặp: ${record.path}`);
@@ -1360,7 +1362,7 @@ async function restoreFirestore(
       db: input.db,
       appId: manifest.appId,
       onRecord: async record => {
-        if (!record.excluded && isRestoreablePath(record.path, manifest.appId) && !protectedCollection(record.path)) currentPaths.add(record.path);
+        if (!record.excluded && isRestoreablePath(record.path, manifest.appId, manifest.schemaVersion) && !protectedCollection(record.path)) currentPaths.add(record.path);
       },
       onDriveReference: () => undefined,
       maxFirestoreReads: Math.max(0, maxFirestoreReads - summary.firestoreReads),
@@ -1902,6 +1904,9 @@ export async function runRestore(input: RestoreInput): Promise<RestoreReport> {
     const firestore = await restoreFirestore(input, manifest, records, new Map(Object.entries(drive.idMap)), selectedPaths, checkpoint);
     const auth = await restoreAuthUsers(input, manifest, authRecords, checkpoint);
     const warnings = [...verification.warnings];
+    if (records.some(r => ARCHIVE_ONLY_COLLECTIONS.has(r.path.split('/')[2]))) {
+      warnings.push('Dữ liệu bảo trì và nhật ký worker QC chỉ lưu để đối chiếu, không tự khôi phục.');
+    }
     if (manifest.auth.passwordHashesIncluded && !input.replaceAuth && input.mode !== 'DRY_RUN') {
       warnings.push('Password hash của Auth user đang tồn tại được giữ nguyên; chỉ user mới được import đầy đủ hash.');
     }

@@ -413,7 +413,8 @@ export class AppComponent implements OnDestroy {
     });
 
     // Initialize currentUrl
-    this.currentUrl.set(this.router.url);
+    this.currentUrl.set(this.router.url === '/' ? location.hash.slice(1) || '/' : this.router.url);
+    this.state.publicPage.set(this.isPublicRoute());
 
     // Keep feedback immediate, but delay the larger skeleton so fast routes do
     // not flash. The current screen stays visible underneath while a lazy chunk
@@ -423,6 +424,7 @@ export class AppComponent implements OnDestroy {
         this.startNavigationFeedback();
       } else if (event instanceof NavigationEnd) {
         this.currentUrl.set(this.router.url);
+        this.state.publicPage.set(this.isPublicRoute());
         this.finishNavigationFeedback();
       } else if (event instanceof NavigationCancel || event instanceof NavigationError) {
         this.finishNavigationFeedback();

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { FIRESTORE_COLLECTION_CATALOG, FIRESTORE_ROOT_COLLECTION_CATALOG, FIRESTORE_SUBCOLLECTION_CATALOG, type BackupManifest, type BackupPartManifest } from './backup-contract.js';
+import { V1_COLLECTIONS, V1_NESTED, FIRESTORE_COLLECTION_CATALOG, FIRESTORE_ROOT_COLLECTION_CATALOG, FIRESTORE_SUBCOLLECTION_CATALOG, type BackupManifest, type BackupPartManifest } from './backup-contract.js';
 import { encryptBackupPayload, sha256, type BackupKey } from './backup-crypto.js';
 import { DriveBackupClient } from './backup-drive.js';
 import {
@@ -52,7 +52,7 @@ describe('LIMS backup integrity verification', () => {
     );
   });
 
-  it('validates manifest, encrypted parts, typed records and checksums', async () => {
+  for (const version of [1, 2]) it(`validates and restores schema v${version} with typed records and checksums`, async () => {
     const firestore = encryptedPart(
       'firestore-00000.ndjson.enc',
       'firestore',
@@ -67,7 +67,7 @@ describe('LIMS backup integrity verification', () => {
     const manifest: BackupManifest = {
       backupId: 'bkp_test',
       formatVersion: 1,
-      schemaVersion: 1,
+      schemaVersion: version,
       serializerVersion: 1,
       status: 'COMPLETED',
       projectId: 'demo-project',
@@ -78,9 +78,9 @@ describe('LIMS backup integrity verification', () => {
       firestore: {
         // Keep these names explicit in the fixture so restore validation fails
         // if production collections drift out of the catalog again.
-        topLevelCollections: [...new Set([...FIRESTORE_COLLECTION_CATALOG, 'duty_schedules', 'duty_staff'])],
+        topLevelCollections: [...(version === 1 ? V1_COLLECTIONS : FIRESTORE_COLLECTION_CATALOG)],
         rootCollections: [...FIRESTORE_ROOT_COLLECTION_CATALOG],
-        nestedPatterns: FIRESTORE_SUBCOLLECTION_CATALOG.map(item => `${item.parentCollection}/{id}/${item.collection}`),
+        nestedPatterns: (version === 1 ? V1_NESTED : FIRESTORE_SUBCOLLECTION_CATALOG).map(item => `${item.parentCollection}/{id}/${item.collection}`),
         pathCounts: [
           { path: 'sops', collection: 'sops', documentCount: 1, bytes: 2 },
           { path: 'duty_schedules', collection: 'duty_schedules', documentCount: 1, bytes: 2 },
@@ -187,6 +187,60 @@ describe('LIMS backup integrity verification', () => {
       'artifacts/lims-cloud-fixed/duty_staff/staff-1',
     ]);
     assert.equal(restoreWrites.some(item => item.path === 'artifacts/lims-cloud-fixed/sops/sop-1'), false);
+    for (const invalid of [
+      { ...manifest, schemaVersion: 999 },
+      { ...manifest, firestore: { ...manifest.firestore, topLevelCollections: ['users'] } },
+    ]) {
+      payloads.set('manifest-id', encryptBackupPayload(Buffer.from(JSON.stringify(invalid)), key));
+      await assert.rejects(() => verifyBackup(client, 'backup-folder', key));
+    }
+    payloads.set('manifest-id', manifestPayload);
+
+    // Only use the dedicated local emulator. No application credentials or live Drive.
+    if (process.env['FIRESTORE_EMULATOR_HOST'] !== '127.0.0.1:18876') return;
+    const { Firestore } = await import('firebase-admin/firestore');
+    const db = new Firestore({ projectId: 'demo-lims-gd1' });
+    const root = 'artifacts/lims-cloud-fixed';
+    const protectedPaths = ['qc_spike_sync/oauth_credentials', 'auth_sessions/test',
+      'requests/missing/publication_jobs/active', 'qc_spike_outbox/test', 'security_rate_limits/test'];
+    const evidence = 'maintenance_runs/security-hardening-test';
+    const orphan = 'duty_swap_requests/missing/audit/event';
+    const extra = 'sops/missing/history/revision';
+    try {
+      for (const path of [...protectedPaths, evidence, orphan, extra]) {
+        await db.doc(`${root}/${path}`).set({ marker: 'synthetic' });
+      }
+      const { collectFirestoreBackup, collectFirestoreBackupChunk, createFirestoreBackupQueue } = await import('./firestore-backup.js');
+      const paths: string[] = [];
+      const refs: string[] = [];
+      const options = { db, appId: manifest.appId,
+        onRecord: async (record: {path: string}) => { paths.push(record.path); },
+        onDriveReference: (_value: unknown, path: string) => { refs.push(path); } };
+      const verifyPaths = () => {
+        for (const path of protectedPaths) {
+          assert.ok(!paths.includes(`${root}/${path}`));
+          assert.ok(!refs.includes(`${root}/${path}`));
+        }
+        for (const path of [evidence, orphan, extra]) assert.equal(paths.filter(p => p === `${root}/${path}`).length, 1);
+      };
+      await collectFirestoreBackup(options);
+      verifyPaths();
+      paths.length = refs.length = 0;
+      let queue = await createFirestoreBackupQueue(db, manifest.appId);
+      for (let step = 0; queue.phase !== 'COMPLETE'; step++) {
+        assert.ok(step < 100);
+        queue = (await collectFirestoreBackupChunk({ ...options, queue, maxDocumentsPerChunk: 2 })).queue;
+      }
+      verifyPaths();
+      await runRestore({db, client, backupFolderId: 'backup-folder', mode: 'FULL_REPLACE',
+        confirmation: 'FULL_REPLACE_LIMS', projectId: 'demo-project', key, restoreDrive: false, restoreAuth: false});
+      assert.equal((await db.doc(root + '/duty_staff/staff-1').get()).get('displayName'), 'Test staff');
+      for (const path of [...protectedPaths, evidence]) assert.equal((await db.doc(`${root}/${path}`).get()).get('marker'), 'synthetic');
+      assert.equal((await db.doc(root + '/' + orphan).get()).exists, version === 1);
+      assert.equal((await db.doc(root + '/' + extra).get()).exists, false);
+    } finally {
+      await db.terminate();
+    }
   });
 
   it('resumes verification from a persisted checkpoint and finalises after ACL batches', async () => {
@@ -194,7 +248,7 @@ describe('LIMS backup integrity verification', () => {
     const manifest: BackupManifest = {
       backupId: 'bkp_checkpoint',
       formatVersion: 1,
-      schemaVersion: 1,
+      schemaVersion: 2,
       serializerVersion: 1,
       status: 'COMPLETED',
       projectId: 'demo-project',

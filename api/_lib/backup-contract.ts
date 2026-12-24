@@ -1,5 +1,5 @@
 export const BACKUP_FORMAT_VERSION = 1;
-export const BACKUP_SCHEMA_VERSION = 1;
+export const BACKUP_SCHEMA_VERSION = 2;
 export const BACKUP_SERIALIZER_VERSION = 1;
 export const DEFAULT_BACKUP_APP_ID = 'lims-cloud-fixed';
 
@@ -8,7 +8,7 @@ export const DEFAULT_BACKUP_APP_ID = 'lims-cloud-fixed';
  * intentionally explicit: the runtime discovery pass compares Firestore's
  * actual collection IDs with this catalog and fails closed on drift.
  */
-export const FIRESTORE_COLLECTION_CATALOG = [
+export const V1_COLLECTIONS = [
   'auth_sessions',
   'config',
   'daily_checklists',
@@ -45,6 +45,15 @@ export const FIRESTORE_COLLECTION_CATALOG = [
   'users',
 ] as const;
 
+// V1 is immutable. Live queues are classified here but never replayed by restore.
+export const FIRESTORE_COLLECTION_CATALOG = [
+  ...V1_COLLECTIONS,
+  'duty_ai_profiles', 'duty_swap_requests', 'public_traceability', 'maintenance_runs',
+  'qc_spike_baselines', 'qc_spike_blocks', 'qc_spike_ledger',
+  'qc_spike_outbox', 'qc_spike_outbox_heads', 'qc_spike_sync', 'qc_spike_sync_runs',
+  'standard_code_events', 'standard_code_recall_runs', 'stats_reconciliation',
+] as const;
+
 /**
  * Historical collections that are no longer part of the active application
  * schema but are intentionally retained for audit/disaster-recovery coverage.
@@ -65,18 +74,40 @@ export const FIRESTORE_BACKUP_COLLECTION_CATALOG = [
 
 export const FIRESTORE_ROOT_COLLECTION_CATALOG = ['releases'] as const;
 
-export const FIRESTORE_SUBCOLLECTION_CATALOG = [
+export const V1_NESTED = [
   { parentCollection: 'inventory', collection: 'history' },
   { parentCollection: 'reference_standards', collection: 'logs' },
   { parentCollection: 'sops', collection: 'history' },
   { parentCollection: 'requests', collection: 'history' },
 ] as const;
 
-/** Runtime-only collections that must never enter a user-data backup. */
-export const FIRESTORE_BACKUP_IGNORED_COLLECTIONS = new Set(['backup_locks']);
+export const FIRESTORE_SUBCOLLECTION_CATALOG = [
+  ...V1_NESTED,
+  { parentCollection: 'duty_ai_profiles', collection: 'reviews' },
+  { parentCollection: 'duty_swap_requests', collection: 'audit' },
+  { parentCollection: 'standard_code_recall_runs', collection: 'items' },
+  { parentCollection: 'requests', collection: 'publication_jobs' },
+] as const;
 
-/** Ephemeral session records are counted for visibility but never restored. */
-export const NEVER_RESTORE_COLLECTIONS = new Set(['auth_sessions']);
+export function backupSchema(version: number) {
+  if (version === 1) return { collections: V1_COLLECTIONS, nested: V1_NESTED };
+  if (version === 2) return { collections: FIRESTORE_COLLECTION_CATALOG, nested: FIRESTORE_SUBCOLLECTION_CATALOG };
+  throw new Error(`Manifest schemaVersion ${version} không được hỗ trợ.`);
+}
+
+/** Runtime-only collections that must never enter a user-data backup. */
+export const FIRESTORE_BACKUP_IGNORED_COLLECTIONS = new Set(['backup_locks', 'security_rate_limits']);
+
+// Retain evidence, but never reactivate worker state or maintenance markers.
+export const ARCHIVE_ONLY_COLLECTIONS = new Set([
+  'maintenance_runs', 'qc_spike_blocks', 'qc_spike_ledger', 'qc_spike_sync_runs',
+]);
+
+export const NEVER_RESTORE_COLLECTIONS = new Set([
+  ...ARCHIVE_ONLY_COLLECTIONS,
+  'auth_sessions', 'stats_reconciliation', 'publication_jobs',
+  'qc_spike_outbox', 'qc_spike_outbox_heads', 'qc_spike_sync',
+]);
 
 export const NEVER_RESTORE_FIELD_NAMES = new Set([
   'fcmTokens',

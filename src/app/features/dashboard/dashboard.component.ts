@@ -72,6 +72,8 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
   statsService = inject(StatsService);
   activityFeed = inject(ActivityFeedService);
 
+  private statsIdentity = '';
+  readonly monthlyReady = signal(false);
   statsData = signal<Record<string, MonthlyStatsDoc>>({});
 
   // Helper function to extract stats for a specific day
@@ -441,6 +443,13 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
       // deliberately uses monthly_stats as the historical source of truth.
       effect(() => {
           const user = this.auth.currentUser();
+        const identity = this.auth.getRequestScope() + ':' + this.statsService.revision();
+        if (identity !== this.statsIdentity) {
+          this.statsIdentity = identity;
+          this.statsData.set({});
+          this._allStatsLoaded = false;
+          this.monthlyReady.set(false);
+        }
           const canViewAnalytics = !!user && this.auth.canViewSop();
           const startStr = this.startDate();
           const endStr = this.endDate();
@@ -457,9 +466,11 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
           if (!startStr && !endStr) {
               if (this._allStatsLoaded) return;
               this._allStatsLoaded = true;
+              this.monthlyReady.set(false);
               this.statsService.getAllMonthlyStats().then(data => {
                   if (!this.auth.canViewSop()) return;
                   this.statsData.set(data);
+                  this.monthlyReady.set(true);
               }).catch(e => {
                   this._allStatsLoaded = false;
                   console.error('Error fetching all-time stats:', e);
@@ -485,6 +496,7 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
           const cachedStats = this.statsData();
           const missingKeys = Array.from(monthsToFetch)
               .filter(key => !Object.prototype.hasOwnProperty.call(cachedStats, key));
+          this.monthlyReady.set(missingKeys.length === 0);
           if (missingKeys.length === 0) return;
 
           this.statsService.getStatsForMonths(missingKeys).then(data => {

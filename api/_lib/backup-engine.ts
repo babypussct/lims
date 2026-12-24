@@ -376,7 +376,7 @@ export async function runBackup(input: RunBackupInput): Promise<RunBackupResult>
       nestedPatterns: FIRESTORE_SUBCOLLECTION_CATALOG.map(item => `${item.parentCollection}/{id}/${item.collection}`),
       pathCounts: pathCountsFromRecords(firestoreStats),
       totalDocuments: [...firestoreStats.pathCounts.values()].reduce((sum, item) => sum + item.documentCount, 0),
-      excludedCollections: [...firestoreStats.excludedCounts.entries()].map(([collection, documentCount]) => ({ collection, reason: 'ephemeral session data; never restored', documentCount })),
+      excludedCollections: [...firestoreStats.excludedCounts.entries()].map(([collection, documentCount]) => ({ collection, reason: 'protected runtime data; never restored', documentCount })),
       unknownCollections,
       orphanSubcollectionCount: firestoreStats.orphanSubcollectionCount,
       scrubbedFieldCount: firestoreStats.scrubbedFieldCount,

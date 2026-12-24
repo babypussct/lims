@@ -133,9 +133,17 @@ export class CalculatorComponent implements OnDestroy {
   // SAFETY MARGIN MODE: 'auto' means use Config (-1), 'manual' uses explicit number
   marginMode = signal<'auto' | 'manual'>('auto');
 
+  readonly librarySops = computed(() => new Map(
+    this.state.sops().filter(s => !s.isArchived).map(s => [s.id, s] as const)
+  ));
+  private readonly libraryCards = computed(() => [...this.librarySops().values()].map(s => ({
+    id: s.id, name: s.name, category: s.category, version: s.version,
+    lastModified: s.lastModified, consumableCount: s.consumables?.length ?? 0
+  })));
+
   filteredSops = computed(() => {
       const term = this.searchTerm().toLowerCase();
-      const allSops = this.state.sops().filter(s => !s.isArchived);
+      const allSops = this.libraryCards();
       const filtered = allSops.filter(s => s.name.toLowerCase().includes(term) || s.category.toLowerCase().includes(term));
       return filtered.sort((a, b) => {
           const catCompare = naturalCompare((a.category || '').toLowerCase(), (b.category || '').toLowerCase());
@@ -390,13 +398,16 @@ export class CalculatorComponent implements OnDestroy {
                     }
                     if (this.editingRequest()?.id !== req.id) {
                         this.editingRequest.set(req);
-                        const sop = this.state.sops().find(s => s.id === req.sopId);
-                        if (sop) {
-                            this.currentFormSopId = null; // Force form re-init
+                        this.state.selectedSop.set(null);
+                        void this.state.sopForBatch(req).then(sop => {
+                            if (this.editingRequest()?.id !== req.id) return;
+                            if (!sop) throw new Error('SOP_VERSION_UNRESOLVED');
+                            this.currentFormSopId = null;
                             this.state.selectedSop.set(sop);
-                        } else {
-                            this.toast.show('Không tìm thấy SOP của phiếu này.', 'error');
-                        }
+                        }).catch(() => {
+                            if (this.editingRequest()?.id !== req.id) return;
+                            this.toast.show('Không xác định được phiên bản SOP của mẻ.', 'error');
+                        });
                     }
                 } else {
                     if (this.editingRequest() !== null) {

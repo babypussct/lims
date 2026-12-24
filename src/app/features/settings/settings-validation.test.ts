@@ -1,3 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { configRevisions, changedConfigGroups } from '../../core/services/config-revisions';
+import { RecyclePreview, referencesInventory, canProceedWithRecycle } from '../config/recycle-preview';
+import { initializeApp, deleteApp } from 'firebase/app';
+import { connectFirestoreEmulator, getFirestore, doc, setDoc, terminate } from 'firebase/firestore';
+
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
@@ -72,5 +78,66 @@ describe('Settings validation hardening', () => {
       { uid: 'u4', role: 'manager', roleId: 'role_qc' },
     ];
     assert.deepEqual(findUsersReferencingRole(users, 'role_qc').map(user => user.uid), ['u1', 'u3']);
+  });
+});
+
+describe('M27', () => {
+  it('does not run recycle operations on initialization', () => {
+    const source = readFileSync('src/app/features/config/components/config-general.component.ts', 'utf8');
+    const init = source.slice(source.indexOf('ngOnInit()'), source.indexOf('ngOnDestroy()'));
+    assert.match(init, /this.versionControl/);
+    assert.doesNotMatch(init, /Recycle|deleteDoc|writeBatch|preview.load/);
+  });
+
+  it('refreshes just the changed group and falls back on old or missing metadata', () => {
+    const before = configRevisions({ lastUpdated: 1, groupStamp: 1 });
+    const next = configRevisions({ lastUpdated: 2, groupStamp: 2, safety: 1 });
+    assert.deepEqual(changedConfigGroups(before, next), ['safety']);
+    assert.deepEqual(changedConfigGroups(next, next), []);
+    for (const meta of [{ lastUpdated: 3, groupStamp: 2, safety: 1 }, {}]) {
+      assert.deepEqual(changedConfigGroups(next, configRevisions(meta)), ['print', 'safety', 'categories']);
+    }
+  });
+
+  it('resumes after the last completed page and merges duplicate standards', async () => {
+    const preview = new RecyclePreview('admin');
+    await assert.rejects(preview.load(async (_, __, ___, after) => {
+      if (after) throw new Error('offline');
+      return Array.from({ length: 100 }, (_, i) => ({ id: String(i), data: {} }));
+    }, () => true), /offline/);
+    const rows = await preview.load(async (name, _, __, after) => {
+      assert.equal(after, name === 'inventory' ? '99' : '');
+      return [{ id: '100', data: {} }];
+    }, () => true);
+    assert.equal(rows.length, 102);
+    await assert.rejects(new RecyclePreview('admin').load(async () => [], () => false), /SCOPE_CHANGED/);
+  });
+
+  it('detects embedded inventory references', () => {
+    assert.ok(referencesInventory({ items: [{ ingredients: [{ name: 'A' }] }] }, new Set(['A'])));
+  });
+
+  it('blocks references, stale previews and revoked scopes', {
+    skip: process.env.FIRESTORE_EMULATOR_HOST !== '127.0.0.1:18876',
+  }, async () => {
+    const app = initializeApp({ projectId: 'demo-lims-gd1' }, 'preview');
+    const db = getFirestore(app);
+    connectFirestoreEmulator(db, '127.0.0.1', 18876);
+    const base = 'artifacts/preview-' + Date.now();
+    const items = [{ type: 'standard' as const, id: 'A', data: { _isDeleted: true } }];
+    const ref = doc(db, base + '/reference_standards/A');
+    try {
+      await setDoc(ref, items[0].data);
+      assert.equal(await canProceedWithRecycle(db, base, items, () => true), true);
+      assert.equal(await canProceedWithRecycle(db, base, items, () => false), false);
+      await setDoc(ref, { _isDeleted: false });
+      assert.equal(await canProceedWithRecycle(db, base, items, () => true), false);
+      await setDoc(ref, items[0].data);
+      await setDoc(doc(db, base + '/standard_usages/U'), { standardId: 'A' });
+      assert.equal(await canProceedWithRecycle(db, base, items, () => true), false);
+    } finally {
+      await terminate(db);
+      await deleteApp(app);
+    }
   });
 });

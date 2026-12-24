@@ -1,10 +1,11 @@
+import { readStandardPages } from './standard-pages';
 import { Injectable, inject } from '@angular/core';
 import {
   collection,
   deleteField,
   doc,
   getDocs,
-  getDocsFromServer,
+
   getDoc,
   serverTimestamp,
   setDoc,
@@ -102,11 +103,11 @@ export class StandardInternalIdSyncService {
 
     const base = `artifacts/${this.fb.APP_ID}`;
     const [standardSnapshot, requestSnapshot, purchaseRequestSnapshot, usageSnapshot, registrySnapshot] = await Promise.all([
-      getDocsFromServer(collection(this.fb.db, `${base}/reference_standards`)),
-      getDocsFromServer(collection(this.fb.db, `${base}/standard_requests`)),
-      getDocsFromServer(collection(this.fb.db, `${base}/purchase_requests`)),
-      getDocsFromServer(collection(this.fb.db, `${base}/standard_usages`)),
-      getDocsFromServer(collection(this.fb.db, `${base}/standard_code_registry`)),
+      readStandardPages(collection(this.fb.db, `${base}/reference_standards`)),
+      readStandardPages(collection(this.fb.db, `${base}/standard_requests`)),
+      readStandardPages(collection(this.fb.db, `${base}/purchase_requests`)),
+      readStandardPages(collection(this.fb.db, `${base}/standard_usages`)),
+      readStandardPages(collection(this.fb.db, `${base}/standard_code_registry`)),
     ]);
 
     const standards = standardSnapshot.docs.map(snapshot => ({ id: snapshot.id, ...snapshot.data() } as ReferenceStandard));
@@ -355,7 +356,7 @@ export class StandardInternalIdSyncService {
       this.NESTED_LOG_READ_CONCURRENCY,
       async standard => ({
         standard,
-        logsSnapshot: await getDocs(collection(this.fb.db, `${base}/reference_standards/${standard.id}/logs`)),
+        logsSnapshot: await readStandardPages(collection(this.fb.db, `${base}/reference_standards/${standard.id}/logs`)),
       }),
     );
     for (const { standard, logsSnapshot } of nestedLogSnapshots) {
@@ -511,7 +512,7 @@ export class StandardInternalIdSyncService {
       // the canonical code could miss a lower-case/whitespace owner. This is
       // intentionally a full read only for an explicit manual correction.
       if (!isSpecialInternalId(targetCode)) {
-        const duplicateSnapshot = await getDocs(standardsCollection);
+        const duplicateSnapshot = await readStandardPages(standardsCollection);
         const duplicateCurrent = duplicateSnapshot.docs
           .map(snapshot => ({ id: snapshot.id, ...snapshot.data() } as ReferenceStandard))
           .filter(candidate => candidate.id !== standardId && hasUnreleasedCodeLifecycle(candidate))

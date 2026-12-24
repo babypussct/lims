@@ -5,7 +5,7 @@ import { StateService } from '../../core/services/state.service';
 import { 
   doc, setDoc, updateDoc, deleteDoc, getDoc,
   collection, addDoc, serverTimestamp, writeBatch,
-  query, where, orderBy, limit, startAfter, getDocs, 
+  query, where, orderBy, limit, startAfter, getDocs, getDocsFromServer,
   QueryConstraint, QueryDocumentSnapshot, QuerySnapshot, DocumentData, runTransaction, getCountFromServer, deleteField, documentId
 } from 'firebase/firestore';
 import { InventoryItem, StockHistoryItem } from '../../core/models/inventory.model';
@@ -90,11 +90,15 @@ export class InventoryService {
     const validIds = this.normalizeInventoryIds(ids);
     if (validIds.length === 0) return [];
 
-    const requestKey = validIds.slice().sort().join('\u001f');
+    const scope = this.auth.getRequestScope();
+    const requestKey = JSON.stringify([scope, validIds.slice().sort()]);
     const existingRequest = this.inFlightItemReads.get(requestKey);
     if (existingRequest) return existingRequest;
 
-    const request = this.fetchItemsByIds(validIds);
+    const request = this.fetchItemsByIds(validIds).then(items => {
+      if (scope !== this.auth.getRequestScope()) throw new Error('INVENTORY_SCOPE_CHANGED');
+      return items;
+    });
     this.inFlightItemReads.set(requestKey, request);
     void request.finally(() => {
       if (this.inFlightItemReads.get(requestKey) === request) {
@@ -129,17 +133,13 @@ export class InventoryService {
     const colRef = collection(this.fb.db, 'artifacts', this.fb.APP_ID, 'inventory');
 
     const fetchChunk = async (chunk: string[]) => {
-        try {
-            const q = query(colRef, where('__name__', 'in', chunk));
-            // Do not race a local timeout against Firestore: Promise.race would
-            // release callers while the underlying read continued in the SDK,
-            // allowing repeated clicks to create overlapping requests.
-            const snapshot = await getDocs(q);
-            this.readMonitor.record('getDocs', `artifacts/${this.fb.APP_ID}/inventory`, snapshot.size);
-            snapshot.forEach(doc => results.push({ id: doc.id, ...doc.data() } as InventoryItem));
-        } catch (e) {
-            console.warn("Chunk fetch failed (skipping chunk):", chunk, e);
-        }
+        const q = query(colRef, where('__name__', 'in', chunk));
+        // Do not race a local timeout against Firestore: Promise.race would
+        // release callers while the underlying read continued in the SDK,
+        // allowing repeated clicks to create overlapping requests.
+        const snapshot = await getDocsFromServer(q);
+        this.readMonitor.record('getDocs', `artifacts/${this.fb.APP_ID}/inventory`, snapshot.size);
+        snapshot.forEach(doc => results.push({ id: doc.id, ...doc.data() } as InventoryItem));
     };
 
     await Promise.all(chunks.map(chunk => fetchChunk(chunk)));
@@ -147,13 +147,17 @@ export class InventoryService {
   }
 
   async getLowStockItems(limitCount = 5): Promise<InventoryItem[]> {
+      if (this.state.hasFullInventory()) {
+        return this.state.inventory().filter(i => i.stock <= resolveInventoryLowStockThreshold(i.threshold))
+          .sort((a,b) => a.stock - b.stock || a.id.localeCompare(b.id)).slice(0, limitCount);
+      }
       const colRef = collection(this.fb.db, 'artifacts', this.fb.APP_ID, 'inventory');
       const q = query(colRef, orderBy('stock', 'asc'), limit(limitCount * 4)); 
       
       const snapshot = await getDocs(q);
       this.readMonitor.record('getDocs', `artifacts/${this.fb.APP_ID}/inventory`, snapshot.size);
       const items = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as InventoryItem));
-      const lowItems = items.filter(i => i.stock <= (i.threshold || 5));
+      const lowItems = items.filter(i => !i._isDeleted && i.stock <= resolveInventoryLowStockThreshold(i.threshold));
       
       return lowItems.slice(0, limitCount);
   }
@@ -173,7 +177,7 @@ export class InventoryService {
       const qGtin = query(colRef, where('gtin', '==', lookup), limit(1));
       const snapGtin = await getDocs(qGtin);
       this.readMonitor.record('getDocs', `artifacts/${this.fb.APP_ID}/inventory`, snapGtin.size);
-      if (!snapGtin.empty) {
+      if (!snapGtin.empty && !snapGtin.docs[0].get('_isDeleted')) {
           return { id: snapGtin.docs[0].id, ...snapGtin.docs[0].data() } as InventoryItem;
       }
 
@@ -181,7 +185,7 @@ export class InventoryService {
       const qRef = query(colRef, where('ref_code', '==', lookup), limit(1));
       const snapRef = await getDocs(qRef);
       this.readMonitor.record('getDocs', `artifacts/${this.fb.APP_ID}/inventory`, snapRef.size);
-      if (!snapRef.empty) {
+      if (!snapRef.empty && !snapRef.docs[0].get('_isDeleted')) {
           return { id: snapRef.docs[0].id, ...snapRef.docs[0].data() } as InventoryItem;
       }
 
@@ -190,7 +194,7 @@ export class InventoryService {
 
   // Đọc từ state.inventory() signal (single source of truth — DeltaSync managed)
   async getAllInventory(): Promise<InventoryItem[]> {
-    return this.state.inventory();
+    return this.state.completeInventory();
   }
 
   /**
@@ -226,7 +230,27 @@ export class InventoryService {
     return items;
   }
 
+  private readonly pageLoads = new Map<string, Promise<InventoryPage>>();
+
   async getInventoryPage(
+    pageSize: number, lastDoc: QueryDocumentSnapshot | null, filterType: string, searchTerm: string
+  ): Promise<InventoryPage> {
+    const scope = this.auth.getRequestScope();
+    const term = searchTerm.trim();
+    const order = term ? 'id' : 'lastUpdated';
+    const key = JSON.stringify([scope, filterType, term, order, pageSize, lastDoc?.ref.path, lastDoc?.get(order)]);
+    const existing = this.pageLoads.get(key);
+    if (existing) return existing;
+    const load = this.readInventoryPage(pageSize, lastDoc, filterType, term).then(result => {
+      if (this.auth.getRequestScope() !== scope) throw new Error('INVENTORY_SCOPE_CHANGED');
+      return result;
+    });
+    this.pageLoads.set(key, load);
+    try { return await load; }
+    finally { this.pageLoads.delete(key); }
+  }
+
+  private async readInventoryPage(
     pageSize: number, 
     lastDoc: QueryDocumentSnapshot | null, 
     filterType: string, 
@@ -244,7 +268,7 @@ export class InventoryService {
       if (filterType !== 'all' && filterType !== 'low') {
         constraints.push(where('category', '==', filterType));
       }
-      constraints.push(orderBy('lastUpdated', 'desc'));
+      constraints.push(orderBy('lastUpdated', 'desc'), orderBy(documentId(), 'desc'));
     }
 
     if (lastDoc) {
@@ -259,9 +283,9 @@ export class InventoryService {
     
     const items = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as InventoryItem));
     
-    let finalItems = items;
+    let finalItems = items.filter(item => !item._isDeleted);
     if (!searchTerm && filterType === 'low') {
-        finalItems = items.filter(i => i.stock <= (i.threshold || 5));
+        finalItems = items.filter(i => !i._isDeleted && i.stock <= resolveInventoryLowStockThreshold(i.threshold));
     }
 
     return {

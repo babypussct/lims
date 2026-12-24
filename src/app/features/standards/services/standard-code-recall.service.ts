@@ -1,8 +1,9 @@
+import { readStandardPages, relatedRequests } from './standard-pages';
 import { Injectable, inject } from '@angular/core';
 import {
   collection,
   doc,
-  getDocs,
+  getDocFromServer,
   getDoc,
   serverTimestamp,
   setDoc,
@@ -239,12 +240,12 @@ export class StandardCodeRecallService {
     let standards: ReferenceStandard[] = [];
     let hidden: ReferenceStandard[] = [];
     let registries: StandardCodeRegistry[] = [];
-    let openRequests = new Set<string>();
+    const openRequests = new Set<string>();
 
     if (useFastScan) {
       const [deletedSnap1, deletedSnap2] = await Promise.all([
-        getDocs(query(standardsCollection, where('_isDeleted', '==', true))),
-        getDocs(query(standardsCollection, where('status', '==', 'DELETED'))),
+        readStandardPages(query(standardsCollection, where('_isDeleted', '==', true))),
+        readStandardPages(query(standardsCollection, where('status', '==', 'DELETED'))),
       ]);
       this.readMonitor?.record?.('getDocs', `${base}/reference_standards`, deletedSnap1.docs.length + deletedSnap2.docs.length, { phase: 'batch' });
       const hiddenMap = new Map<string, ReferenceStandard>();
@@ -269,7 +270,7 @@ export class StandardCodeRecallService {
         }
 
         const sameCodeSnaps = await Promise.all(
-          chunks.map(chunk => getDocs(query(standardsCollection, where('internal_id', 'in', chunk))))
+          chunks.map(chunk => readStandardPages(query(standardsCollection, where('internal_id', 'in', chunk))))
         );
         for (const snap of sameCodeSnaps) {
           this.readMonitor?.record?.('getDocs', `${base}/reference_standards`, snap.docs.length, { phase: 'batch' });
@@ -279,7 +280,7 @@ export class StandardCodeRecallService {
         }
 
         const registrySnaps = await Promise.all(
-          targetCodes.map(code => getDoc(doc(this.fb.db, `${base}/standard_code_registry/${code}`)))
+          targetCodes.map(code => getDocFromServer(doc(this.fb.db, `${base}/standard_code_registry/${code}`)))
         );
         this.readMonitor?.record?.('getDoc', `${base}/standard_code_registry`, registrySnaps.length, { phase: 'single' });
         registries = registrySnaps
@@ -289,45 +290,21 @@ export class StandardCodeRecallService {
 
       standards = [...relatedStandardsMap.values()];
 
-      const hiddenIds = hidden.map(s => s.id);
-      if (hiddenIds.length > 0) {
-        const idChunks: string[][] = [];
-        for (let i = 0; i < hiddenIds.length; i += 30) {
-          idChunks.push(hiddenIds.slice(i, i + 30));
-        }
-        const requestSnaps = await Promise.all(
-          idChunks.map(chunk => getDocs(query(requestsCollection, where('standardId', 'in', chunk))))
-        );
-        for (const snap of requestSnaps) {
-          this.readMonitor?.record?.('getDocs', `${base}/standard_requests`, snap.docs.length, { phase: 'batch' });
-          for (const d of snap.docs) {
-            const req = { id: d.id, ...d.data() } as StandardRequest;
-            if (req._isDeleted !== true && isActiveStandardRequestStatus(req.status) && req.standardId) {
-              openRequests.add(req.standardId);
-            }
-          }
-        }
-      }
     } else {
-      const [standardsSnapshot, registriesSnapshot, requestsSnapshot] = await Promise.all([
-        getDocs(standardsCollection),
-        getDocs(registryCollection),
-        getDocs(requestsCollection),
+      const [standardsSnapshot,registriesSnapshot] = await Promise.all([
+        readStandardPages(standardsCollection),readStandardPages(registryCollection)
       ]);
-      this.readMonitor?.record?.('getDocs', `${base}/reference_standards`, standardsSnapshot.docs.length, { phase: 'batch' });
-      this.readMonitor?.record?.('getDocs', `${base}/standard_code_registry`, registriesSnapshot.docs.length, { phase: 'batch' });
-      this.readMonitor?.record?.('getDocs', `${base}/standard_requests`, requestsSnapshot.docs.length, { phase: 'batch' });
-
-      standards = standardsSnapshot.docs.map(snapshot => ({ id: snapshot.id, ...snapshot.data() } as ReferenceStandard));
-      hidden = standards.filter(standard => standard._isDeleted === true || standard.status === 'DELETED');
-      registries = registriesSnapshot.docs.map(snapshot => ({ ...snapshot.data(), id: snapshot.id } as StandardCodeRegistry));
-      openRequests = new Set(
-        requestsSnapshot.docs
-          .map(snapshot => ({ id: snapshot.id, ...snapshot.data() } as StandardRequest))
-          .filter(request => request._isDeleted !== true && isActiveStandardRequestStatus(request.status))
-          .map(request => request.standardId)
-          .filter(Boolean),
-      );
+      this.readMonitor?.record?.('getDocs', base+'/reference_standards', standardsSnapshot.size, {phase:'batch'});
+      this.readMonitor?.record?.('getDocs', base+'/standard_code_registry', registriesSnapshot.size, {phase:'batch'});
+      standards = standardsSnapshot.docs.map(row => ({...row.data(),id:row.id} as ReferenceStandard));
+      hidden = standards.filter(row => row._isDeleted === true || row.status === 'DELETED');
+      registries = registriesSnapshot.docs.map(row=>({...row.data(),id:row.id} as StandardCodeRegistry));
+    }
+    const related = await relatedRequests(requestsCollection,hidden.map(row=>row.id));
+    this.readMonitor?.record?.('getDocs',base+'/standard_requests',related.docs.length,{phase:'batch'});
+    for (const row of related.docs) {
+      const req = row.data() as StandardRequest;
+      if (!req._isDeleted && isActiveStandardRequestStatus(req.status)) openRequests.add(req.standardId);
     }
     const registryByCode = this.indexRegistries(registries);
     const runId = normalizeStandardCodeOperationId(`recall_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);

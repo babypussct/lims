@@ -3,9 +3,9 @@ import { Injectable, inject, effect } from '@angular/core';
 import { FirebaseService } from '../../../core/services/firebase.service';
 import { AuthService } from '../../../core/services/auth.service';
 import {
-  doc, collection, writeBatch,
+  doc, collection,
   serverTimestamp, runTransaction, deleteField, query,
-  where, limit, Unsubscribe, onSnapshot, getDocs
+  where, limit, Unsubscribe, onSnapshot, getDocs, documentId, orderBy, startAfter
 } from 'firebase/firestore';
 import { ReferenceStandard, UsageLog, StandardRequest, StandardRequestStatus, PurchaseRequest, PurchaseRequestStatus, ReturnStandardResult } from '../../../core/models/standard.model';
 import { NotificationCenterService } from '../../../core/services/notification-center.service';
@@ -60,6 +60,14 @@ export class StandardRequestService {
     // Cleanup singleton khi user logout hoặc đổi account
     effect(() => {
       const user = this.auth.currentUser();
+      const scope = this.auth.getRequestScope();
+      for (const [key,stream] of this.purchaseStreams) {
+        if (!user || key !== scope || !this.auth.canAssignStandards()) {
+          stream.stop();
+          this.purchaseStreams.delete(key);
+          stream.callbacks.forEach(cb=>cb([]));
+        }
+      }
       if (!user) {
         this.deltaSync.destroySingleton(this._getCacheKey('admin'));
       }
@@ -137,6 +145,8 @@ export class StandardRequestService {
     const isApprover = this.auth.canAssignStandards();
     const uid = this.auth.currentUser()?.uid;
     const roleKey = this._getRoleKey();
+    if (!uid) { callback([]); return () => {}; }
+    const scope = this.auth.getRequestScope();
     let prevPersonalSignature: string | null = null;
 
     return this.deltaSync.startSingletonListener<StandardRequest>({
@@ -148,8 +158,9 @@ export class StandardRequestService {
       orderDirection: 'desc',
       queryConstraints: (!isApprover && uid) ? [where('requestedBy', '==', uid)] : []
     }, data => {
+      if (scope !== this.auth.getRequestScope()) return;
       const normalized = data
-        .filter(request => !request._isDeleted)
+        .filter(request => !request._isDeleted && (isApprover || request.requestedBy === uid))
         .map(request => ({ ...request, status: normalizeLegacyStandardRequestStatus(request.status) }));
       if (!isApprover && uid) {
         const nextSignature = normalized
@@ -188,6 +199,7 @@ export class StandardRequestService {
     const cacheKey = this._getCacheKey(this._getRoleKey());
     if (!this.deltaSync.getSingletonStatus(cacheKey)) return null;
     if (!await this.deltaSync.waitForSingletonReady(cacheKey)) return null;
+    if (cacheKey !== this._getCacheKey(this._getRoleKey()) || this.deltaSync.getCoverage(cacheKey) !== 'complete') return null;
     return this.getRequestsFromCache();
   }
 
@@ -200,28 +212,72 @@ export class StandardRequestService {
   }
 
 
+  private readonly purchaseStreams = new Map<string,{
+    callbacks: Set<(rows: PurchaseRequest[])=>void>;
+    rows?: PurchaseRequest[];
+    stop: Unsubscribe;
+  }>();
+
   listenToPendingPurchaseRequests(callback: (reqs: PurchaseRequest[]) => void): Unsubscribe {
-    const reqRef = collection(this.fb.db, `artifacts/${this.fb.APP_ID}/purchase_requests`);
-    // The admin board only needs the latest actionable requests. Keep the
-    // realtime listener bounded so an old purchase-request history cannot
-    // become a recurring read amplifier after reconnects.
-    const q = query(reqRef, where('status', 'in', ['PENDING', 'ORDERED']), limit(100));
-    
-    let isFirstSnapshot = true;
-    return onSnapshot(q, (snapshot: any) => {
-      this.readMonitor.record(
-        'onSnapshot',
-        `artifacts/${this.fb.APP_ID}/purchase_requests`,
-        isFirstSnapshot
-          ? snapshot.size
-          : snapshot.docChanges().filter((change: any) => change.type !== 'removed').length,
-        { phase: isFirstSnapshot ? 'initial' : 'delta', fromCache: snapshot.metadata?.fromCache }
-      );
-      isFirstSnapshot = false;
-      const reqs: PurchaseRequest[] = [];
-      snapshot.forEach((d: any) => reqs.push({ ...d.data(), id: d.id } as PurchaseRequest));
-      callback(reqs);
-    });
+    if (!this.auth.currentUser() || !this.auth.canAssignStandards()) {
+      callback([]);
+      return () => {};
+    }
+    const scope = this.auth.getRequestScope();
+    const subscriber = (rows: PurchaseRequest[]) => callback([...rows]);
+    if (!this.purchaseStreams.has(scope)) {
+      const path = 'artifacts/'+this.fb.APP_ID+'/purchase_requests';
+      const pages = new Map<number,PurchaseRequest[]>();
+      const stops = new Map<number,Unsubscribe>();
+      const stream = {
+        callbacks:new Set<(rows: PurchaseRequest[])=>void>(),
+        rows:undefined as PurchaseRequest[]|undefined,
+        stop:()=>{stops.forEach(stop=>stop());stops.clear();}
+      };
+      this.purchaseStreams.set(scope,stream);
+      const listen = (index:number,after?:string) => {
+        // Invalidate only pages whose lower boundary actually changed.
+        const q=query(collection(this.fb.db,path),where('status','in',['PENDING','ORDERED']),
+          orderBy(documentId()), ...(after ? [startAfter(after)] : []),limit(100));
+        const stop=onSnapshot(q,{includeMetadataChanges:true},snap=>{
+          if (stops.get(index)!==stop || scope!==this.auth.getRequestScope() ||
+              !this.auth.canAssignStandards() || snap.metadata.fromCache) return;
+          this.readMonitor.record('onSnapshot',path,snap.docChanges().length,{phase:'delta'});
+          const previous=pages.get(index);
+          const rows=snap.docs.map(row=>({...row.data(),id:row.id} as PurchaseRequest));
+          pages.set(index,rows);
+          if (rows.length<100 || previous?.at(-1)?.id!==rows.at(-1)?.id) {
+            for(const [n,unsub] of stops) if(n>index){unsub();stops.delete(n);pages.delete(n);}
+          }
+          if(rows.length===100 && !stops.has(index+1)){
+            stream.rows=undefined;
+            listen(index+1,rows.at(-1)!.id);
+            return;
+          }
+          if (pages.size!==stops.size) return;
+          stream.rows=[...pages.values()].flat();
+          stream.callbacks.forEach(fn=>fn(stream.rows!));
+        }, error=>{
+          if (stops.get(index)!==stop) return;
+          stream.stop();
+          this.purchaseStreams.delete(scope);
+          stream.callbacks.forEach(fn=>fn([]));
+          console.warn('Purchase requests listener stopped',error.code);
+        });
+        stops.set(index,stop);
+      };
+      listen(0);
+    }
+    const stream=this.purchaseStreams.get(scope)!;
+    stream.callbacks.add(subscriber);
+    if (stream.rows) subscriber(stream.rows);
+    return ()=>{
+      stream.callbacks.delete(subscriber);
+      if (!stream.callbacks.size && this.purchaseStreams.get(scope)===stream) {
+        stream.stop();
+        this.purchaseStreams.delete(scope);
+      }
+    };
   }
 
   async getRequestsForExport(): Promise<StandardRequest[]> {
@@ -560,7 +616,7 @@ export class StandardRequestService {
       // UI đã hiển thị cảnh báo và badge gợi ý — người dùng có quyền chọn lô bất kỳ còn sẵn sàng.
 
       reqData = reqDoc.data() as StandardRequest;
-      if (reqData.standardId !== standardId || reqData.status !== 'PENDING_APPROVAL') {
+      if (reqData._isDeleted || reqData.standardId !== standardId || reqData.status !== 'PENDING_APPROVAL') {
         throw new Error('Yêu cầu không còn hợp lệ để cấp chuẩn!');
       }
       const approvedPurpose = requestUpdates.purpose === undefined
@@ -664,18 +720,20 @@ export class StandardRequestService {
       );
       const staleSnap = await getDocs(staleQuery);
       if (!staleSnap.empty) {
-        const cleanupBatch = writeBatch(this.fb.db);
-        staleSnap.forEach(d => {
-          if (d.id !== requestId) { // không đụng đến request vừa được duyệt
-            cleanupBatch.update(d.ref, {
-              status: 'REJECTED',
-              rejectionReason: 'Chuẩn đã được cấp cho người khác.',
-              updatedAt: Date.now(),
-              lastUpdated: serverTimestamp()
+        for (const candidate of staleSnap.docs) {
+          if (candidate.id === requestId) continue;
+          await runTransaction(this.fb.db, async tx => {
+            const owner = await tx.get(stdRef);
+            const row = await tx.get(candidate.ref);
+            if (owner.get('current_request_id') !== requestId || !row.exists()
+              || row.get('standardId') !== standardId || row.get('status') !== 'PENDING_APPROVAL'
+              || row.get('_isDeleted')) return;
+            tx.update(candidate.ref, {
+              status:'REJECTED', rejectionReason:'Chuẩn đã được cấp cho người khác.',
+              updatedAt:Date.now(), lastUpdated:serverTimestamp()
             });
-          }
-        });
-        await cleanupBatch.commit();
+          });
+        }
       }
     } catch (e) { console.warn('[StandardRequestService] cleanup stale requests failed:', e); }
 

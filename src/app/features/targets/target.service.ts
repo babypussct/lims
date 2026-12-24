@@ -77,9 +77,9 @@ export class TargetService {
       this.groupsSignal.set([]);
     }
     this.ensureSingleton();
-    if (this.groupsSignal().length > 0) return this.groupsSignal();
-    if (await this.deltaSync.waitForSingletonReady(this.cacheKey, 5000)) return this.groupsSignal();
-    return this.groupsSignal();
+    if (!this.activeCacheKey) return [];
+    const rows = await this.deltaSync.completeCatalogue<TargetGroup>(this.activeCacheKey);
+    return [...rows].sort((a,b) => (a.name || '').localeCompare(b.name || ''));
   }
 
   async getGroupById(id: string): Promise<TargetGroup | undefined> {

@@ -10,7 +10,8 @@ import { ConfirmationService } from '../../../core/services/confirmation.service
 import { CategoryItem, PrintConfig } from '../../../core/models/config.model';
 import { InventoryService } from '../../inventory/inventory.service';
 import { StandardService } from '../../standards/standard.service';
-import { collection, getDocs, writeBatch, doc, query, where, onSnapshot, deleteDoc, orderBy, limit } from 'firebase/firestore';
+import { RecyclePreview, canProceedWithRecycle } from '../recycle-preview';
+import { collection, getDocsFromServer, documentId, startAfter, writeBatch, doc, query, where, onSnapshot, deleteDoc, orderBy, limit } from 'firebase/firestore';
 import { NotificationCenterService } from '../../../core/services/notification-center.service';
 import { FirestoreReadMonitor } from '../../../core/services/firestore-read-monitor.service';
 import { BackupService, type BackupListItem, type BackupStatusResponse, type BackupCreateResponse, type BackupVerificationResponse, type RestoreResponse, type RestoreCheckpointListItem } from '../../../core/services/backup.service';
@@ -45,6 +46,11 @@ export class ConfigGeneralComponent implements OnInit, OnDestroy {
   isShowLockedFeaturesDirty = signal(false);
 
   constructor() {
+    effect(() => {
+      const scope = this.recycleScope();
+      if ((this.previewScope && this.previewScope !== scope) ||
+          (this.pendingPreview && this.pendingPreview.scope !== scope)) this.resetPreview();
+    });
     effect(() => {
       const v = this.state.systemVersion();
       if (!this.versionControl.dirty) {
@@ -165,6 +171,7 @@ export class ConfigGeneralComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    this.resetPreview();
       if (this.systemUpdatesSub) this.systemUpdatesSub();
   }
 
@@ -600,54 +607,60 @@ export class ConfigGeneralComponent implements OnInit, OnDestroy {
       }
   }
 
+  private pendingPreview?: RecyclePreview;
+  private previewScope = '';
+
+  private recycleScope() {
+    return this.fb.APP_ID + '|' + this.auth.getDeltaCacheScope();
+  }
+
+  private resetPreview() {
+    this.pendingPreview = undefined;
+    this.previewScope = '';
+    this.showRecycleBin.set(false);
+    this.recycleItems.set([]);
+    this.selectedRecycleItem.set(null);
+  }
+
+  private async verifyPreview(items: RecycleItem[]) {
+    const current = () => this.canManageRecycleBin() && this.showRecycleBin() && this.previewScope === this.recycleScope()
+      && items.every(item => this.recycleItems().includes(item));
+    const allowed = await canProceedWithRecycle(this.fb.db, 'artifacts/' + this.fb.APP_ID, items, current);
+    if (!allowed) this.toast.show('Dữ liệu đã thay đổi hoặc còn tham chiếu. Hãy kiểm tra lại Thùng rác.', 'error');
+    return allowed;
+  }
+
   async openRecycleBin() {
+      if (this.isRecycling() || !this.canManageRecycleBin()) return;
+      const scope = this.recycleScope();
+      const preview = this.pendingPreview?.scope === scope ? this.pendingPreview : new RecyclePreview(scope);
+      this.pendingPreview = preview;
+      this.previewScope = '';
       this.isRecycling.set(true);
       this.showRecycleBin.set(true);
       this.recycleItems.set([]);
       this.selectedRecycleItem.set(null);
-
+      const current = () => this.pendingPreview === preview && this.showRecycleBin() && this.recycleScope() === scope;
       try {
-          const inventoryRef = collection(this.fb.db, `artifacts/${this.fb.APP_ID}/inventory`);
-          const standardsRef = collection(this.fb.db, `artifacts/${this.fb.APP_ID}/reference_standards`);
-
-          const [invSnap, stdDeletedSnap, stdStatusDeletedSnap] = await Promise.all([
-              getDocs(query(inventoryRef, where('_isDeleted', '==', true))),
-              getDocs(query(standardsRef, where('_isDeleted', '==', true))),
-              getDocs(query(standardsRef, where('status', '==', 'DELETED'))),
-          ]);
-          this.readMonitor?.record?.('getDocs', `artifacts/${this.fb.APP_ID}/inventory`, (invSnap as any).docs?.length || 0, { phase: 'batch' });
-          this.readMonitor?.record?.('getDocs', `artifacts/${this.fb.APP_ID}/reference_standards`, ((stdDeletedSnap as any).docs?.length || 0) + ((stdStatusDeletedSnap as any).docs?.length || 0), { phase: 'batch' });
-
+          const rows = await preview.load(async (name, field, value, after) => {
+              const path = 'artifacts/' + this.fb.APP_ID + '/' + name;
+              const snap = await getDocsFromServer(query(collection(this.fb.db, path),
+                  where(field, '==', value), orderBy(documentId()), ...(after ? [startAfter(after)] : []), limit(100)));
+              this.readMonitor?.record?.('getDocs', path, snap.size, { phase: 'batch' });
+              return snap.docs.map(row => ({ id: row.id, data: row.data() }));
+          }, current);
+          if (!current()) return;
+          this.previewScope = scope;
+          this.pendingPreview = undefined;
           const results: RecycleItem[] = [];
-          invSnap.forEach((d: any) => {
-              const data = d.data();
+          for (const { type, id, data } of rows) {
               results.push({
-                  type: 'inventory',
-                  id: d.id,
-                  name: data['name'] || '',
+                  type, id, name: String(data['name'] || ''),
                   lastUpdated: data['lastUpdated'] || null,
                   data,
               });
-          });
-          const standardDocsMap = new Map<string, any>();
-          for (const d of [...stdDeletedSnap.docs, ...stdStatusDeletedSnap.docs]) {
-              standardDocsMap.set(d.id, d.data());
           }
-          standardDocsMap.forEach((data, id) => {
-              results.push({
-                  type: 'standard',
-                  id,
-                  name: data['name'] || '',
-                  lastUpdated: data['lastUpdated'] || null,
-                  data,
-              });
-          });
-          results.sort((a, b) => {
-              const ta = a.lastUpdated?.toMillis() || 0;
-              const tb = b.lastUpdated?.toMillis() || 0;
-              return tb - ta;
-          });
-
+          results.sort((a, b) => (b.lastUpdated?.toMillis?.() || 0) - (a.lastUpdated?.toMillis?.() || 0));
           this.recycleItems.set(results);
           this.selectedRecycleItem.set(results[0] || null);
       } catch (e) {
@@ -838,9 +851,11 @@ export class ConfigGeneralComponent implements OnInit, OnDestroy {
         isDangerous: true,
         requiredText: 'XAC NHAN XOA',
       })) return;
+      if (this.isRecycling() || !this.canManageRecycleBin()) return;
 
       this.isRecycling.set(true);
       try {
+          if (!await this.verifyPreview([item])) return;
           await deleteDoc(doc(this.fb.db, this.recycleDocumentPath(item)));
           await this.fb.adminForceSyncCache();
           if (item.type === 'inventory') await this.fb.updateMetadata('inventory');
@@ -857,7 +872,8 @@ export class ConfigGeneralComponent implements OnInit, OnDestroy {
   }
 
   async emptyRecycleBin() {
-      const awaitingRecall = this.recycleItems().filter(item => this.needsCodeRecallBeforePermanentDeletion(item));
+      const items = [...this.recycleItems()];
+      const awaitingRecall = items.filter(item => this.needsCodeRecallBeforePermanentDeletion(item));
       if (awaitingRecall.length > 0) {
           this.toast.show(`Có ${awaitingRecall.length} chất chuẩn đã ẩn chưa kết thúc vòng đời mã. Hãy đồng bộ và thu hồi mã trước khi dọn Thùng rác.`, 'error');
           return;
@@ -869,15 +885,18 @@ export class ConfigGeneralComponent implements OnInit, OnDestroy {
         isDangerous: true,
         requiredText: 'XAC NHAN XOA',
       })) return;
+      if (this.isRecycling() || !this.canManageRecycleBin()) return;
 
       this.isRecycling.set(true);
       try {
+          if (!await this.verifyPreview(items)) return;
           const BATCH_SIZE = 400;
           let batch = writeBatch(this.fb.db);
           let opCount = 0;
 
-          const items = this.recycleItems();
           for (const item of items) {
+              if (opCount === 0 && (!this.canManageRecycleBin() || this.previewScope !== this.recycleScope()
+                  || !this.showRecycleBin())) throw new Error('RECYCLE_SCOPE_CHANGED');
               batch.delete(doc(this.fb.db, this.recycleDocumentPath(item)));
               opCount++;
 

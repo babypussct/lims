@@ -49,6 +49,36 @@ export class GoogleDriveService {
   isAuthenticated = signal(false); // true once an access token is obtained
 
   // Thêm bộ nhớ đệm (caching) cho thư mục
+  private limsToken?: () => Promise<string | null>;
+  readonly accessGeneration = signal(0);
+
+  bindLimsToken(provider: () => Promise<string | null>): void {
+    this.limsToken = provider;
+  }
+
+  private async limsHeaders(): Promise<Record<string, string>> {
+    const generation = this.accessGeneration();
+    const token = await this.limsToken?.();
+    if (!token || generation !== this.accessGeneration()) throw new Error('LIMS_AUTH_REQUIRED');
+    return { Authorization: 'Bearer ' + token };
+  }
+
+  forgetClientToken(): void {
+    this.accessToken = '';
+    this.tokenExpiry = 0;
+    this.isAuthenticated.set(false);
+    if (typeof sessionStorage !== 'undefined') {
+      for (const key of ['__gd_token', '__gd_expiry', '__gd_pending_document_preview', '__documents_navigation_state', '__documents_scroll_positions']) {
+        sessionStorage.removeItem(key);
+      }
+    }
+  }
+
+  invalidateAccess(): void {
+    this.accessGeneration.update(n => n + 1);
+    this.clearCache();
+  }
+
   private folderCache = new Map<string, { items: any[], timestamp: number }>();
   private readonly CACHE_TTL = 3 * 60 * 1000; // Cache trong 3 phút (3 * 60 * 1000 ms)
 
@@ -117,6 +147,7 @@ export class GoogleDriveService {
 
   async clearSession(options: ClearGoogleDriveSessionOptions = {}): Promise<GoogleDriveLogoutResult> {
       const hasSessionStorage = typeof sessionStorage !== 'undefined';
+      this.invalidateAccess();
       const storedToken = hasSessionStorage ? (sessionStorage.getItem('__gd_token') || '').trim() : '';
       const memoryToken = (this.accessToken || '').trim();
       const clientTokens = [...new Set([memoryToken, storedToken].filter(Boolean))];
@@ -348,10 +379,12 @@ export class GoogleDriveService {
         reject(new Error('Đăng nhập Google quá thời gian (60s). Hãy thử lại.'));
       }, 60000);
 
+      const generation = this.accessGeneration();
       this.currentCallback = (response: any) => {
         clearTimeout(timeout);
         this.currentCallback = null;
         this.currentErrorCallback = null;
+        if (generation !== this.accessGeneration()) return reject(new Error('DRIVE_SCOPE_CHANGED'));
         if (response.error) {
           if (response.error === 'access_denied') {
             reject(new Error('Bạn đã từ chối quyền truy cập Google Drive. Hãy thử lại và chọn "Cho phép".'));
@@ -413,10 +446,12 @@ export class GoogleDriveService {
               reject(new Error('silent_timeout'));
           }, 3000); // prompt:'none' fails fast — 3s is plenty
 
-          this.currentCallback = (response: any) => {
+          const generation = this.accessGeneration();
+            this.currentCallback = (response: any) => {
               clearTimeout(timeout);
               this.currentCallback = null;
               this.currentErrorCallback = null;
+              if (generation !== this.accessGeneration()) return reject(new Error('DRIVE_SCOPE_CHANGED'));
               if (response.error) {
                   reject(new Error(response.error));
                   return;
@@ -478,6 +513,7 @@ export class GoogleDriveService {
   async hasServerOAuthSession(): Promise<boolean> {
       try {
           const response = await fetch('/api/oauth/google/status', {
+              headers: await this.limsHeaders(),
               credentials: 'same-origin',
               cache: 'no-store'
           });
@@ -490,9 +526,23 @@ export class GoogleDriveService {
   }
 
   /** Start the official server-side authorization-code redirect flow. */
-  beginRedirectAuth(): void {
+  async beginRedirectAuth(): Promise<void> {
       const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-      window.location.assign(`/api/oauth/google/start?returnTo=${encodeURIComponent(returnTo)}`);
+      const generation = this.accessGeneration();
+      try {
+        const response = await fetch('/api/oauth/google/start?mode=drive', {
+          method: 'POST', credentials: 'same-origin', cache: 'no-store',
+          headers: { ...await this.limsHeaders(), 'Content-Type': 'application/json' },
+          body: JSON.stringify({ returnTo })
+        });
+        if (!response.ok) throw new Error('DRIVE_START_FAILED');
+        const { authUrl } = await response.json();
+        if (generation === this.accessGeneration() && new URL(authUrl).origin === 'https://accounts.google.com') {
+          window.location.assign(authUrl);
+        }
+      } catch {
+        this.toast?.showEvent({ message: 'Không thể kết nối Drive. Hãy kiểm tra phiên đăng nhập.', type: 'warning' });
+      }
   }
 
   /**
@@ -536,8 +586,10 @@ export class GoogleDriveService {
           this.currentErrorCallback = null;
       };
 
-      this.currentCallback = (response: any) => {
+      const generation = this.accessGeneration();
+        this.currentCallback = (response: any) => {
           cleanup();
+          if (generation !== this.accessGeneration()) return onError('DRIVE_SCOPE_CHANGED');
           if (response.error) {
               onError(response.error_description || response.error);
               return;
@@ -552,6 +604,7 @@ export class GoogleDriveService {
 
       this.currentErrorCallback = (error: any) => {
           cleanup();
+          if (generation !== this.accessGeneration()) return onError('DRIVE_SCOPE_CHANGED');
           if (error?.type === 'popup_closed') {
               onError('Cửa sổ đăng nhập Google đã bị đóng. Hãy thử lại.');
           } else if (error?.type === 'popup_failed_to_open') {
@@ -696,7 +749,9 @@ export class GoogleDriveService {
    * Uses OAuth token for authorized download to bypass CORS restrictions.
    */
   async downloadFile(fileId: string, signal?: AbortSignal): Promise<Blob> {
+      const generation = this.accessGeneration();
       const res = await fetch(`/api/google/drive/download?fileId=${encodeURIComponent(fileId)}`, {
+          headers: await this.limsHeaders(),
           credentials: 'same-origin',
           cache: 'no-store',
           signal,
@@ -708,7 +763,9 @@ export class GoogleDriveService {
           if (res.status === 401) error.code = 'oauth_required';
           throw error;
       }
-      return await res.blob();
+      const blob = await res.blob();
+    if (generation !== this.accessGeneration()) throw new Error('DRIVE_SCOPE_CHANGED');
+    return blob;
   }
 
   /**
@@ -718,7 +775,9 @@ export class GoogleDriveService {
    */
   async exportFile(fileId: string, mimeType: string, signal?: AbortSignal): Promise<Blob> {
     const params = new URLSearchParams({ fileId, exportMimeType: mimeType });
+    const generation = this.accessGeneration();
     const res = await fetch(`/api/google/drive/download?${params.toString()}`, {
+      headers: await this.limsHeaders(),
       credentials: 'same-origin',
       cache: 'no-store',
       signal,
@@ -730,7 +789,9 @@ export class GoogleDriveService {
       if (res.status === 401) error.code = 'oauth_required';
       throw error;
     }
-    return await res.blob();
+    const blob = await res.blob();
+    if (generation !== this.accessGeneration()) throw new Error('DRIVE_SCOPE_CHANGED');
+    return blob;
   }
 
   /**

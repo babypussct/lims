@@ -1,4 +1,4 @@
-import { Component, inject, OnInit, OnDestroy, signal, computed, HostListener, ViewChild, ElementRef } from '@angular/core';
+import { Component, effect, inject, OnInit, OnDestroy, signal, computed, HostListener, ViewChild, ElementRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, ParamMap, Router } from '@angular/router';
@@ -539,6 +539,23 @@ export class DocumentsComponent implements OnInit, OnDestroy {
   private readonly sortDirectionKey = 'documents_sort_direction';
   private readonly scrollPositionsKey = '__documents_scroll_positions';
   private driveService = inject(GoogleDriveService);
+  private accessGeneration = this.driveService.accessGeneration();
+  constructor() {
+    effect(() => {
+      const current = this.driveService.accessGeneration();
+      if (current === this.accessGeneration) return;
+      this.accessGeneration = current;
+      this.folderRequestId++;
+      this.folderAbortController?.abort();
+      this.downloadAbortController?.abort();
+      this.pendingLauncherPreview = null;
+      this.files.set([]);
+      this.loading.set(false);
+      this.closePreview();
+      this.folderStack.set([{ id: this.ROOT_FOLDER_ID, name: this.ROOT_FOLDER_NAME }]);
+    });
+  }
+
   private route = inject(ActivatedRoute, { optional: true });
   private router = inject(Router, { optional: true });
   readonly state = inject(StateService);
@@ -962,7 +979,8 @@ export class DocumentsComponent implements OnInit, OnDestroy {
 
     try {
       const items = await this.driveService.getFolderContents(folderId, controller.signal);
-      if (requestId !== this.folderRequestId || folderId !== this.currentFolderId()) return;
+      if (requestId !== this.folderRequestId || folderId !== this.currentFolderId()
+          || this.accessGeneration !== this.driveService.accessGeneration()) return;
       this.files.set(items);
       this.driveService.setCachedFolder(folderId, items);
       this.restoreFolderScroll();

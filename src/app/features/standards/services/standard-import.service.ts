@@ -1,8 +1,9 @@
+import { readStandardPages } from './standard-pages';
 import { Injectable, inject } from '@angular/core';
 import { FirebaseService } from '../../../core/services/firebase.service';
 import { AuthService } from '../../../core/services/auth.service';
 import {
-  doc, collection, getDocs, getDoc, writeBatch,
+  doc, collection, getDocs, getDocFromServer,
   serverTimestamp, runTransaction, query, where
 } from 'firebase/firestore';
 import { ReferenceStandard, UsageLog, ImportPreviewItem, ImportUsageLogPreviewItem } from '../../../core/models/standard.model';
@@ -160,11 +161,12 @@ export class StandardImportService {
     )];
     const activeByInternalId = new Map<string, ReferenceStandard[]>();
     const freshExistingIds = new Set<string>();
-    for (let offset = 0; offset < internalIds.length; offset += 10) {
-      const snapshot = await getDocs(query(
-        standardsCollection,
-        where('internal_id', 'in', internalIds.slice(offset, offset + 10))
-      ));
+    const scope = this.auth.getRequestScope();
+    const certified = await this.codeRegistry.isNormalizationCertified();
+    for (let offset = 0; offset < internalIds.length; offset += 30) {
+      const snapshot = await readStandardPages(certified
+        ? query(standardsCollection,where('internal_id','in',internalIds.slice(offset,offset+30)))
+        : standardsCollection);
       snapshot.docs.forEach(document => {
         const standard = { id: document.id, ...document.data() } as ReferenceStandard;
         freshExistingIds.add(standard.id);
@@ -173,20 +175,8 @@ export class StandardImportService {
         const key = normalizeInternalId(standard.internal_id);
         activeByInternalId.set(key, [...(activeByInternalId.get(key) || []), standard]);
       });
+      if (!certified) break;
     }
-
-    // Firestore cannot query legacy whitespace/lower-case variants by the
-    // canonical code. Merge the materialized catalogue into the preflight so
-    // an old malformed value cannot create a second active owner.
-    const knownStandards = await this.cache.getCompleteCatalogue();
-    knownStandards.forEach(standard => {
-      if (!hasUnreleasedCodeLifecycle(standard) || !standard.internal_id || isSpecialInternalId(standard.internal_id)) return;
-      const key = normalizeInternalId(standard.internal_id);
-      const bucket = activeByInternalId.get(key) || [];
-      if (!bucket.some(candidate => candidate.id === standard.id)) {
-        activeByInternalId.set(key, [...bucket, standard]);
-      }
-    });
 
     const identityConflicts: ImportPreviewItem[] = [];
     validItems.forEach(item => {
@@ -228,7 +218,7 @@ export class StandardImportService {
     )];
     for (let offset = 0; offset < unresolvedIds.length; offset += 20) {
       const chunk = unresolvedIds.slice(offset, offset + 20);
-      const snapshots = await Promise.all(chunk.map(id => getDoc(
+      const snapshots = await Promise.all(chunk.map(id => getDocFromServer(
         doc(this.fb.db, `artifacts/${this.fb.APP_ID}/reference_standards/${id}`)
       )));
       snapshots.forEach(snapshot => {
@@ -279,7 +269,7 @@ export class StandardImportService {
         .filter(code => isValidInternalId(code) && !isSpecialInternalId(code))
     )];
     for (const code of registryCodes) {
-      const registrySnapshot = await getDoc(this.codeRegistry.getRegistryRef(code));
+      const registrySnapshot = await getDocFromServer(this.codeRegistry.getRegistryRef(code));
       registrySnapshots.set(code, registrySnapshot.exists() ? registrySnapshot.data() : null);
       const registry = registrySnapshot.exists() ? registrySnapshot.data() : null;
       if (registry?.['status'] === 'CONFLICT') {
@@ -290,7 +280,7 @@ export class StandardImportService {
         if (!ownerId) {
           throw new Error(`Mã ${code} đang ở trạng thái cấp không hợp lệ. Hãy mở mục Đồng bộ mã quản lý và xử lý trước khi nhập dữ liệu.`);
         }
-        const ownerSnapshot = await getDoc(doc(
+        const ownerSnapshot = await getDocFromServer(doc(
           this.fb.db,
           `artifacts/${this.fb.APP_ID}/reference_standards/${ownerId}`
         ));
@@ -336,7 +326,7 @@ export class StandardImportService {
       'Toàn bộ dữ liệu sẽ được lưu cùng lúc để bảo đảm nhất quán',
       validItems.length + 1
     );
-    const batch = writeBatch(this.fb.db);
+
     let processed = 0;
     let created = 0;
     let updated = 0;
@@ -345,177 +335,199 @@ export class StandardImportService {
     const optimisticChanges: ReferenceStandard[] = [];
 
     try {
-      for (const item of validItems) {
-        processed++;
-        this.progressService.update(processed, `Đang xử lý dòng ${processed}/${validItems.length}`);
-        const stdRef = doc(this.fb.db, `artifacts/${this.fb.APP_ID}/reference_standards/${item.parsed.id}`);
-        const current = existing.get(item.parsed.id);
-
-        if (current) {
-          item.mode = 'UPDATE_SAFE';
-          const safeMetadata = buildSafeImportMetadata(item.parsed, item.presentFields || []);
-          const merged = { ...current, ...safeMetadata } as ReferenceStandard;
-          safeMetadata.search_key = this.crud.generateSearchKey(merged);
-          Object.assign(safeMetadata, buildStandardSearchIndexFields(merged));
-          Object.assign(merged, {
-            search_key: safeMetadata.search_key,
-            search_tokens: safeMetadata.search_tokens,
-            lot_number_norm: safeMetadata.lot_number_norm,
-            product_code_norm: safeMetadata.product_code_norm,
-            cas_number_norm: safeMetadata.cas_number_norm
-          });
-          batch.set(
-            stdRef,
-            { ...safeMetadata, lastUpdated: serverTimestamp() },
-            { merge: true }
-          );
-          optimisticChanges.push(merged);
-          updated++;
-          skippedLogs += item.logs?.length || 0;
-          continue;
-        }
-
-        item.mode = 'CREATE';
-        const code = normalizeInternalId(item.parsed.internal_id);
-        const registry = registrySnapshots.get(code);
-        const expiredOwner = autoReleaseOwners.get(code);
-        const assignmentSequence = Math.max(0, Number(registry?.assignmentCount || 0)) + 1;
-        const lifecycleFields = {
-          internal_id: code,
-          lifecycle_status: 'ACTIVE' as const,
-          internal_id_assigned_at: serverTimestamp(),
-          internal_id_assignment_sequence: assignmentSequence,
-        };
-        const assignmentOperationId = normalizeStandardCodeOperationId(`import_${item.parsed.id}_${code}`);
-        if (expiredOwner) {
-          batch.update(
-            doc(this.fb.db, `artifacts/${this.fb.APP_ID}/reference_standards/${expiredOwner.id}`),
-            {
-              lifecycle_status: 'RELEASED',
-              internal_id_released_at: serverTimestamp(),
-              internal_id_release_reason: 'AUTO_EXPIRED_REUSE',
-              lastUpdated: serverTimestamp(),
+      await runTransaction(this.fb.db, async batch => {
+        if (scope !== this.auth.getRequestScope()) throw new Error('Phiên nhập đã thay đổi.');
+        const changed = () => new Error('Hồ sơ hoặc mã chuẩn đã thay đổi. Hãy xem trước lại tệp.');
+        const expected = new Map(validItems.map(item=>[item.parsed.id,existing.get(item.parsed.id)] as const));
+        for (const owner of autoReleaseOwners.values()) expected.set(owner.id,owner);
+        for (const [id,before] of expected) {
+          const snap = await batch.get(doc(standardsCollection,id));
+          const now = snap.data();
+          if (Boolean(before) !== snap.exists()) throw changed();
+          if (before && now) {
+            for (const field of Object.keys({...before,...now})) {
+              if (field !== 'id' && JSON.stringify(now[field]) !== JSON.stringify(Reflect.get(before,field))) throw changed();
             }
-          );
-          optimisticChanges.push({
-            ...expiredOwner,
-            lifecycle_status: 'RELEASED',
-            internal_id_release_reason: 'AUTO_EXPIRED_REUSE',
-          });
+          }
+        }
+        for (const code of registryCodes) {
+          const snap = await batch.get(this.codeRegistry.getRegistryRef(code));
+          const prior = registrySnapshots.get(code);
+          const now = snap.data();
+          if (Boolean(prior) !== snap.exists() || ['assignmentCount','currentStandardId','status','lastUpdated']
+            .some(field=>JSON.stringify(prior?.[field])!==JSON.stringify(now?.[field]))) throw changed();
+        }
+        for (const item of validItems) {
+          processed++;
+          this.progressService.update(processed, `Đang xử lý dòng ${processed}/${validItems.length}`);
+          const stdRef = doc(this.fb.db, `artifacts/${this.fb.APP_ID}/reference_standards/${item.parsed.id}`);
+          const current = existing.get(item.parsed.id);
+
+          if (current) {
+            item.mode = 'UPDATE_SAFE';
+            const safeMetadata = buildSafeImportMetadata(item.parsed, item.presentFields || []);
+            const merged = { ...current, ...safeMetadata } as ReferenceStandard;
+            safeMetadata.search_key = this.crud.generateSearchKey(merged);
+            Object.assign(safeMetadata, buildStandardSearchIndexFields(merged));
+            Object.assign(merged, {
+              search_key: safeMetadata.search_key,
+              search_tokens: safeMetadata.search_tokens,
+              lot_number_norm: safeMetadata.lot_number_norm,
+              product_code_norm: safeMetadata.product_code_norm,
+              cas_number_norm: safeMetadata.cas_number_norm
+            });
+            batch.set(
+              stdRef,
+              { ...safeMetadata, lastUpdated: serverTimestamp() },
+              { merge: true }
+            );
+            optimisticChanges.push(merged);
+            updated++;
+            skippedLogs += item.logs?.length || 0;
+            continue;
+          }
+
+          item.mode = 'CREATE';
+          const code = normalizeInternalId(item.parsed.internal_id);
+          const registry = registrySnapshots.get(code);
+          const expiredOwner = autoReleaseOwners.get(code);
+          const assignmentSequence = Math.max(0, Number(registry?.assignmentCount || 0)) + 1;
+          const lifecycleFields = {
+            internal_id: code,
+            lifecycle_status: 'ACTIVE' as const,
+            internal_id_assigned_at: serverTimestamp(),
+            internal_id_assignment_sequence: assignmentSequence,
+          };
+          const assignmentOperationId = normalizeStandardCodeOperationId(`import_${item.parsed.id}_${code}`);
+          if (expiredOwner) {
+            batch.update(
+              doc(this.fb.db, `artifacts/${this.fb.APP_ID}/reference_standards/${expiredOwner.id}`),
+              {
+                lifecycle_status: 'RELEASED',
+                internal_id_released_at: serverTimestamp(),
+                internal_id_release_reason: 'AUTO_EXPIRED_REUSE',
+                lastUpdated: serverTimestamp(),
+              }
+            );
+            optimisticChanges.push({
+              ...expiredOwner,
+              lifecycle_status: 'RELEASED',
+              internal_id_release_reason: 'AUTO_EXPIRED_REUSE',
+            });
+            batch.set(
+              this.codeRegistry.getCodeEventRef(`${assignmentOperationId}_release_${expiredOwner.id}`),
+              buildStandardCodeEvent({
+                operationId: `${assignmentOperationId}_release_${expiredOwner.id}`,
+                internalId: code,
+                standardId: expiredOwner.id,
+                assignmentSequence: expiredOwner.internal_id_assignment_sequence ?? null,
+                type: 'RELEASED',
+                source: 'AUTO_REUSE',
+                reason: 'AUTO_EXPIRED_REUSE',
+                actorUid: importer.uid,
+                actorName: importer.displayName || importer.email || importer.uid,
+                before: { standardId: expiredOwner.id, internalId: code, lifecycleStatus: expiredOwner.lifecycle_status || 'ACTIVE', registryStatus: 'ASSIGNED', registryStandardId: expiredOwner.id },
+                after: { standardId: expiredOwner.id, internalId: code, lifecycleStatus: 'RELEASED', registryStatus: 'ASSIGNED', registryStandardId: item.parsed.id },
+              }),
+            );
+          }
+          const createIndexFields = buildStandardSearchIndexFields(item.parsed);
+          batch.set(stdRef, { ...item.parsed, ...createIndexFields, ...lifecycleFields, _isDeleted: false, lastUpdated: serverTimestamp() });
+          if (!isSpecialInternalId(code)) {
+            batch.set(this.codeRegistry.getRegistryRef(code), {
+              id: code,
+              internal_id: code,
+              status: 'ASSIGNED',
+              currentStandardId: item.parsed.id,
+              assignmentCount: assignmentSequence,
+              lastAssignedAt: serverTimestamp(),
+              ...(expiredOwner ? {
+                lastReleasedAt: serverTimestamp(),
+                lastReleasedStandardId: expiredOwner.id,
+              } : {}),
+              lastUpdated: serverTimestamp(),
+            }, { merge: true });
+          }
           batch.set(
-            this.codeRegistry.getCodeEventRef(`${assignmentOperationId}_release_${expiredOwner.id}`),
+            this.codeRegistry.getCodeEventRef(assignmentOperationId),
             buildStandardCodeEvent({
-              operationId: `${assignmentOperationId}_release_${expiredOwner.id}`,
+              operationId: assignmentOperationId,
               internalId: code,
-              standardId: expiredOwner.id,
-              assignmentSequence: expiredOwner.internal_id_assignment_sequence ?? null,
-              type: 'RELEASED',
-              source: 'AUTO_REUSE',
-              reason: 'AUTO_EXPIRED_REUSE',
+              standardId: item.parsed.id,
+              assignmentSequence,
+              type: expiredOwner ? 'REASSIGNED' : 'ASSIGNED',
+              source: 'IMPORT',
+              reason: 'Cấp Mã quản lý nội bộ từ dữ liệu nhập danh mục chuẩn.',
               actorUid: importer.uid,
               actorName: importer.displayName || importer.email || importer.uid,
-              before: { standardId: expiredOwner.id, internalId: code, lifecycleStatus: expiredOwner.lifecycle_status || 'ACTIVE', registryStatus: 'ASSIGNED', registryStandardId: expiredOwner.id },
-              after: { standardId: expiredOwner.id, internalId: code, lifecycleStatus: 'RELEASED', registryStatus: 'ASSIGNED', registryStandardId: item.parsed.id },
+              before: { standardId: expiredOwner?.id || null, internalId: code, lifecycleStatus: expiredOwner?.lifecycle_status || null, registryStatus: registry?.status || null, registryStandardId: registry?.currentStandardId || null },
+              after: { standardId: item.parsed.id, internalId: code, lifecycleStatus: 'ACTIVE', registryStatus: isSpecialInternalId(code) ? null : 'ASSIGNED', registryStandardId: isSpecialInternalId(code) ? null : item.parsed.id },
             }),
           );
+          optimisticChanges.push({ ...item.parsed, ...lifecycleFields, _isDeleted: false });
+          created++;
+          for (const [logIndex, rawLog] of (item.logs || []).entries()) {
+            const amountToken = String(rawLog.normalized_amount ?? rawLog.amount_used)
+              .replace('-', 'neg_')
+              .replace('.', '_decimal_');
+            const signature = generateSlug(
+              `${item.parsed.id}_${rawLog.date}_${rawLog.user}_${amountToken}_${rawLog.normalized_unit || item.parsed.unit}_${logIndex}`
+            ).slice(0, 180);
+            const logId = `import_${signature}`;
+            const logRef = doc(
+              this.fb.db,
+              `artifacts/${this.fb.APP_ID}/reference_standards/${item.parsed.id}/logs/${logId}`
+            );
+            const log: UsageLog = {
+              ...rawLog,
+              id: logId,
+              unit: rawLog.unit || item.parsed.unit,
+              normalized_amount: rawLog.normalized_amount ?? rawLog.amount_used,
+              normalized_unit: rawLog.normalized_unit || item.parsed.unit,
+              standardId: item.parsed.id,
+              standardName: item.parsed.name,
+              lotNumber: item.parsed.lot_number,
+              cas_number: item.parsed.cas_number,
+              internalId: item.parsed.internal_id,
+              manufacturer: item.parsed.manufacturer,
+              _isDeleted: false
+            };
+            batch.set(logRef, log);
+            batch.set(
+              doc(this.fb.db, `artifacts/${this.fb.APP_ID}/standard_usages/${logId}`),
+              { ...log, lastUpdated: serverTimestamp() }
+            );
+          }
         }
-        const createIndexFields = buildStandardSearchIndexFields(item.parsed);
-        batch.set(stdRef, { ...item.parsed, ...createIndexFields, ...lifecycleFields, _isDeleted: false, lastUpdated: serverTimestamp() });
-        if (!isSpecialInternalId(code)) {
-          batch.set(this.codeRegistry.getRegistryRef(code), {
-            id: code,
-            internal_id: code,
-            status: 'ASSIGNED',
-            currentStandardId: item.parsed.id,
-            assignmentCount: assignmentSequence,
-            lastAssignedAt: serverTimestamp(),
-            ...(expiredOwner ? {
-              lastReleasedAt: serverTimestamp(),
-              lastReleasedStandardId: expiredOwner.id,
-            } : {}),
-            lastUpdated: serverTimestamp(),
-          }, { merge: true });
-        }
-        batch.set(
-          this.codeRegistry.getCodeEventRef(assignmentOperationId),
-          buildStandardCodeEvent({
-            operationId: assignmentOperationId,
-            internalId: code,
-            standardId: item.parsed.id,
-            assignmentSequence,
-            type: expiredOwner ? 'REASSIGNED' : 'ASSIGNED',
-            source: 'IMPORT',
-            reason: 'Cấp Mã quản lý nội bộ từ dữ liệu nhập danh mục chuẩn.',
-            actorUid: importer.uid,
-            actorName: importer.displayName || importer.email || importer.uid,
-            before: { standardId: expiredOwner?.id || null, internalId: code, lifecycleStatus: expiredOwner?.lifecycle_status || null, registryStatus: registry?.status || null, registryStandardId: registry?.currentStandardId || null },
-            after: { standardId: item.parsed.id, internalId: code, lifecycleStatus: 'ACTIVE', registryStatus: isSpecialInternalId(code) ? null : 'ASSIGNED', registryStandardId: isSpecialInternalId(code) ? null : item.parsed.id },
-          }),
-        );
-        optimisticChanges.push({ ...item.parsed, ...lifecycleFields, _isDeleted: false });
-        created++;
-        for (const [logIndex, rawLog] of (item.logs || []).entries()) {
-          const amountToken = String(rawLog.normalized_amount ?? rawLog.amount_used)
-            .replace('-', 'neg_')
-            .replace('.', '_decimal_');
-          const signature = generateSlug(
-            `${item.parsed.id}_${rawLog.date}_${rawLog.user}_${amountToken}_${rawLog.normalized_unit || item.parsed.unit}_${logIndex}`
-          ).slice(0, 180);
-          const logId = `import_${signature}`;
-          const logRef = doc(
-            this.fb.db,
-            `artifacts/${this.fb.APP_ID}/reference_standards/${item.parsed.id}/logs/${logId}`
-          );
-          const log: UsageLog = {
-            ...rawLog,
-            id: logId,
-            unit: rawLog.unit || item.parsed.unit,
-            normalized_amount: rawLog.normalized_amount ?? rawLog.amount_used,
-            normalized_unit: rawLog.normalized_unit || item.parsed.unit,
-            standardId: item.parsed.id,
-            standardName: item.parsed.name,
-            lotNumber: item.parsed.lot_number,
-            cas_number: item.parsed.cas_number,
-            internalId: item.parsed.internal_id,
-            manufacturer: item.parsed.manufacturer,
-            _isDeleted: false
-          };
-          batch.set(logRef, log);
-          batch.set(
-            doc(this.fb.db, `artifacts/${this.fb.APP_ID}/standard_usages/${logId}`),
-            { ...log, lastUpdated: serverTimestamp() }
-          );
-        }
-      }
-      const resultSummary = [
-        created > 0 ? `${created} chuẩn mới` : '',
-        updated > 0 ? `${updated} chuẩn cập nhật` : ''
-      ].filter(Boolean).join(', ');
-      const metadataUpdate = this.fb.getMetadataUpdateOp('standards', {
-        action: 'IMPORT_STANDARDS',
-        message: `📊 [${importer?.displayName || 'Người dùng'}] Nhập danh mục chuẩn: ${resultSummary}.`,
-        actorUid: importer?.uid,
-        actorName: importer?.displayName
-      });
-      batch.set(metadataUpdate.ref, metadataUpdate.data, { merge: true });
-      const activityRef = this.activityEvents.createRef();
-      const activityEvent = this.activityEvents.build({
-        eventId: activityRef.id,
-        action: 'IMPORT_STANDARDS',
-        details: `Nhập danh mục chuẩn: ${resultSummary || 'không có thay đổi dữ liệu mới'}.`,
-        targetType: 'STANDARD_IMPORT',
-        targetName: 'Nhập chất chuẩn đối chiếu',
-        metadata: {
-          count: validItems.length,
-          created,
-          updated,
-          skippedInvalid,
-          skippedLogs
-        }
-      });
-      this.activityEvents.setInBatch(batch, activityRef, activityEvent);
-      this.progressService.update(validItems.length, 'Đang lưu toàn bộ dữ liệu...');
-      await batch.commit();
+        const resultSummary = [
+          created > 0 ? `${created} chuẩn mới` : '',
+          updated > 0 ? `${updated} chuẩn cập nhật` : ''
+        ].filter(Boolean).join(', ');
+        const metadataUpdate = this.fb.getMetadataUpdateOp('standards', {
+          action: 'IMPORT_STANDARDS',
+          message: `📊 [${importer?.displayName || 'Người dùng'}] Nhập danh mục chuẩn: ${resultSummary}.`,
+          actorUid: importer?.uid,
+          actorName: importer?.displayName
+        });
+        batch.set(metadataUpdate.ref, metadataUpdate.data, { merge: true });
+        const activityRef = this.activityEvents.createRef();
+        const activityEvent = this.activityEvents.build({
+          eventId: activityRef.id,
+          action: 'IMPORT_STANDARDS',
+          details: `Nhập danh mục chuẩn: ${resultSummary || 'không có thay đổi dữ liệu mới'}.`,
+          targetType: 'STANDARD_IMPORT',
+          targetName: 'Nhập chất chuẩn đối chiếu',
+          metadata: {
+            count: validItems.length,
+            created,
+            updated,
+            skippedInvalid,
+            skippedLogs
+          }
+        });
+        this.activityEvents.setInTransaction(batch, activityRef, activityEvent);
+        this.progressService.update(validItems.length, 'Đang lưu toàn bộ dữ liệu...');
+      }, {maxAttempts:1});
       this.progressService.update(validItems.length + 1, 'Đã lưu dữ liệu thành công.');
       // Publish ngay vào singleton đang hoạt động. Không hủy listener DeltaSync:
       // hủy ở đây khiến subscription của màn hình hiện tại bị "mồ côi".

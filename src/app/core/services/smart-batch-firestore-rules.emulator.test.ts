@@ -25,6 +25,9 @@ import {
   writeBatch,
   where
 } from 'firebase/firestore';
+import { Injector, runInInjectionContext } from '@angular/core';
+import { FirebaseService } from './firebase.service';
+import { AuthService } from './auth.service';
 import { StatsService } from './stats.service';
 import { SopReassignmentService } from '../../features/results/services/sop-reassignment.service';
 import { CalculatorService } from './calculator.service';
@@ -1540,8 +1543,10 @@ test('duty cover requests approve atomically with only the source schedule write
 test('monthly stats atomic increments tolerate concurrent writers on the same month document', async () => {
   const db = dbFor(users.batchA);
   const statsRef = doc(db, `artifacts/${APP_ID}/monthly_stats/2026-08`);
-  const statsService = Object.create(StatsService.prototype) as StatsService;
-  (statsService as any).fb = { db, APP_ID };
+  const statsService = runInInjectionContext(Injector.create({ providers: [
+    { provide: FirebaseService, useValue: { db, APP_ID } },
+    { provide: AuthService, useValue: {} }
+  ] }), () => new StatsService());
   const writerCount = 24;
   const sopKey = 'SOP.01 GC-MS/MS';
   const statsDate = new Date(2026, 7, 13, 12, 0, 0);
@@ -1551,6 +1556,7 @@ test('monthly stats atomic increments tolerate concurrent writers on the same mo
     () => statsService.incrementStats(statsDate, 'sop-01', sopKey, 1, 1, 2)
   ));
 
+  assert.equal(statsService.revision(), writerCount);
   const snapshot = await assertSucceeds(getDoc(statsRef));
   const day = snapshot.data()?.['2026-08-13'];
   assert.equal(day?.totalSamples, writerCount);
@@ -1563,8 +1569,10 @@ test('monthly stats atomic increments tolerate concurrent writers on the same mo
 
 test('monthly stats increment surfaces Firestore write failures to the caller', async () => {
   const db = dbFor(users.viewer);
-  const statsService = Object.create(StatsService.prototype) as StatsService;
-  (statsService as any).fb = { db, APP_ID };
+  const statsService = runInInjectionContext(Injector.create({ providers: [
+    { provide: FirebaseService, useValue: { db, APP_ID } },
+    { provide: AuthService, useValue: {} }
+  ] }), () => new StatsService());
 
   await assert.rejects(
     statsService.incrementStats(new Date(2026, 7, 13, 12, 0, 0), 'sop-01', 'SOP 01', 1)

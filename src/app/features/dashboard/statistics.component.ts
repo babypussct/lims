@@ -61,7 +61,7 @@ interface ReportSnapshot {
   businessLogs: Log[];
   monthlyStats: Record<string, MonthlyStatsDoc>;
   referenceStandards: ReturnType<StateService['standards']>;
-  standardRequests: ReturnType<StateService['allStandardRequests']>;
+  standardRequests: ReturnType<StateService['borrowedStandardRequests']>;
   sopOptions: ReportSopOption[];
   complete: boolean;
   warnings: string[];
@@ -160,6 +160,7 @@ export class StatisticsComponent {
   isLoading = signal(false);
   hasGenerated = signal(false);
   nxtData = signal<NxtReportItem[]>([]);
+  private statsIdentity = '';
   statsData = signal<Record<string, MonthlyStatsDoc>>({});
   reportLogs = signal<Log[]>([]);
   reportInventory = signal<InventoryItem[]>([]);
@@ -196,7 +197,7 @@ export class StatisticsComponent {
     }
     if (active === 'standards') {
       if (!this.referenceStandardsReady()) pending.add('Chuẩn đối chiếu');
-      if (!this.standardRequestsReady()) pending.add('Lịch sử mượn chuẩn');
+      if (!this.standardRequestsReady()) pending.add('Chuẩn đang mượn');
       if (!this.reportLogsReady()) pending.add('Nhật ký nghiệp vụ');
     }
 
@@ -698,14 +699,11 @@ export class StatisticsComponent {
               ], { origin: "A8" });
 
               // Section C: All borrowed
-              const borrowed = exportSnapshot.standardRequests.filter((r: any) => r.status === 'IN_PROGRESS');
+              const borrowed = exportSnapshot.standardRequests;
               if (borrowed.length > 0) {
                   const startRow = 15;
                   XLSX.utils.sheet_add_aoa(ws, [["DANH SÁCH ĐANG MƯỢN"]], { origin: `A${startRow}` });
-                  const borrowedData = borrowed.map((r: any, i: number) => ({
-                      'STT': i + 1, 'Người mượn': r.requestedByName, 'Tên chuẩn': r.standardName,
-                      'LOT': r.lotNumber, 'Ngày mượn': r.requestDate ? new Date(r.requestDate).toLocaleDateString('vi-VN') : ''
-                  }));
+                  const borrowedData = this.borrowedRows(exportSnapshot);
                   XLSX.utils.sheet_add_json(ws, borrowedData, { origin: `A${startRow + 1}`, skipHeader: false });
               }
 
@@ -783,6 +781,52 @@ export class StatisticsComponent {
   }
 
 
+  readonly canPrintStandards = computed(() =>
+    this.auth.canViewReports() && this.standardRequestsReady() && this.referenceStandardsReady());
+  readonly printingStandards = signal(false);
+
+  private borrowedRows(snapshot: ReportSnapshot) {
+    return snapshot.standardRequests.map((r, i) => ({
+        'STT': i + 1, 'Người mượn': r.requestedByName, 'Tên chuẩn': r.standardName,
+        'LOT': r.lotNumber, 'Ngày mượn': r.requestDate ? new Date(r.requestDate).toLocaleDateString('vi-VN') : ''
+    }));
+  }
+
+  async printStandards(): Promise<void> {
+    if (!this.canPrintStandards() || this.printingStandards()) return;
+    this.printingStandards.set(true);
+    try {
+      const { printPreparedA4 } = await import('../../shared/utils/a4-output');
+      if (!this.canPrintStandards()) return;
+      const snapshot = this.reportSnapshot();
+      const stats = this.calculateHealthStats(snapshot);
+      const content = document.createElement('section');
+      content.style.cssText = 'color:black;padding:12mm;font:12px Arial;line-height:1.6';
+      const title = document.createElement('h1');
+      title.style.cssText = 'font-weight:bold;font-size:16px';
+      title.textContent = 'Tình trạng kho chuẩn hiện tại';
+      const summary = document.createElement('p');
+      summary.textContent = `Đang mượn: ${stats.borrowing} · Hết hạn: ${stats.expired} · Tồn thấp: ${stats.lowStock}`;
+      const table = document.createElement('table');
+      table.style.cssText = 'width:100%;margin-top:6mm;overflow-wrap:anywhere';
+      const rows = this.borrowedRows(snapshot);
+      const head = table.createTHead().insertRow();
+      for (const key of Object.keys(rows[0] ?? {})) head.insertCell().textContent = key;
+      const body = table.createTBody();
+      for (const item of rows) {
+        const row = body.insertRow();
+        row.style.breakInside = 'avoid';
+        for (const value of Object.values(item)) row.insertCell().textContent = String(value ?? '');
+      }
+      content.append(title, summary, table);
+      await printPreparedA4(content);
+    } catch {
+      this.toast.show('Không thể in tình trạng kho chuẩn.', 'error');
+    } finally {
+      this.printingStandards.set(false);
+    }
+  }
+
   healthStats = computed(() => {
     return this.calculateHealthStats(this.reportSnapshot());
   });
@@ -854,7 +898,7 @@ export class StatisticsComponent {
       businessLogs: [...businessLogs],
       monthlyStats: { ...this.statsData() },
       referenceStandards: [...this.state.standards()],
-      standardRequests: [...this.state.allStandardRequests()],
+      standardRequests: [...this.state.borrowedStandardRequests()],
       sopOptions: buildReportSopOptions(
         this.state.sops().filter(sop => !sop.isArchived),
         approvedRequests,
@@ -874,7 +918,7 @@ export class StatisticsComponent {
 
   private calculateHealthStats(snapshot: ReportSnapshot, now = Date.now()) {
     return {
-      borrowing: snapshot.standardRequests.filter(r => r.status === 'IN_PROGRESS').length,
+      borrowing: snapshot.standardRequests.length,
       expired: snapshot.referenceStandards.filter((s: any) =>
         s.expiry_date && new Date(s.expiry_date).getTime() < now
       ).length,
@@ -930,7 +974,7 @@ export class StatisticsComponent {
     this.referenceStandardsReady.set(false);
     this.standardRequestsReady.set(false);
     this.setReportDatasetError('Chuẩn đối chiếu', null);
-    this.setReportDatasetError('Lịch sử mượn chuẩn', null);
+    this.setReportDatasetError('Chuẩn đang mượn', null);
 
     const [standardsResult, requestsResult] = await Promise.all([
       this.state.loadReferenceStandards()
@@ -947,25 +991,25 @@ export class StatisticsComponent {
           this.setReportDatasetError('Chuẩn đối chiếu', error);
           throw error;
         }),
-      this.state.loadAllStandardRequests()
+      this.state.loadBorrowedStandards()
         .then(result => {
           this.standardRequestsReady.set(result.complete);
           this.setReportDatasetError(
-            'Lịch sử mượn chuẩn',
+            'Chuẩn đang mượn',
             result.complete ? null : new Error('Không thể xác nhận dữ liệu đã tải đầy đủ.')
           );
           return result;
         })
         .catch(error => {
           this.standardRequestsReady.set(false);
-          this.setReportDatasetError('Lịch sử mượn chuẩn', error);
+          this.setReportDatasetError('Chuẩn đang mượn', error);
           throw error;
         })
     ]);
 
     const incomplete: string[] = [];
     if (!standardsResult.complete) incomplete.push('Chuẩn đối chiếu');
-    if (!requestsResult.complete) incomplete.push('Lịch sử mượn chuẩn');
+    if (!requestsResult.complete) incomplete.push('Chuẩn đang mượn');
     if (incomplete.length > 0) {
       throw new Error(`Không thể tải đầy đủ dữ liệu bắt buộc cho Trang bìa: ${incomplete.join(', ')}.`);
     }
@@ -1090,18 +1134,18 @@ export class StatisticsComponent {
         || this.exportStandards();
       if (needsStandardRequests) {
         this.standardRequestsReady.set(false);
-        this.setReportDatasetError('Lịch sử mượn chuẩn', null);
-        void this.state.loadAllStandardRequests()
+        this.setReportDatasetError('Chuẩn đang mượn', null);
+        void this.state.loadBorrowedStandards()
           .then(result => {
             this.standardRequestsReady.set(result.complete);
             this.setReportDatasetError(
-              'Lịch sử mượn chuẩn',
+              'Chuẩn đang mượn',
               result.complete ? null : new Error('Không thể xác nhận dữ liệu đã tải đầy đủ.')
             );
           })
           .catch(error => {
             this.standardRequestsReady.set(false);
-            this.setReportDatasetError('Lịch sử mượn chuẩn', error);
+            this.setReportDatasetError('Chuẩn đang mượn', error);
           });
       }
     });
@@ -1126,6 +1170,15 @@ export class StatisticsComponent {
     });
 
     effect(() => {
+        const identity = this.auth.getRequestScope() + ':' + this.statsService.revision();
+        if (identity !== this.statsIdentity) {
+          this.statsIdentity = identity;
+          this.statsData.set({});
+          this.allTimeStatsReady.set(false);
+          this.allTimeStatsLoad = undefined;
+          this.reportStatsReady.set(false);
+          this.reportStatsLoadGeneration++;
+        }
         const user = this.auth.currentUser();
         if (!user || !this.auth.canViewReports()) return;
 
@@ -1427,15 +1480,6 @@ export class StatisticsComponent {
         this.selectedSopId(),
         this.getSelectedSopName()
       );
-  });
-
-  filteredStandardRequests = computed(() => {
-      const { start, end } = this.reportSnapshot().range;
-
-      return this.reportSnapshot().standardRequests.filter(req => {
-          const d = new Date(req.requestDate);
-          return d >= start && d <= end;
-      });
   });
 
   consumptionData = computed(() => {

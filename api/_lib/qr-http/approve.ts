@@ -1,3 +1,4 @@
+import { qrSessionEnded } from '../qr-session-auth.js';
 /**
  * POST /api/qr/approve
  *
@@ -43,7 +44,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!sessionSnap.exists) return 'not-found' as const;
 
       const sessionData = sessionSnap.data()!;
-      if (sessionData['expiresAt'] < Date.now()) {
+      if (qrSessionEnded(sessionData, Date.now())) {
         txn.delete(sessionRef);
         return 'expired' as const;
       }

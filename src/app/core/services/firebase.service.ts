@@ -33,6 +33,19 @@ export interface MetadataSyncEventInput {
 
 @Injectable({ providedIn: 'root' })
 export class FirebaseService {
+  private catalogueVersions = new Map<string, number>();
+
+  observeCatalogueVersions(data: Record<string, unknown>): void {
+    for (const key of ['matrix_types', 'master_devices', 'sample_description_master', 'recipes']) {
+      const version = data[key];
+      if (typeof version === 'number') this.catalogueVersions.set(key, version);
+    }
+  }
+
+  catalogueVersion(key: string): number {
+    return this.catalogueVersions.get(key) ?? 0;
+  }
+
   private countResourceLimitUntil = 0;
 
   async getCollectionDocumentCount(collectionName: string): Promise<number> {
@@ -203,6 +216,7 @@ export class FirebaseService {
   private readonly usersCacheTtlMs = 5 * 60 * 1000;
   private usersCache: UserProfile[] | null = null;
   private usersCacheAt = 0;
+  private directoryGeneration = 0;
   private usersLoad?: Promise<UserProfile[]>;
 
   async getAllUsers(forceRefresh = false): Promise<UserProfile[]> {
@@ -210,6 +224,7 @@ export class FirebaseService {
         return this.usersCache;
     }
     if (this.usersLoad) return this.usersLoad;
+    const generation = this.directoryGeneration;
 
     const load = (async () => {
     try {
@@ -228,6 +243,7 @@ export class FirebaseService {
                 customPermissions: data['customPermissions'] || []
             };
         });
+        if (generation !== this.directoryGeneration) throw new Error('USER_SCOPE_CHANGED');
         this.usersCache = users;
         this.usersCacheAt = Date.now();
         return users;
@@ -244,7 +260,9 @@ export class FirebaseService {
     }
   }
 
-  private invalidateUsersCache() {
+  invalidateUsersCache() {
+      this.directoryGeneration++;
+      this.usersLoad = undefined;
       this.usersCache = null;
       this.usersCacheAt = 0;
   }

@@ -412,7 +412,8 @@ export class SopEditorComponent {
     };
     
     try { 
-        await this.sopService.saveSop(sop); 
+        const original = this.state.editingSop();
+        await this.sopService.saveSop(sop, original?.id === sop.id ? original : null);
         this.toast.show('Đã lưu quy trình thành công!'); 
         
         this.state.selectedSop.set(sop); 

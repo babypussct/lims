@@ -291,9 +291,9 @@ export class StandardService {
   }
   async queryUsageLogsBeforeTimestamp(
     beforeTimestamp: number,
-    pageSize?: number
+    pageSize?: number, beforeId?: string
   ): Promise<{ items: UsageLog[]; hasMore: boolean }> {
-    return this.usage.queryUsageLogsBeforeTimestamp(beforeTimestamp, pageSize);
+    return this.usage.queryUsageLogsBeforeTimestamp(beforeTimestamp, pageSize, beforeId);
   }
   async recordUsage(stdId: string, log: UsageLog): Promise<void> {
     return this.usage.recordUsage(stdId, log);
@@ -349,10 +349,14 @@ export class StandardService {
     isDepleted?: boolean, amountUsed?: number, unit?: string, disposalReason?: string,
     finalSopTags?: string[]
   ): Promise<ReturnStandardResult> {
-    return this.request.returnStandard(requestId, standardId, receiverId, receiverName, isDepleted, amountUsed, unit, disposalReason, finalSopTags);
+    const result = await this.request.returnStandard(requestId, standardId, receiverId, receiverName, isDepleted, amountUsed, unit, disposalReason, finalSopTags);
+    this.usage.invalidateUsageHistory();
+    return result;
   }
   async hardDeleteRequest(request: StandardRequest): Promise<void> {
-    return this.request.hardDeleteRequest(request);
+    const result = await this.request.hardDeleteRequest(request);
+    this.usage.invalidateUsageHistory();
+    return result;
   }
 
   // ─── Purchase Requests ────────────────────────────────────────────────────

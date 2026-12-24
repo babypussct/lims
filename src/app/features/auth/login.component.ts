@@ -817,6 +817,7 @@ export class LoginComponent implements OnInit, OnDestroy {
   qrStatus = signal<QrSessionStatus>('creating');
   currentSessionId: string | null = null;
   private currentPollToken: string | null = null;
+  private qrPoll?: AbortController;
   private pollInterval: any = null;
   private expiryTimer: any;
 
@@ -905,11 +906,20 @@ export class LoginComponent implements OnInit, OnDestroy {
 
           // 3. Poll /api/qr/status mỗi 3 giây để chờ Mobile approve
           this.pollInterval = setInterval(async () => {
-              if (!this.currentSessionId || !this.currentPollToken) return;
+              if (generation !== this.qrGeneration || this.qrPoll || !this.currentSessionId || !this.currentPollToken) return;
+              const controller = new AbortController();
+              this.qrPoll = controller;
               try {
                   const statusRes = await fetch(`/api/qr/status?sessionId=${encodeURIComponent(this.currentSessionId)}`, {
+                      signal: controller.signal,
                       headers: { 'X-QR-Poll-Token': this.currentPollToken }
                   });
+                  if (generation !== this.qrGeneration) return;
+                  if ([401, 403, 404, 410].includes(statusRes.status)) {
+                      this.qrStatus.set('expired');
+                      this.cleanupSession(false);
+                      return;
+                  }
                   if (!statusRes.ok) return;
 
                   const statusData = await statusRes.json();
@@ -921,12 +931,14 @@ export class LoginComponent implements OnInit, OnDestroy {
                       this.qrStatus.set('approved');
                       this.cleanupSession(false);
                       await this.handleApproval(statusData.customToken);
-                  } else if (statusData.status === 'expired') {
+                  } else if (['expired', 'cancelled', 'canceled', 'used'].includes(statusData.status)) {
                       this.qrStatus.set('expired');
                       this.cleanupSession(false);
                   }
               } catch {
                   // Lỗi mạng tạm thời — tiếp tục poll
+              } finally {
+                  if (this.qrPoll === controller) this.qrPoll = undefined;
               }
           }, 3000);
 
@@ -947,6 +959,8 @@ export class LoginComponent implements OnInit, OnDestroy {
 
   cleanupSession(clearId = true) {
       this.qrGeneration++;
+      this.qrPoll?.abort();
+      this.qrPoll = undefined;
       clearTimeout(this.qrStartTimer);
       if (this.pollInterval) { clearInterval(this.pollInterval); this.pollInterval = null; }
       if (this.expiryTimer) { clearTimeout(this.expiryTimer); this.expiryTimer = null; }

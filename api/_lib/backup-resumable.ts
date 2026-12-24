@@ -79,7 +79,7 @@ interface SerializableDriveReference {
 }
 
 export interface BackupSession {
-  version: 1;
+  version: 2;
   backupId: string;
   projectId: string;
   appId: string;
@@ -196,7 +196,8 @@ function assertRecord(value: unknown): asserts value is Record<string, unknown> 
 
 function parseSession(value: unknown, folderId: string): BackupSession {
   assertRecord(value);
-  if (value['version'] !== 1 || typeof value['backupId'] !== 'string' || typeof value['projectId'] !== 'string'
+  if (value['version'] === 1) throw new Error('Phiên backup v1 chưa hoàn tất. Hãy tạo bản mới để tránh trộn schema.');
+  if (value['version'] !== 2 || typeof value['backupId'] !== 'string' || typeof value['projectId'] !== 'string'
     || typeof value['appId'] !== 'string' || typeof value['startedAt'] !== 'string'
     || typeof value['updatedAt'] !== 'string' || typeof value['phase'] !== 'string'
     || !validDriveId(folderId) || !validDriveId(String(value['backupParentFolderId'] || ''))) {
@@ -686,7 +687,7 @@ async function createFolders(
   const deployment = await client.createFolder('deployment', backupFolder.id);
   const now = new Date().toISOString();
   const session: BackupSession = {
-    version: 1,
+    version: 2,
     backupId: id,
     projectId,
     appId: actor.appId,
@@ -1338,7 +1339,7 @@ function buildManifest(session: BackupSession, key: BackupKey): BackupManifest {
       nestedPatterns: FIRESTORE_SUBCOLLECTION_CATALOG.map(item => `${item.parentCollection}/{id}/${item.collection}`),
       pathCounts: session.firestore.pathCounts,
       totalDocuments: session.firestore.pathCounts.reduce((sum, item) => sum + item.documentCount, 0),
-      excludedCollections: session.firestore.excludedCounts.map(item => ({ collection: item.collection, reason: 'ephemeral session data; never restored', documentCount: item.documentCount })),
+      excludedCollections: session.firestore.excludedCounts.map(item => ({ collection: item.collection, reason: 'protected runtime data; never restored', documentCount: item.documentCount })),
       unknownCollections,
       orphanSubcollectionCount: session.firestore.orphanSubcollectionCount,
       scrubbedFieldCount: session.firestore.scrubbedFieldCount,

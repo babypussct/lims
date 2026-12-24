@@ -110,6 +110,16 @@ test('DeltaIndexedDbStorage operations work with mock IDBDatabase', async () => 
   assert.equal(removedResult, null);
   assert.equal(memoryStore.size, 1);
 
+  const key = 'inventory__ds3__uid1';
+  const other = 'inventory__ds3__uid10';
+  await storage.set(key, [{ id: 'new' }], 300);
+  await storage.set(key, [{ id: 'late' }], 200);
+  assert.deepEqual(await storage.get(key), [{ id: 'new' }]);
+  await storage.set(other, [{ id: 'keep' }], 400);
+  await storage.clearByScope('uid1');
+  assert.equal(await storage.get(key), null);
+  assert.deepEqual(await storage.get(other), [{ id: 'keep' }]);
+
   // Clear by scope
   await storage.set('other_scope__key3', [{ id: 'item3' }]);
   await storage.clearByScope('test_scope');

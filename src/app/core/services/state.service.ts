@@ -1,10 +1,13 @@
+import { dayStart, requestDay, statsDay } from './stats-day';
+import { resolveBatchSop } from './sop-version';
+import { changedConfigGroups, configRevisions, type ConfigRevision, type ConfigGroup } from './config-revisions';
 import { Injectable, signal, computed, inject, effect, OnDestroy, Injector } from '@angular/core';
 import { FirebaseService } from './firebase.service';
 import { AuthService, type UserProfile } from './auth.service';
 import {
   collection, onSnapshot, doc, getDoc, runTransaction,
   addDoc, updateDoc, query, orderBy, limit, where,
-  serverTimestamp, increment, setDoc, getDocs, deleteDoc, deleteField,
+  serverTimestamp, increment, setDoc, getDocs, getDocsFromServer, deleteDoc, deleteField,
   Unsubscribe, DocumentReference, writeBatch, QueryDocumentSnapshot,
   Query, QueryConstraint, QuerySnapshot, startAfter, documentId
 } from 'firebase/firestore';
@@ -96,10 +99,13 @@ export class StateService implements OnDestroy {
   private usersInfoSub?: Unsubscribe;
   /** Singleton request listener — unregister callback (không hủy listener) */
   private _unregisterStdReqListener?: () => void;
+  readonly publicPage = signal(false);
   private activeInitScope: string | null | undefined;
   private readonly ON_DEMAND_CACHE_TTL_MS = 2 * 60 * 1000;
-  private allStandardRequestsLoad?: Promise<ReportCollectionLoadResult>;
-  private allStandardRequestsLoadedAt = 0;
+  private borrowedStandardRequestsScope?: string;
+  private referenceStandardsScope?: string;
+  private borrowedStandardRequestsLoad?: Promise<ReportCollectionLoadResult>;
+  private borrowedStandardRequestsLoadedAt = 0;
   private referenceStandardsLoad?: Promise<ReportCollectionLoadResult>;
   private referenceStandardsLoadedAt = 0;
   private readonly APPROVED_REQUEST_RECENT_LIMIT = 100;
@@ -117,6 +123,16 @@ export class StateService implements OnDestroy {
 
   // --- DATA SIGNALS ---
   inventory = signal<InventoryItem[]>([]);
+
+  async completeInventory(): Promise<InventoryItem[]> {
+    if (!this.auth.hasPermission('inventory_view')) return [];
+    return this.deltaSync.completeCatalogue<InventoryItem>(this.inventoryDeltaCacheKey);
+  }
+
+  hasFullInventory(): boolean {
+    return this.auth.hasPermission('inventory_view') &&
+      this.deltaSync.getCoverage(this.inventoryDeltaCacheKey) === 'complete';
+  }
   inventoryMap = computed(() => {
     const map: Record<string, InventoryItem> = {};
     this.inventory().forEach(i => map[i.id] = i);
@@ -127,7 +143,7 @@ export class StateService implements OnDestroy {
   requests = signal<Request[]>([]);
   standards = signal<ReferenceStandard[]>([]);
   standardRequests = signal<StandardRequest[]>([]);
-  allStandardRequests = signal<StandardRequest[]>([]);
+  borrowedStandardRequests = signal<StandardRequest[]>([]);
   approvedRequests = signal<Request[]>([]);
   approvedRequestsReady = signal<boolean>(false);
   workspaceContinueRevision = signal<number>(0);
@@ -381,8 +397,8 @@ export class StateService implements OnDestroy {
     effect(() => {
       const userId = this.auth.currentUserUid();
       const perms = this.auth.userPermissions();
-      const scope = userId && perms.length > 0
-        ? `${userId}|${[...perms].sort().join(',')}`
+      const scope = !this.publicPage() && userId && perms.length > 0
+        ? `${this.fb.APP_ID}|${this.auth.getDeltaCacheScope()}`
         : null;
 
       if (scope) {
@@ -470,8 +486,8 @@ export class StateService implements OnDestroy {
     this.listeners = [];
     this.approvedRunsSub = undefined;
     this.usersInfoSub = undefined;
-    this.allStandardRequestsLoad = undefined;
-    this.allStandardRequestsLoadedAt = 0;
+    this.borrowedStandardRequestsLoad = undefined;
+    this.borrowedStandardRequestsLoadedAt = 0;
     this.referenceStandardsLoad = undefined;
     this.referenceStandardsLoadedAt = 0;
     this.approvedRecentRequests.clear();
@@ -491,10 +507,17 @@ export class StateService implements OnDestroy {
     // Giữ singleton còn subscriber ở màn hình khác, nhưng hủy listener mồ côi sau
     // khi quyền/scope thay đổi để tránh tiếp tục tốn reads cho cache không còn dùng.
     this.deltaSync.destroyInactiveSingletons();
+    this.configEpoch++;
+    this.configRevision = {};
+    this.printConfig.set(this.configDefaults.print);
+    this.safetyConfig.set(this.configDefaults.safety);
+    this.categories.set(this.configDefaults.categories);
+    this.applyFeatureRolloutConfig({});
+    this.stats.set({ totalSopsRun: 0, totalItemsUsed: 0 });
     this.sops.set([]);
     this.inventory.set([]);
     this.standards.set([]);
-    this.requests.set([]); this.approvedRequests.set([]); this.standardRequests.set([]); this.allStandardRequests.set([]);
+    this.requests.set([]); this.approvedRequests.set([]); this.standardRequests.set([]); this.borrowedStandardRequests.set([]);
     this.usersInfoCache.set(new Map());
     this.usersInfoByUidCache.set(new Map());
   }
@@ -540,6 +563,7 @@ export class StateService implements OnDestroy {
           this.auth.getDeltaCacheScope()
         ),
         collectionPath: `artifacts/${this.fb.APP_ID}/inventory`,
+        initialCollectionScan: true,
         maxCacheSize: 2000,
         orderByField: 'lastUpdated',
         orderDirection: 'desc',
@@ -610,7 +634,7 @@ export class StateService implements OnDestroy {
     }
 
     // OPTIMIZED: standards listener removed (legacy collection, no writes exist)
-    // statistics.component.ts uses loadAllStandardRequests() on-demand instead
+    // statistics.component.ts uses loadBorrowedStandards() on-demand instead
 
     // standard_requests: chỉ mở listener khi user có thể sử dụng màn hình
     // yêu cầu/mượn chuẩn hoặc cần dữ liệu duyệt/nhật ký chuẩn.
@@ -636,6 +660,7 @@ export class StateService implements OnDestroy {
 
       const unregisterStdReqListener = reqService.startRequestsListener((reqs) => {
         if (!isCurrentInit()) return;
+        this.borrowedStandardRequestsLoadedAt = 0;
         this.standardRequests.set(
           reqs.filter(r => !r._isDeleted && validStatuses.includes(r.status))
         );
@@ -648,7 +673,7 @@ export class StateService implements OnDestroy {
       }
     }
 
-    // OPTIMIZED: allStandardRequests is now loaded on-demand via loadAllStandardRequests()
+    // OPTIMIZED: borrowedStandardRequests is now loaded on-demand via loadBorrowedStandards()
     // Call it from statistics.component.ts / standard-requests page as needed
 
     // Approved/result runs feed — now started on-demand via ensureApprovedRequestsListener().
@@ -690,6 +715,7 @@ export class StateService implements OnDestroy {
       if (!isCurrentInit()) return;
       if (docSnap.exists()) {
         const data = docSnap.data();
+        this.fb.observeCatalogueVersions(data);
         const forceTime = data['force_clear_cache_time'] || 0;
         const localTime = Number(localStorage.getItem('lims_cache_purge_time') || 0);
 
@@ -1266,9 +1292,11 @@ export class StateService implements OnDestroy {
   }
 
   // ─── CONFIG: Version-based Caching (Optimized for Spark Plan) ───────────
-  private readonly CONFIG_CACHE_KEY = 'lims_cfg_cache';
-  private readonly CONFIG_VERSION_KEY = 'lims_cfg_version';
-  private latestSystemConfig: Record<string, unknown> | null = null;
+  private configEpoch = 0;
+  private configRevision: ConfigRevision = {};
+  private readonly configDefaults = {
+    print: this.printConfig(), safety: this.safetyConfig(), categories: this.categories(),
+  };
 
   private applyFeatureRolloutConfig(config: Record<string, unknown>): void {
     this.activityFeedV2Configured.set(resolveActivityFeedEnabled(config['activityFeedV2']));
@@ -1283,119 +1311,104 @@ export class StateService implements OnDestroy {
   }
 
   private applySystemConfig(config: Record<string, unknown>): void {
-    this.latestSystemConfig = { ...config };
+
     if (config['avatarStyle']) this.avatarStyle.set(config['avatarStyle'] as string);
     if (config['maintenanceMode'] !== undefined) this.maintenanceMode.set(config['maintenanceMode'] as boolean);
-    if (config['maintenanceMessage']) this.maintenanceMessage.set(config['maintenanceMessage'] as string);
+    this.maintenanceMessage.set(String(config['maintenanceMessage'] ?? ''));
     if (config['showLockedFeatures'] !== undefined) this.showLockedFeatures.set(config['showLockedFeatures'] as boolean);
     this.applyFeatureRolloutConfig(config);
     this.maintenanceScheduledTime.set((config['maintenanceScheduledTime'] as string | null | undefined) || null);
   }
 
-  private persistConfigCache(partial: Record<string, unknown>): void {
-    try {
-      let current: Record<string, unknown> = {};
-      const raw = localStorage.getItem(this.CONFIG_CACHE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object') current = parsed as Record<string, unknown>;
-      }
-      localStorage.setItem(this.CONFIG_CACHE_KEY, JSON.stringify({ ...current, ...partial }));
-    } catch (e) {
-      console.warn('Config cache write error:', e);
+  private applyConfigGroup(group: ConfigGroup, value: Record<string, unknown> | null): void {
+    if (group === 'print') this.printConfig.set((value as PrintConfig | null) ?? this.configDefaults.print);
+    if (group === 'safety') this.safetyConfig.set((value as SafetyConfig | null) ?? this.configDefaults.safety);
+    if (group === 'categories') {
+      this.categories.set(Array.isArray(value?.['items']) ? value['items'] : this.configDefaults.categories);
     }
   }
 
-  async loadConfig(initGeneration?: number): Promise<void> {
-    const isLoadActive = () => initGeneration === undefined || initGeneration === this.initGeneration;
+  async loadConfig(initGeneration = this.initGeneration): Promise<void> {
+    if (initGeneration !== this.initGeneration) return;
+    const base = `artifacts/${this.fb.APP_ID}/config`;
+    const scope = this.auth.getDeltaCacheScope();
+    const current = () => initGeneration === this.initGeneration && scope === this.auth.getDeltaCacheScope();
+    const key = buildScopedDeltaKey('lims_cfg_v2_' + this.fb.APP_ID, scope);
+    const refresh = async (metadata: Record<string, unknown>): Promise<void> => {
+      const epoch = ++this.configEpoch;
+      const next = configRevisions(metadata);
+      const groups = changedConfigGroups(this.configRevision, next);
+      if (!groups.length) return;
+      const rows = await Promise.all(groups.map(async group => {
+        const snapshot = await getDoc(doc(this.fb.db, base, group));
+        this.readMonitor.record('getDoc', base + '/' + group, 1, { fromCache: snapshot.metadata.fromCache });
+        return { group, data: snapshot.data() ?? null, cached: snapshot.metadata.fromCache };
+      }));
+      if (!current() || epoch !== this.configEpoch || rows.some(row => row.cached)) return;
+      for (const row of rows) this.applyConfigGroup(row.group, row.data);
+      this.configRevision = next;
+      if (persistent) {
+        try {
+          localStorage.setItem(key, JSON.stringify({ scope, revision: next, groups: {
+            print: this.printConfig(), safety: this.safetyConfig(), categories: { items: this.categories() }
+          } }));
+        } catch { /* Keep the in-memory configuration if persistence fails. */ }
+      }
+    };
+    const persistent = !this.auth.isSharedDevice();
+    const fail = (error: unknown) => console.warn('Config load error:', error);
 
-    // Instant: apply from localStorage cache first (0 reads)
-    const hasCache = this._applyConfigFromCache();
-    if (!isLoadActive()) return;
-
-    // Background: fetch only '_metadata' to check if we need to download everything
-    try {
-      const base = `artifacts/${this.fb.APP_ID}/config`;
-      const metadataPath = `${base}/_metadata`;
-      const metaSnap = await getDoc(doc(this.fb.db, base, '_metadata'));
-      this.readMonitor.record('getDoc', metadataPath, 1);
-      if (!isLoadActive()) return;
-
-      const serverVersion = metaSnap.exists() ? metaSnap.data()['lastUpdated'] || 0 : 0;
-      const localVersion = Number(localStorage.getItem(this.CONFIG_VERSION_KEY) || 0);
-
-      // Tự động đăng ký listener realtime cho system config (bảo trì, khóa tính năng)
-      if (!this.sysConfigSub) {
-        this.sysConfigSub = onSnapshot(doc(this.fb.db, base, 'system'), (snap) => {
-          if (!isLoadActive()) return;
-          if (snap.exists()) {
-            const d = snap.data() as Record<string, unknown>;
-            this.applySystemConfig(d);
-            this.persistConfigCache({ system: d });
+    if (!this.sysConfigSub) {
+      // System flags always come from the live listener, never another session's cache.
+      this.sysConfigSub = onSnapshot(doc(this.fb.db, base, 'system'), snap => {
+        if (current()) this.applySystemConfig(snap.data() ?? {});
+      }, fail);
+      try {
+        localStorage.removeItem('lims_cfg_version');
+        localStorage.removeItem('lims_cfg_cache');
+        const cached = persistent ? JSON.parse(localStorage.getItem(key) || 'null') : null;
+        if (cached?.scope === scope && cached.groups && cached.revision) {
+          for (const group of ['print', 'safety', 'categories'] as const) {
+            if (Object.hasOwn(cached.groups, group)) {
+              this.applyConfigGroup(group, cached.groups[group]);
+              this.configRevision[group] = cached.revision[group];
+            }
           }
-        });
-      }
+        }
+      } catch { /* Storage unavailable or invalid. Fetch authoritative values below. */ }
 
-      // Nếu có cache và server chưa cập nhật gì mới => Dừng lại, dùng toàn bộ local cache!
-      // (Tiết kiệm 4 lượt Reads mỗi lần bật app)
-      if (hasCache && serverVersion > 0 && localVersion >= serverVersion) {
-        return;
-      }
-
-      // Nếu không có cache, hoặc Server báo có phiên bản cấu hình mới => Tải lại toàn bộ
-      const [printSnap, safetySnap, catSnap] = await Promise.all([
-        getDoc(doc(this.fb.db, base, 'print')),
-        getDoc(doc(this.fb.db, base, 'safety')),
-        getDoc(doc(this.fb.db, base, 'categories')),
-      ]);
-      this.readMonitor.record('getDoc', `${base}/print`, 1);
-      this.readMonitor.record('getDoc', `${base}/safety`, 1);
-      this.readMonitor.record('getDoc', `${base}/categories`, 1);
-      if (!isLoadActive()) return;
-
-      if (printSnap.exists()) this.printConfig.set(printSnap.data() as PrintConfig);
-      if (safetySnap.exists()) this.safetyConfig.set(safetySnap.data() as SafetyConfig);
-      if (catSnap.exists() && catSnap.data()?.['items']) {
-        this.categories.set(catSnap.data()!['items'] as CategoryItem[]);
-      }
-      // Lưu lại vào trình duyệt cho lần sau
-      this.persistConfigCache({
-        print: printSnap.exists() ? printSnap.data() : null,
-        safety: safetySnap.exists() ? safetySnap.data() : null,
-        categories: catSnap.exists() ? catSnap.data() : null,
-        ...(this.latestSystemConfig ? { system: this.latestSystemConfig } : {}),
+      // Use one subscription for the version document, including remote policy changes.
+      await new Promise<void>(resolve => {
+        const stop = onSnapshot(doc(this.fb.db, base, '_metadata'), { includeMetadataChanges: true }, snap => {
+          if (!current() || snap.metadata.hasPendingWrites || snap.metadata.fromCache) {
+            resolve();
+            return;
+          }
+          this.readMonitor.record('onSnapshot', base + '/_metadata', 1);
+          void refresh(snap.data() ?? {}).catch(fail).finally(resolve);
+        }, error => { fail(error); resolve(); });
+        this.listeners.push(() => { stop(); resolve(); });
       });
-      localStorage.setItem(this.CONFIG_VERSION_KEY, serverVersion.toString());
-    } catch (e) { console.warn('Config load error:', e); }
-  }
-
-  private _applyConfigFromCache(): boolean {
-    try {
-      const raw = localStorage.getItem(this.CONFIG_CACHE_KEY);
-      if (!raw) return false;
-      const cache = JSON.parse(raw);
-      if (cache.print) this.printConfig.set(cache.print as PrintConfig);
-      if (cache.safety) this.safetyConfig.set(cache.safety as SafetyConfig);
-      if (cache.categories?.['items']) this.categories.set(cache.categories['items'] as CategoryItem[]);
-      // systemVersion is strictly controlled by package.json build sync
-      if (cache.system) {
-        this.applySystemConfig(cache.system as Record<string, unknown>);
-      } else {
-        this.latestSystemConfig = null;
-        this.applyFeatureRolloutConfig({});
-        this.maintenanceScheduledTime.set(null);
-      }
-      return true;
-    } catch (_) { return false; /* ignore stale/corrupt cache */ }
-  }
-
-  // ─── allStandardRequests: Load on-demand (not realtime) ──────────────────────
-  async loadAllStandardRequests(forceRefresh = false): Promise<ReportCollectionLoadResult> {
-    if (!forceRefresh && this.allStandardRequestsLoadedAt > 0
-      && Date.now() - this.allStandardRequestsLoadedAt < this.ON_DEMAND_CACHE_TTL_MS) {
-      return { complete: true, loaded: this.allStandardRequests().length, reads: 0 };
+    } else {
+      const snap = await getDoc(doc(this.fb.db, base, '_metadata'));
+      if (current() && !snap.metadata.fromCache) await refresh(snap.data() ?? {});
     }
-    if (this.allStandardRequestsLoad) return this.allStandardRequestsLoad;
+  }
+
+  // ─── borrowedStandardRequests: Load on-demand (not realtime) ──────────────────────
+  async loadBorrowedStandards(forceRefresh = false): Promise<ReportCollectionLoadResult> {
+    const scope = this.auth.getRequestScope();
+    if (this.borrowedStandardRequestsScope !== scope) {
+      this.borrowedStandardRequestsScope = scope;
+      this.borrowedStandardRequestsLoadedAt = 0;
+      this.borrowedStandardRequestsLoad = undefined;
+      this.borrowedStandardRequests.set([]);
+    }
+    if (!forceRefresh && this.borrowedStandardRequestsLoadedAt > 0
+      && Date.now() - this.borrowedStandardRequestsLoadedAt < this.ON_DEMAND_CACHE_TTL_MS) {
+      return { complete: true, loaded: this.borrowedStandardRequests().length, reads: 0 };
+    }
+    if (this.borrowedStandardRequestsLoad) return this.borrowedStandardRequestsLoad;
 
     const initGeneration = this.initGeneration;
     const load = (async (): Promise<ReportCollectionLoadResult> => {
@@ -1406,72 +1419,51 @@ export class StateService implements OnDestroy {
           || this.auth.canViewReports();
         const currentUser = this.auth.currentUser();
         if (!currentUser) {
-          this.allStandardRequests.set([]);
+          this.borrowedStandardRequests.set([]);
           return { complete: false, loaded: 0, reads: 0 };
         }
 
         const requestsPath = `artifacts/${this.fb.APP_ID}/standard_requests`;
-        const { StandardRequestService } = await import('../../features/standards/services/standard-request.service');
-        const requestService = this.injector.get(StandardRequestService);
-        // Operational listener caches are bounded/recent-state optimizations.
-        // A report_view load must prove completeness from Firestore instead.
-        const listenerCached = this.auth.canViewReports()
-          ? null
-          : await requestService.getRequestsFromListenerCache();
-        if (listenerCached) {
-          if (initGeneration !== this.initGeneration) return { complete: false, loaded: 0, reads: 0 };
-          const items = listenerCached
-            .filter(request => !request._isDeleted)
-            .sort((a, b) =>
-              (timestampToMillis(b.requestDate ?? b.createdAt) ?? 0)
-              - (timestampToMillis(a.requestDate ?? a.createdAt) ?? 0)
-            );
-          this.allStandardRequests.set(items);
-          this.allStandardRequestsLoadedAt = Date.now();
-          this.readMonitor.record('getDocs', requestsPath, listenerCached.length, { phase: 'cache', fromCache: true });
-          return { complete: true, loaded: items.length, reads: 0 };
-        }
-
         const colRef = collection(this.fb.db, 'artifacts', this.fb.APP_ID, 'standard_requests');
         const items: StandardRequest[] = [];
         let cursor: QueryDocumentSnapshot | null = null;
         let reads = 0;
         while (true) {
-          const constraints: QueryConstraint[] = [];
+          const constraints: QueryConstraint[] = [where('status', '==', 'IN_PROGRESS')];
           if (!canReadAll) constraints.push(where('requestedBy', '==', currentUser.uid));
           constraints.push(orderBy(documentId()), limit(this.REPORT_COLLECTION_PAGE_SIZE));
           if (cursor) constraints.splice(constraints.length - 1, 0, startAfter(cursor));
-          const snap = await getDocs(query(colRef, ...constraints));
+          const snap = await getDocsFromServer(query(colRef, ...constraints));
           reads += snap.size;
           this.readMonitor.record('getDocs', requestsPath, snap.size, {
             phase: 'report-page',
             fromCache: snap.metadata.fromCache
           });
-          snap.forEach(d => items.push({ id: d.id, ...d.data() } as StandardRequest));
-          if (initGeneration !== this.initGeneration) return { complete: false, loaded: 0, reads };
+          snap.forEach(d => items.push({ ...d.data(), id: d.id } as StandardRequest));
+          if (initGeneration !== this.initGeneration || scope !== this.auth.getRequestScope()) return { complete: false, loaded: 0, reads };
           if (snap.size < this.REPORT_COLLECTION_PAGE_SIZE) break;
           cursor = snap.docs[snap.docs.length - 1];
         }
         const visibleItems = items
-          .filter(request => !request._isDeleted)
+          .filter(request => !request._isDeleted && !request.rolledBackAt)
           .sort((a, b) =>
             (timestampToMillis(b.requestDate ?? b.createdAt) ?? 0)
             - (timestampToMillis(a.requestDate ?? a.createdAt) ?? 0)
           );
-        this.allStandardRequests.set(visibleItems);
-        this.allStandardRequestsLoadedAt = Date.now();
+        this.borrowedStandardRequests.set(visibleItems);
+        this.borrowedStandardRequestsLoadedAt = Date.now();
         return { complete: true, loaded: visibleItems.length, reads };
       } catch (e) {
-        console.warn('loadAllStandardRequests error:', e);
+        console.warn('loadBorrowedStandards error:', e);
         throw e;
       }
     })();
 
-    this.allStandardRequestsLoad = load;
+    this.borrowedStandardRequestsLoad = load;
     try {
       return await load;
     } finally {
-      if (this.allStandardRequestsLoad === load) this.allStandardRequestsLoad = undefined;
+      if (this.borrowedStandardRequestsLoad === load) this.borrowedStandardRequestsLoad = undefined;
     }
   }
 
@@ -1479,6 +1471,13 @@ export class StateService implements OnDestroy {
   // Replaces the removed realtime listener on the legacy 'standards' collection.
   // Populates state.standards() signal so statistics.component.ts works unchanged.
   async loadReferenceStandards(forceRefresh = false): Promise<ReportCollectionLoadResult> {
+    const scope = this.auth.getRequestScope();
+    if (this.referenceStandardsScope !== scope) {
+      this.referenceStandardsScope = scope;
+      this.referenceStandardsLoadedAt = 0;
+      this.referenceStandardsLoad = undefined;
+      this.standards.set([]);
+    }
     if (!forceRefresh && this.referenceStandardsLoadedAt > 0
       && Date.now() - this.referenceStandardsLoadedAt < this.ON_DEMAND_CACHE_TTL_MS) {
       return { complete: true, loaded: this.standards().length, reads: 0 };
@@ -1492,7 +1491,7 @@ export class StateService implements OnDestroy {
           return { complete: false, loaded: 0, reads: 0 };
         }
         const { StandardCacheService } = await import('../../features/standards/services/standard-cache.service');
-        if (initGeneration !== this.initGeneration) return { complete: false, loaded: 0, reads: 0 };
+        if (initGeneration !== this.initGeneration || scope !== this.auth.getRequestScope()) return { complete: false, loaded: 0, reads: 0 };
         const standardCache = this.injector.get(StandardCacheService);
         const completeActive = !forceRefresh
           ? standardCache.getCompleteActiveCatalogue(this.ON_DEMAND_CACHE_TTL_MS)
@@ -1502,20 +1501,6 @@ export class StateService implements OnDestroy {
           this.referenceStandardsLoadedAt = Date.now();
           return { complete: true, loaded: completeActive.length, reads: 0 };
         }
-        const cacheKey = buildScopedDeltaKey(
-          'lims_reference_standards_cache_' + this.fb.APP_ID,
-          this.auth.getDeltaCacheScope()
-        );
-        const cached = this.deltaSync.getCache<ReferenceStandard>(cacheKey);
-        if (!this.auth.canViewReports() && !forceRefresh && cached && cached.length > 0) {
-          this.standards.set(cached.filter(standard =>
-            !standard._isDeleted && standard.status !== 'DELETED'
-          ));
-          this.referenceStandardsLoadedAt = Date.now();
-          this.readMonitor.record('getDocs', `artifacts/${this.fb.APP_ID}/reference_standards`, cached.length, { phase: 'cache', fromCache: true });
-          return { complete: true, loaded: this.standards().length, reads: 0 };
-        }
-
         const standardsPath = `artifacts/${this.fb.APP_ID}/reference_standards`;
         const colRef = collection(this.fb.db, 'artifacts', this.fb.APP_ID, 'reference_standards');
         const standards: ReferenceStandard[] = [];
@@ -1530,14 +1515,14 @@ export class StateService implements OnDestroy {
           ];
           if (cursor) constraints.push(startAfter(cursor));
           constraints.push(limit(this.REPORT_COLLECTION_PAGE_SIZE));
-          const snap = await getDocs(query(colRef, ...constraints));
+          const snap = await getDocsFromServer(query(colRef, ...constraints));
           reads += snap.size;
           this.readMonitor.record('getDocs', standardsPath, snap.size, {
             phase: 'report-page',
             fromCache: snap.metadata.fromCache
           });
-          snap.forEach(d => standards.push({ id: d.id, ...d.data() } as ReferenceStandard));
-          if (initGeneration !== this.initGeneration) return { complete: false, loaded: 0, reads };
+          snap.forEach(d => standards.push({ ...d.data(), id: d.id } as ReferenceStandard));
+          if (initGeneration !== this.initGeneration || scope !== this.auth.getRequestScope()) return { complete: false, loaded: 0, reads };
           if (snap.size < this.REPORT_COLLECTION_PAGE_SIZE) break;
           cursor = snap.docs[snap.docs.length - 1];
         }
@@ -1565,36 +1550,37 @@ export class StateService implements OnDestroy {
   async checkSystemHealth() { return true; }
 
   // Config save helpers — each refreshes the local cache after writing
-  private async updateConfigMetadata() {
-    const ref = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'config', '_metadata');
-    await setDoc(ref, { lastUpdated: Date.now() }, { merge: true });
+  private async writeConfig(ref: DocumentReference, data: object): Promise<void> {
+    const metadata = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'config', '_metadata');
+    const batch = writeBatch(this.fb.db);
+    const now = Date.now();
+    // Preserve the legacy numeric clock and commit the changed group atomically.
+    batch.set(ref, data, ref.id === 'safety' ? { mergeFields: ['rules', 'defaultMargin'] } : { merge: true });
+    batch.set(metadata, { lastUpdated: now, groupStamp: now, [ref.id]: increment(1) }, { merge: true });
+    await batch.commit();
   }
 
   async savePrintConfig(config: PrintConfig) {
     const ref = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'config', 'print');
-    await setDoc(ref, config, { merge: true });
-    await this.updateConfigMetadata();
+    await this.writeConfig(ref, config);
     await this.loadConfig();
   }
 
   async saveSafetyConfig(config: SafetyConfig) {
     const ref = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'config', 'safety');
-    await setDoc(ref, config, { merge: true });
-    await this.updateConfigMetadata();
+    await this.writeConfig(ref, config);
     await this.loadConfig();
   }
 
   async saveCategoriesConfig(items: CategoryItem[]) {
     const ref = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'config', 'categories');
-    await setDoc(ref, { items }, { merge: true });
-    await this.updateConfigMetadata();
+    await this.writeConfig(ref, { items });
     await this.loadConfig();
   }
 
   async saveSystemVersion(version: string) {
     const ref = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'config', 'system');
-    await setDoc(ref, { version }, { merge: true });
-    await this.updateConfigMetadata();
+    await this.writeConfig(ref, { version });
     await this.loadConfig();
   }
 
@@ -1608,8 +1594,7 @@ export class StateService implements OnDestroy {
       throw new Error('Avatar mặc định toàn hệ thống không được để trống.');
     }
     const ref = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'config', 'system');
-    await setDoc(ref, { avatarStyle: normalizedStyle }, { merge: true });
-    await this.updateConfigMetadata();
+    await this.writeConfig(ref, { avatarStyle: normalizedStyle });
     await this.loadConfig();
   }
 
@@ -1699,11 +1684,11 @@ export class StateService implements OnDestroy {
 
   async saveMaintenanceConfig(mode: boolean, message: string, scheduledTime: string | null = null) {
     const ref = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'config', 'system');
-    await setDoc(ref, {
+    await this.writeConfig(ref, {
       maintenanceMode: mode,
       maintenanceMessage: message,
       maintenanceScheduledTime: scheduledTime
-    }, { merge: true });
+    });
 
     // Ghi nhận Audit Log
     let details = mode ? `Bật chế độ bảo trì. Nội dung: "${message}"` : 'Tắt chế độ bảo trì.';
@@ -1713,19 +1698,17 @@ export class StateService implements OnDestroy {
     }
     await this.logMaintenanceActivity(mode ? 'MAINTENANCE_ON' : 'MAINTENANCE_OFF', details);
 
-    await this.updateConfigMetadata();
     await this.loadConfig();
   }
 
   async saveShowLockedFeaturesConfig(showLocked: boolean) {
     const ref = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'config', 'system');
-    await setDoc(ref, {
+    await this.writeConfig(ref, {
       showLockedFeatures: showLocked
-    }, { merge: true });
+    });
 
     this.showLockedFeatures.set(showLocked);
     await this.logMaintenanceActivity(showLocked ? 'SHOW_LOCKED_ON' : 'SHOW_LOCKED_OFF', showLocked ? 'Bật hiển thị tính năng khóa toàn hệ thống' : 'Tắt hiển thị tính năng khóa toàn hệ thống');
-    await this.updateConfigMetadata();
     await this.loadConfig();
   }
 
@@ -1870,14 +1853,8 @@ export class StateService implements OnDestroy {
   }
 
   private getStatsDateForRequest(req: any, fallbackDate: Date): Date {
-    let date = req.approvedAt ? new Date(req.approvedAt.seconds * 1000) : (req.timestamp ? new Date(req.timestamp.seconds * 1000) : fallbackDate);
-    if (req.analysisDate) {
-      const parts = req.analysisDate.split('-');
-      if (parts.length === 3) {
-        date = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]));
-      }
-    }
-    return date;
+    const key = requestDay(req);
+    return key ? dayStart(key) : fallbackDate;
   }
 
   private buildSopTraceability(sop: Sop): Pick<Request, 'sopVersion' | 'sopRef' | 'targetNames'> {
@@ -2349,6 +2326,14 @@ export class StateService implements OnDestroy {
     }
   }
 
+  async sopForBatch(req: Pick<Request, 'sopId' | 'sopVersion'>): Promise<Sop | undefined> {
+    const scope = this.auth.getRequestScope();
+    const current = this.sops().find(sop => sop.id === req.sopId);
+    const result = await resolveBatchSop(this.fb.db, this.fb.APP_ID, req.sopId, req.sopVersion, current);
+    if (scope !== this.auth.getRequestScope()) throw new Error('SCOPE_CHANGED');
+    return result;
+  }
+
   async approveRequest(req: Request): Promise<{ requestId: string; printJobId?: string; logId: string } | undefined> {
     if (!this.auth.canApprove()) return;
     if (!this.hasValidAnalysisDate(req.analysisDate)) {
@@ -2356,12 +2341,13 @@ export class StateService implements OnDestroy {
       return;
     }
     if (!await this.confirmationService.confirm('Xác nhận duyệt và trừ kho?')) return;
-    const currentSop = this.sops().find(sop => sop.id === req.sopId);
-    const printJobRef = currentSop && req.inputs
-      ? doc(collection(this.fb.db, 'artifacts', this.fb.APP_ID, 'print_jobs')) : null;
-    const activityRef = this.activityEvents.createRef(`TRC-${Date.now()}-${Math.floor(Math.random() * 1000)}`);
-
     try {
+      const scope = this.auth.getRequestScope();
+      const currentSop = await this.sopForBatch(req);
+      if (scope !== this.auth.getRequestScope() || !this.auth.canApprove()) return;
+      const printJobRef = currentSop && req.inputs
+        ? doc(collection(this.fb.db, 'artifacts', this.fb.APP_ID, 'print_jobs')) : null;
+      const activityRef = this.activityEvents.createRef(`TRC-${Date.now()}-${Math.floor(Math.random() * 1000)}`);
       const targetScopeSnapshots = await this.buildLegacyTargetScopeTraceability(req, currentSop);
       const approvedProjection: Request = {
         ...req,
@@ -2532,6 +2518,10 @@ export class StateService implements OnDestroy {
       this.toast.show(`Duyệt thành công yêu cầu "${req.sopName}"`, 'success');
       return { requestId: req.id, printJobId: printJobRef?.id, logId: activityRef.id };
     } catch (e: any) {
+      if (e?.message === 'SOP_VERSION_UNRESOLVED') {
+        this.toast.show('Không xác định được duy nhất phiên bản SOP của mẻ. Hãy kiểm tra lịch sử SOP.', 'error');
+        return;
+      }
       console.error('[StateService] Không thể duyệt yêu cầu:', e);
       this.toast.show('Không thể lưu thay đổi. Vui lòng thử lại.', 'error');
       return undefined;
@@ -2770,6 +2760,17 @@ export class StateService implements OnDestroy {
 
         // 3. Update request document
         const reqRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', req.id);
+        const beforeDay = requestDay(freshSnap.data());
+        const afterDay = requestDay({ ...freshSnap.data(), analysisDate: formInputs.analysisDate });
+        if (beforeDay !== afterDay) {
+          for (const statsDate of [beforeDay, afterDay]) {
+            if (!statsDate) continue;
+            transaction.set(doc(collection(this.fb.db, 'artifacts', this.fb.APP_ID, 'stats_reconciliation')), {
+              statsDate, status:'pending', requestId:req.id, operation:'edit-approved-date',
+              createdAt:serverTimestamp(), createdByUid:captureUid
+            });
+          }
+        }
         transaction.update(reqRef, sanitizedReqData);
         applyQcSpikeCaptureInTransaction(this.fb.db, transaction, this.fb.APP_ID, stagedCapture);
 
@@ -2831,10 +2832,9 @@ export class StateService implements OnDestroy {
       });
 
       const oldStatsDate = this.getStatsDateForRequest(req, new Date());
-      const newStatsDate = this.getStatsDateForRequest({ analysisDate: formInputs.analysisDate }, new Date());
-      if (oldStatsDate.toDateString() !== newStatsDate.toDateString()) {
-        void this.statsService.incrementStatsWithReconciliation(oldStatsDate, req.sopId, req.sopName, oldSamples, 1, oldQcs, true, { requestId: req.id, operation: 'edit-approved-old-date' });
-        void this.statsService.incrementStatsWithReconciliation(newStatsDate, sop.id, sop.name, newSamples, 1, newQcs, false, { requestId: req.id, operation: 'edit-approved-new-date' });
+      const newStatsDate = this.getStatsDateForRequest({ ...req, analysisDate: formInputs.analysisDate }, new Date());
+      if (statsDay(oldStatsDate) !== statsDay(newStatsDate)) {
+        void this.statsService.reconcilePendingStats().catch(error => console.warn('Stats reconciliation pending', error));
       } else {
         const sampleDelta = newSamples - oldSamples;
         const qcDelta = newQcs - oldQcs;

@@ -1,3 +1,5 @@
+import { CatalogueScope } from '../../core/services/catalogue-scope';
+import { AuthService } from '../../core/services/auth.service';
 import { Injectable, inject } from '@angular/core';
 import {
   collection,
@@ -14,6 +16,12 @@ import { FirebaseService } from '../../core/services/firebase.service';
 
 @Injectable({ providedIn: 'root' })
 export class SampleDescriptionMasterService {
+  private readonly auth = inject(AuthService);
+  private readonly reads = new CatalogueScope(
+    () => this.auth.getRequestScope() + ':' + this.fb.catalogueVersion('sample_description_master'),
+    () => this.invalidateCache(),
+  );
+
   private readonly fb = inject(FirebaseService);
   private readonly cacheTtlMs = 5 * 60 * 1000;
   private cachedAll: SampleDescriptionMaster[] | null = null;
@@ -25,6 +33,7 @@ export class SampleDescriptionMasterService {
   }
 
   async getAll(forceRefresh = false): Promise<SampleDescriptionMaster[]> {
+    const generation = this.reads.begin();
     if (!forceRefresh && this.cachedAll && Date.now() - this.cachedAt < this.cacheTtlMs) {
       return this.cachedAll;
     }
@@ -37,6 +46,7 @@ export class SampleDescriptionMasterService {
         ...item.data(),
         isActive: item.data()['isActive'] !== false
       } as SampleDescriptionMaster));
+      this.reads.verify(generation);
       this.cachedAll = items;
       this.cachedAt = Date.now();
       return items;
@@ -50,6 +60,7 @@ export class SampleDescriptionMasterService {
   }
 
   private invalidateCache() {
+    this.inFlight = undefined;
     this.cachedAll = null;
     this.cachedAt = 0;
   }
@@ -67,7 +78,8 @@ export class SampleDescriptionMasterService {
       updatedAt: serverTimestamp(),
       updatedBy: actorName || null
     }, { merge: true });
-    this.invalidateCache();
+    this.reads.invalidate();
+    await this.fb.updateMetadata('sample_description_master');
   }
 
   async saveBatch(items: SampleDescriptionMaster[], actorName = ''): Promise<void> {
@@ -85,7 +97,8 @@ export class SampleDescriptionMasterService {
       });
       await batch.commit();
     }
-    this.invalidateCache();
+    this.reads.invalidate();
+    await this.fb.updateMetadata('sample_description_master');
   }
 
   async setActive(item: SampleDescriptionMaster, isActive: boolean, actorName = ''): Promise<void> {

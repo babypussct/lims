@@ -1,8 +1,12 @@
+import { requireDriveActor } from '../../_lib/drive-access.js';
 import type { VercelRequest, VercelResponse } from '../../_lib/vercel-types.js';
 import { getValidGoogleSession } from '../../_lib/google-oauth.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method Not Allowed' });
+  res.setHeader('Cache-Control', 'private, no-store');
+  const uid = await requireDriveActor(req, res);
+  if (!uid) return;
   const fileId = typeof req.query['fileId'] === 'string' ? req.query['fileId'] : '';
   if (!/^[a-zA-Z0-9_-]+$/.test(fileId)) return res.status(400).json({ error: 'Invalid fileId' });
   const requestedExportMimeType = typeof req.query['exportMimeType'] === 'string'
@@ -33,7 +37,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // 1. Thử tải bằng Access Token của người dùng nếu có session hợp lệ
   try {
     const session = await getValidGoogleSession(req, res);
-    if (session?.accessToken) {
+    if (session?.accessToken && session.actorUid === uid) {
       const response = await fetch(buildDriveApiUrl(), {
         headers: { Authorization: `Bearer ${session.accessToken}` }
       });

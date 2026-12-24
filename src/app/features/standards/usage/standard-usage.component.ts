@@ -79,8 +79,9 @@ export class StandardUsageComponent implements OnInit, OnDestroy {
       return [...users].sort();
   });
 
-  filteredLogs = computed(() => {
-     let result = this.logs();
+  filteredLogs = computed(() => this.filterLogs(this.logs()));
+
+  private filterLogs(result: UsageLog[]) {
      
      // Ẩn các log do HỆ THỐNG tự sinh ra (ví dụ: tự động trừ kho)
      result = result.filter(l => l.user !== 'HỆ THỐNG');
@@ -154,7 +155,7 @@ export class StandardUsageComponent implements OnInit, OnDestroy {
      });
 
      return result;
-  });
+  }
 
   visibleLogs = computed(() => {
       return this.filteredLogs().slice(0, this.displayLimit());
@@ -333,7 +334,8 @@ export class StandardUsageComponent implements OnInit, OnDestroy {
           } else {
               const timestamps = this.logs().map(log => log.timestamp || 0).filter(value => value > 0);
               const oldestTimestamp = timestamps.length ? Math.min(...timestamps) : Date.now();
-              const older = await this.stdService.queryUsageLogsBeforeTimestamp(oldestTimestamp, 100);
+              const oldestId = this.logs().filter(log => log.timestamp === oldestTimestamp).map(log => log.id).sort()[0];
+              const older = await this.stdService.queryUsageLogsBeforeTimestamp(oldestTimestamp, 100, oldestId);
               const knownIds = new Set(this.logs().map(log => log.id).filter(Boolean));
               const uniqueItems = older.items.filter(log => !log.id || !knownIds.has(log.id));
               if (uniqueItems.length > 0) {
@@ -346,7 +348,7 @@ export class StandardUsageComponent implements OnInit, OnDestroy {
               return;
           }
 
-          if (res.items.length > 0) {
+          if (res.lastDoc) {
               this.logs.update(prev => [...prev, ...res.items]);
               this.lastDoc.set(res.lastDoc);
               this.hasMore.set(res.hasMore);
@@ -398,18 +400,36 @@ export class StandardUsageComponent implements OnInit, OnDestroy {
   }
 
   async runExport() {
-      if (this.filteredLogs().length === 0) {
-          this.toast.show('Không có dữ liệu để xuất.', 'info');
-          return;
-      }
-      
       this.isExporting.set(true);
       this.exportCompleted.set(false);
       
       try {
           const XLSX = await import('xlsx');
           const wb = XLSX.utils.book_new();
-          const logs = this.filteredLogs();
+          const scope = this.auth.getRequestScope();
+          const period = [this.fromDate(), this.toDate()];
+          const from = parseLocalDateKey(period[0]);
+          const to = parseLocalDateKey(this.toDate());
+          const rows: UsageLog[] = [];
+          // Only standard_usages is authoritative. Request and standard logs are mirrors.
+          if (from && to) {
+              to.setHours(23, 59, 59, 999);
+              let cursor = null;
+              do {
+                  const page = await this.stdService.queryUsageLogsByDateRange(from.getTime(), to.getTime(), 500, cursor);
+                  rows.push(...page.items);
+                  cursor = page.hasMore ? page.lastDoc : null;
+              } while (cursor && scope === this.auth.getRequestScope());
+          } else {
+              rows.push(...await this.stdService.getUsageLogsForExport());
+          }
+          if (period[0] !== this.fromDate() || period[1] !== this.toDate()) throw new Error('Kỳ báo cáo đã thay đổi.');
+          if (scope !== this.auth.getRequestScope()) throw new Error('Phiên đăng nhập đã thay đổi.');
+          const logs = this.filterLogs([...new Map(rows.map(log => [log.id, log])).values()]);
+          if (!logs.length) {
+              this.toast.show('Không có dữ liệu để xuất.', 'info');
+              return;
+          }
 
           if (this.exportType() === 'raw') {
               // Background batching for thousands of rows to prevent UI block

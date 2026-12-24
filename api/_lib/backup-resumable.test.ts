@@ -35,7 +35,7 @@ function failedSession(): BackupSession {
   const now = new Date().toISOString();
   const assetError = 'Cannot backup Drive file report.pdf: Google Drive download 500: Internal Error';
   return {
-    version: 1,
+    version: 2,
     backupId: 'bkp_test_repair',
     projectId: 'demo-project',
     appId: 'lims-cloud-fixed',

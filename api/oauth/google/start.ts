@@ -1,3 +1,4 @@
+import { requireDriveActor } from '../../_lib/drive-access.js';
 import { randomBytes } from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '../../_lib/vercel-types.js';
 import { requireBackupAuthorization, type BackupAuthorization } from '../../_lib/backup-auth.js';
@@ -8,6 +9,7 @@ import {
 } from '../../_lib/google-oauth.js';
 
 export interface GoogleOAuthStartDeps {
+  authorizeDrive?: typeof requireDriveActor;
   authorizeBackup: typeof requireBackupAuthorization;
   getSession: typeof getValidGoogleSession;
   authorizeQcSpike?: typeof authorizeQcSpikeRequest;
@@ -62,8 +64,10 @@ export function createGoogleOAuthStartHandler(deps: GoogleOAuthStartDeps = DEFAU
     if (req.method === 'GET') {
       if (req.query['action'] === 'status') {
         try {
+          const uid = await (deps.authorizeDrive ?? requireDriveActor)(req, res);
+          if (!uid) return;
           const session = await deps.getSession(req, res);
-          return res.status(200).json({ authenticated: !!session });
+          return res.status(200).json({ authenticated: session?.actorUid === uid });
         } catch (error) {
           console.error('[OAuth] Status check failed:', error);
           return res.status(200).json({ authenticated: false });
@@ -99,6 +103,20 @@ export function createGoogleOAuthStartHandler(deps: GoogleOAuthStartDeps = DEFAU
     }
 
     if (req.method === 'POST') {
+      if (!backupMode && !qcSpikeMode && req.query['mode'] === 'drive') {
+        const actorUid = await (deps.authorizeDrive ?? requireDriveActor)(req, res);
+        if (!actorUid) return;
+        try {
+          const state: OAuthState = {
+            nonce: randomBytes(24).toString('base64url'), verifier: randomBytes(48).toString('base64url'),
+            returnTo: safeReturnTo(readReturnTo(req)), createdAt: Date.now(), mode: 'drive', actorUid,
+          };
+          res.setHeader('Set-Cookie', cookieHeader(GOOGLE_STATE_COOKIE, encryptCookie(state), 10 * 60));
+          return res.status(200).json({ authUrl: buildGoogleAuthorizeUrl(req, state, DRIVE_SCOPES) });
+        } catch {
+          return res.status(500).json({ error: 'drive_oauth_unavailable' });
+        }
+      }
       if (qcSpikeMode) {
         const authQc = deps.authorizeQcSpike ?? authorizeQcSpikeRequest;
         const session = await authQc(req, res, { requireAdmin: true });
