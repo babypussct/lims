@@ -1,4 +1,4 @@
-import { CatalogueScope } from '../../core/services/catalogue-scope';
+import { CatalogueScope, readStableCatalogue } from '../../core/services/catalogue-scope';
 import { AuthService } from '../../core/services/auth.service';
 import { Injectable, inject } from '@angular/core';
 import {
@@ -32,7 +32,11 @@ export class SampleDescriptionMasterService {
     return collection(this.fb.db, `artifacts/${this.fb.APP_ID}/sample_description_master`);
   }
 
-  async getAll(forceRefresh = false): Promise<SampleDescriptionMaster[]> {
+  getAll(forceRefresh = false): Promise<SampleDescriptionMaster[]> {
+    return readStableCatalogue(() => this.auth.getRequestScope(), () => this.loadAll(forceRefresh));
+  }
+
+  private async loadAll(forceRefresh: boolean): Promise<SampleDescriptionMaster[]> {
     const generation = this.reads.begin();
     if (!forceRefresh && this.cachedAll && Date.now() - this.cachedAt < this.cacheTtlMs) {
       return this.cachedAll;

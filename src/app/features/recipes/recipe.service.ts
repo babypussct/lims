@@ -1,4 +1,4 @@
-import { CatalogueScope } from '../../core/services/catalogue-scope';
+import { CatalogueScope, readStableCatalogue } from '../../core/services/catalogue-scope';
 import { AuthService } from '../../core/services/auth.service';
 
 import { Injectable, inject } from '@angular/core';
@@ -37,7 +37,11 @@ export class RecipeService {
     return collection(this.fb.db, `artifacts/${this.fb.APP_ID}/recipes`);
   }
 
-  async getAllRecipes(forceRefresh = false): Promise<Recipe[]> {
+  getAllRecipes(forceRefresh = false): Promise<Recipe[]> {
+    return readStableCatalogue(() => this.auth.getRequestScope(), () => this.loadAllRecipes(forceRefresh));
+  }
+
+  private async loadAllRecipes(forceRefresh: boolean): Promise<Recipe[]> {
     const generation = this.reads.begin();
     if (!forceRefresh && this.recipesCache && Date.now() - this.recipesLoadedAt < this.cacheTtlMs) {
       return [...this.recipesCache];
@@ -63,7 +67,11 @@ export class RecipeService {
     }
   }
 
-  async getRecipesByIds(ids: string[]): Promise<Recipe[]> {
+  getRecipesByIds(ids: string[]): Promise<Recipe[]> {
+    return readStableCatalogue(() => this.auth.getRequestScope(), () => this.loadRecipesByIds(ids));
+  }
+
+  private async loadRecipesByIds(ids: string[]): Promise<Recipe[]> {
     this.reads.begin();
     if (!ids || ids.length === 0) return [];
     const uniqueIds = [...new Set(ids)];
