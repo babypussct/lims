@@ -5,7 +5,7 @@ import {
   UsageLog
 } from '../../../core/models/standard.model';
 import { parseStandardQuantity } from '../../../shared/utils/standard-amount';
-import { parseStandardDate } from '../../../shared/utils/standard-fefo';
+import { canAutoReleaseExpiredStandard, parseStandardDate } from '../../../shared/utils/standard-fefo';
 import { SPREADSHEET_MAX_FILE_SIZE, validateSpreadsheetFile } from '../../../shared/utils/spreadsheet-file-security';
 import { generateSlug } from '../../../shared/utils/utils';
 import {
@@ -357,6 +357,24 @@ function fieldValue(row: Record<string, unknown>, mapping: Map<ImportField, stri
   return header ? row[header] : undefined;
 }
 
+/**
+ * A row with another lot number than the expired, idle holder of its code is a
+ * new physical lot taking the code over, not an update of the old record. A
+ * missing lot number on either side is not evidence of a different lot.
+ */
+export function isExpiredLotReplacement(
+  owner: ReferenceStandard,
+  lotNumber: string | undefined,
+  now: Date = new Date()
+): boolean {
+  const ownerLot = normalizeIdentity(owner.lot_number);
+  const incomingLot = normalizeIdentity(lotNumber);
+  return Boolean(ownerLot && incomingLot) && ownerLot !== incomingLot &&
+    !isSpecialInternalId(owner.internal_id) &&
+    owner.status !== 'IN_USE' &&
+    canAutoReleaseExpiredStandard(owner, now);
+}
+
 function existingCandidates(
   existingStandards: ReferenceStandard[],
   internalId: string,
@@ -482,7 +500,15 @@ export function parseStandardImportRows(
 
     const candidates = existingCandidates(options.existingStandards, internalId, name, lot);
     if (candidates.length > 1) errors.push('Có nhiều chuẩn hiện hữu trùng khóa nhận diện; cần xử lý dữ liệu trùng trước khi import.');
-    const existing = candidates.length === 1 ? candidates[0] : undefined;
+    const matched = candidates.length === 1 ? candidates[0] : undefined;
+    const replacesExpiredLot = Boolean(matched) &&
+      isExpiredLotReplacement(matched!, lot, options.today ? new Date(options.today) : undefined);
+    const existing = replacesExpiredLot ? undefined : matched;
+    if (replacesExpiredLot) {
+      warnings.push(
+        `Mã ${internalId} đang thuộc lô ${matched!.lot_number} đã hết hạn; khi lưu, hồ sơ cũ sẽ được đóng và mã cấp cho lô ${lot}.`
+      );
+    }
     const identity = internalId && !isSpecialInternalId(internalId)
       ? `internal:${normalizeIdentity(internalId)}`
       : `name-lot:${normalizeIdentity(name)}:${normalizeIdentity(lot)}`;

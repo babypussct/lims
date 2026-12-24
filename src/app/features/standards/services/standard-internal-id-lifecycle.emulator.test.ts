@@ -23,6 +23,7 @@ import { NotificationCenterService } from '../../../core/services/notification-c
 import { ProgressService } from '../../../core/services/progress.service';
 import { ToastService } from '../../../core/services/toast.service';
 import type {
+  ImportPreviewItem,
   ReferenceStandard,
   StandardInternalIdSyncReport,
   StandardRequest,
@@ -404,12 +405,7 @@ test('sync fills missing snapshots per physical record and leaves both lifecycle
   }
 });
 
-// Known defect: inspectReferenceSnapshot() ignores hidden records when it counts
-// lifecycles sharing a code, so usage of the old lot is offered as a "safe"
-// repair onto the new lot. Remove `todo` together with the fix.
-test('sync does not attach a legacy code reference to the new lot when the old lot is hidden', {
-  todo: 'sync service counts only visible records when resolving a legacy code reference',
-}, async () => {
+test('sync does not attach a legacy code reference to the new lot when the old lot is hidden', async () => {
   await seed({
     'reference_standards/old': stored('old', 'BA03', { lifecycle_status: 'RELEASED', status: 'DELETED', _isDeleted: true }),
     'reference_standards/new': stored('new', 'BA03', { internal_id_assignment_sequence: 2 }),
@@ -420,27 +416,73 @@ test('sync does not attach a legacy code reference to the new lot when the old l
   });
   const report = await servicesFor(manager).sync.scan();
   assert.deepEqual(report.safeChanges.filter(change => change.documentId === 'use-ambiguous'), []);
+  assert.ok(report.issues.some(issue => issue.documentId === 'use-ambiguous' && issue.blocking && /trùng nhiều vòng đời/.test(issue.message)));
 });
 
-// Known defect: saveImportedData() matches by code before checking expiry, so the
-// AUTO_EXPIRED_REUSE branch is unreachable for a registered expired owner and the
-// old lot is overwritten. Remove `todo` together with the fix.
-test('importing a new lot over an expired owner keeps the old physical record intact', {
-  todo: 'import turns the row into UPDATE_SAFE on the expired record instead of reissuing the code',
-}, async () => {
-  const { crud, imports } = servicesFor(manager);
-  await crud.addStandard(standard('expired', 'BA04', { expiry_date: '2020-01-01' }));
-  const parsed = standard('imported', 'BA04');
-  await imports.saveImportedData([{
+test('sync still repairs a legacy code reference when only one record ever carried the code', async () => {
+  await seed({
+    'reference_standards/only': stored('only', 'BA05'),
+    'standard_code_registry/BA05': assigned('BA05', 'only'),
+    'standard_usages/use-legacy': { id: 'use-legacy', standardId: 'BA05', internalId: 'BA05', amount_used: 3, lastUpdated: SEED_TIME },
+  });
+  const { sync } = servicesFor(manager);
+  await sync.apply(await sync.scan());
+  assert.equal((await dump())['standard_usages/use-legacy']['standardId'], 'only');
+});
+
+function importRow(parsed: ReferenceStandard): ImportPreviewItem {
+  return {
     raw: {}, parsed, logs: [], isValid: true, mode: 'CREATE',
     presentFields: ['name', 'lot_number', 'expiry_date', 'internal_id'],
-  }]);
+  };
+}
+
+test('importing a new lot over an expired owner keeps the old physical record intact', async () => {
+  const { crud, imports } = servicesFor(manager);
+  await crud.addStandard(standard('expired', 'BA04', { expiry_date: '2020-01-01' }));
+  const result = await imports.saveImportedData([importRow(standard('imported', 'BA04'))]);
+  assert.deepEqual([result.created, result.updated], [1, 0]);
 
   const state = await dump();
   assert.equal(state['reference_standards/expired']['lot_number'], 'LOT-expired');
+  assert.equal(state['reference_standards/expired']['expiry_date'], '2020-01-01');
   assert.equal(state['reference_standards/expired']['lifecycle_status'], 'RELEASED');
   assert.equal(state['reference_standards/imported']['lot_number'], 'LOT-imported');
+  assert.equal(state['reference_standards/imported']['internal_id_assignment_sequence'], 2);
   assert.equal(state['standard_code_registry/BA04']['currentStandardId'], 'imported');
+  assert.deepEqual(
+    (await events()).map(event => `${event['type']}:${event['standardId']}`).sort(),
+    ['ASSIGNED:expired', 'REASSIGNED:imported', 'RELEASED:expired'],
+  );
+});
+
+test('import still updates in place for the same expired lot or a lot that has not expired', async () => {
+  const { crud, imports } = servicesFor(manager);
+  await crud.addStandard(standard('same-lot', 'BA06', { expiry_date: '2020-01-01' }));
+  await crud.addStandard(standard('valid', 'BA07'));
+  const result = await imports.saveImportedData([
+    importRow(standard('row-a', 'BA06', { lot_number: ' lot-SAME-lot ', expiry_date: '2098-01-01' })),
+    importRow(standard('row-b', 'BA07', { lot_number: 'LOT-corrected' })),
+  ]);
+  assert.deepEqual([result.created, result.updated], [0, 2]);
+  const state = await dump();
+  assert.equal(state['reference_standards/same-lot']['expiry_date'], '2098-01-01');
+  assert.equal(state['reference_standards/valid']['lot_number'], 'LOT-corrected');
+  assert.equal(state['reference_standards/row-a'], undefined);
+});
+
+test('import refuses a replacement it cannot close safely and writes nothing', async () => {
+  await seed({
+    'reference_standards/unregistered': stored('unregistered', 'BA08', { expiry_date: '2020-01-01' }),
+    'reference_standards/stale': stored('stale', 'BA09', { expiry_date: '2020-01-01' }),
+    'standard_code_registry/BA09': assigned('BA09', 'stale'),
+  });
+  const { imports } = servicesFor(manager);
+  const original = await dump();
+  await assert.rejects(imports.saveImportedData([importRow(standard('new-lot', 'BA08'))]), /chưa ghi nhận lô cũ/);
+  // Previewed before midnight: the row was matched to the then-valid record.
+  await assert.rejects(imports.saveImportedData([importRow(standard('stale', 'BA09', { lot_number: 'LOT-next' }))]), /xem trước lại tệp/);
+  assert.deepEqual(await dump(), original);
 });
 
 // ─── Sync: dry-run / apply / idempotency / conflict ─────────────────────────

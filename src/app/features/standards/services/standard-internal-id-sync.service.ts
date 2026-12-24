@@ -864,7 +864,9 @@ export class StandardInternalIdSyncService {
       if (!standard) {
         const codeMatches = byCode.get(normalizeInternalId(rawStandardId)) || [];
         const nonDeleted = codeMatches.filter(candidate => !candidate._isDeleted && candidate.status !== 'DELETED');
-        if (nonDeleted.length === 1) {
+        // A hidden record is still a past holder of this code, so the reference
+        // may belong to it. Repair only when no other record ever carried it.
+        if (codeMatches.length === 1 && nonDeleted.length === 1) {
           standard = nonDeleted[0];
           standardIdRepair = {
             before: rawStandardId,
@@ -880,11 +882,11 @@ export class StandardInternalIdSyncService {
             collection: collectionName,
             documentId,
             internalId: rawStandardId,
-            message: nonDeleted.length > 1
+            message: codeMatches.length > 1
               ? `Tham chiếu ${rawStandardId} trùng nhiều vòng đời; không được tự đoán.`
               : `Không tìm thấy chuẩn vật lý cho tham chiếu ${rawStandardId}.`,
-            detail: nonDeleted.length > 1
-              ? `Mã/tham chiếu ${rawStandardId} khớp ${nonDeleted.length} hồ sơ không thể phân biệt bằng khóa hiện tại.`
+            detail: codeMatches.length > 1
+              ? `Mã/tham chiếu ${rawStandardId} khớp ${codeMatches.length} hồ sơ (kể cả hồ sơ đã ẩn) không thể phân biệt bằng khóa hiện tại.`
               : `Mã tham chiếu “${rawStandardId}” không khớp hồ sơ hoặc Mã quản lý nội bộ nào trong danh mục.`,
             suggestion: 'Đối chiếu yêu cầu hoặc nhật ký sử dụng với hồ sơ chất chuẩn bằng mã tham chiếu, Mã quản lý nội bộ, tên và số lô; chỉ sửa khi xác định được đúng một hồ sơ.',
             autoFixable: false,

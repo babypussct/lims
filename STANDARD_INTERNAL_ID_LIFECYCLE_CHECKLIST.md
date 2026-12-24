@@ -87,5 +87,5 @@
 - [x] Add/release/reuse: cấp, trả, tái cấp, chủ cũ hết HSD, workflow còn mở, hai lượt cấp đồng thời, lặp lại thao tác trả sau khi mã đã có chủ mới.
 - [x] Lịch sử: tồn kho, phiếu mượn, nhật ký và sự kiện mã của lọ cũ không đổi khi lọ mới dùng lại mã.
 - [x] Đồng bộ: dry-run không ghi dữ liệu nghiệp vụ, apply ghi đúng danh sách kèm audit, chạy lại không ghi thêm, xung đột được giữ nguyên, tiếp tục được sau khi đứt giữa hai đợt.
-- [ ] Lỗi đã tái hiện, chưa sửa (test đánh dấu `todo`): khi lọ cũ đã trả mã và bị ẩn, tham chiếu kiểu cũ lưu bằng mã (`standardId = "BA03"`) bị coi là khớp duy nhất với lọ mới, nên đồng bộ đề xuất gắn nhật ký/phiếu của lọ cũ sang lọ mới. Vị trí: `inspectReferenceSnapshot()` trong `standard-internal-id-sync.service.ts`.
-- [ ] Lỗi đã tái hiện, chưa sửa (test đánh dấu `todo`): nhập Excel một lọ mới dùng mã của lọ đã hết HSD nhưng chưa trả mã sẽ ghi đè hồ sơ lọ cũ thay vì đóng vòng đời cũ và tạo hồ sơ mới, trái với mục "Import chuẩn áp dụng cùng quy tắc mã và tái cấp" ở trên. Vị trí: `saveImportedData()` trong `standard-import.service.ts`.
+- [x] Đồng bộ chỉ tự sửa tham chiếu kiểu cũ lưu bằng mã khi đúng một hồ sơ từng mang mã đó, kể cả hồ sơ đã ẩn; nếu có từ hai hồ sơ thì báo để đối chiếu thủ công.
+- [x] Nhập Excel: dòng có số lô khác với lô đang giữ mã đã hết HSD và không còn mượn/giữ mở sẽ đóng hồ sơ cũ và tạo hồ sơ mới. Cùng số lô, thiếu số lô hoặc lô cũ còn hạn thì vẫn cập nhật hồ sơ hiện có.
