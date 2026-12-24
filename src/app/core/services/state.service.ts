@@ -114,7 +114,7 @@ export class StateService implements OnDestroy {
   private readonly APPROVED_REQUEST_RECENT_LIMIT = 100;
   private readonly APPROVED_REQUEST_HISTORY_PAGE_SIZE = 100;
   private readonly APPROVED_REQUEST_HISTORY_MAX_PAGES = 1000;
-  private readonly APPROVED_REQUEST_HISTORY_CACHE_TTL_MS = 30_000;
+  private readonly APPROVED_REQUEST_HISTORY_CACHE_TTL_MS = 5 * 60_000;
   private readonly REPORT_COLLECTION_PAGE_SIZE = 250;
   private readonly USER_DIRECTORY_PAGE_SIZE = 100;
   private readonly MAX_DIRECT_REQUEST_PAYLOAD_BYTES = 900_000;
@@ -327,7 +327,7 @@ export class StateService implements OnDestroy {
     protectedAdmin: boolean;
   }>>(new Map());
 
-  systemVersion = signal<string>('v26.12.24-b02');
+  systemVersion = signal<string>('v26.12.24-b03');
   maintenanceMode = signal<boolean>(false);
   maintenanceMessage = signal<string>('Hệ thống đang được bảo trì. Vui lòng quay lại sau ít phút.');
   maintenanceScheduledTime = signal<string | null>(null);
@@ -2471,7 +2471,10 @@ export class StateService implements OnDestroy {
             requestId: req.id,
             printable: false,
             publicTraceable: true,
-            metadata: { sopId: req.sopId, analysisDate: req.analysisDate }
+            metadata: { sopId: req.sopId, analysisDate: req.analysisDate },
+            // Stock is deducted on this branch too. Without a worksheet the
+            // deltas are the only record N-X-T can rebuild the movement from.
+            legacyFields: { inventoryDeltas: stockDeltas }
           });
           this.activityEvents.setInTransaction(transaction, activityRef, activityEvent);
         }

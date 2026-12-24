@@ -51,7 +51,7 @@ test('approved-request range reads reuse only fresh complete loads and invalidat
   const rangeLoaderEnd = state.indexOf('private isApprovedRequest', rangeLoaderStart);
   const rangeLoaderBody = state.slice(rangeLoaderStart, rangeLoaderEnd);
 
-  assert.match(state, /APPROVED_REQUEST_HISTORY_CACHE_TTL_MS = 30_000/);
+  assert.match(state, /APPROVED_REQUEST_HISTORY_CACHE_TTL_MS = 5 \* 60_000/);
   assert.match(rangeLoaderBody, /approvedHistoryRangeCache\.get\(key\)/);
   assert.match(rangeLoaderBody, /Date\.now\(\) - cached\.loadedAt < this\.APPROVED_REQUEST_HISTORY_CACHE_TTL_MS/);
   assert.match(rangeLoaderBody, /return \{ \.\.\.cached\.result, reads: 0 \};/);

@@ -32,12 +32,14 @@ import {
   aggregateSopFrequency,
   buildReportSopOptions,
   enrichReportLogsWithPrintData,
+  describeUnresolvedNxtApprovals,
   findUnresolvedLegacyNxtApprovalLogs,
   filterReportRequests,
   getReportRequestDate,
   getMonthKeysForStatisticsRange,
   matchesReportSop,
   needsLegacyNxtPrintData,
+  needsPrintDataForSopIdentity,
   recoverLegacyNxtApprovalLogsFromRequests,
   resolveStatisticsDateRange,
   type ReportSopOption
@@ -1042,7 +1044,7 @@ export class StatisticsComponent {
 
   private async fetchReportLogs(start: Date, end: Date): Promise<Log[]> {
     const logs = await this.audit.getLogsByDateRange(start, end);
-    const printDataByLog = await this.audit.getPrintDataForLogs(logs);
+    const printDataByLog = await this.audit.getPrintDataForLogs(logs.filter(needsPrintDataForSopIdentity));
     // Missing legacy print snapshots affect stock reconstruction only. Audit
     // rows remain complete business events and must still be shown/exported.
     // generateNxtReport() owns the stricter recovery and completeness check.
@@ -1386,9 +1388,7 @@ export class StatisticsComponent {
           );
           const unresolvedLegacyApprovals = findUnresolvedLegacyNxtApprovalLogs(recoverableLogs, legacyPrintData);
           if (unresolvedLegacyApprovals.length > 0) {
-              throw new Error(
-                  `N-X-T thiếu ${unresolvedLegacyApprovals.length} bản lưu phê duyệt lịch sử cần để tái dựng biến động kho.`
-              );
+              throw new Error(describeUnresolvedNxtApprovals(unresolvedLegacyApprovals));
           }
           const movements = aggregateNxtMovements(recoverableLogs, legacyPrintData, startTime, endTime, sopId);
           

@@ -2,7 +2,25 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.24-b02
+## Phiên bản hiện tại: v26.12.24-b03
+
+### v26.12.24-b03
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Mở và xuất Báo cáo quản trị nhiều lần không còn tải lại toàn bộ nhật ký, giúp hệ thống ít bị hết lượt đọc trong ngày.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Khi báo cáo nhập - xuất - tồn thiếu số liệu, thông báo nêu rõ mã phiếu, ngày duyệt và SOP cần kiểm tra.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Duyệt yêu cầu không có phiếu pha chế vẫn ghi đủ lượng hóa chất đã trừ kho vào nhật ký, để báo cáo nhập - xuất - tồn tính được.
 
 ### v26.12.24-b02
 

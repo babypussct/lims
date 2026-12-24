@@ -22,6 +22,16 @@ import { FirebaseService } from './firebase.service';
 import { FirestoreReadMonitor } from './firestore-read-monitor.service';
 
 const AUDIT_LISTENER_LIMIT = 200;
+/** Re-read a little before the newest known row so late commits are not missed. */
+const HISTORY_TAIL_OVERLAP_MS = 5 * 60_000;
+
+/** One contiguous, fully loaded stretch of the BUSINESS audit history. */
+interface LogHistoryCache {
+  scope: string;
+  start: number;
+  end: number;
+  rows: Map<string, Log>;
+}
 
 /**
  * Read model for audit/reporting. This service intentionally owns an
@@ -40,6 +50,9 @@ export class AuditLogService {
 
   private unsubscribe?: Unsubscribe;
   private scopeKey = '';
+  private historyCache: LogHistoryCache | null = null;
+  private historyQueue: Promise<unknown> = Promise.resolve();
+  private printDataCache: { scope: string; byJobId: Map<string, PrintData> } | null = null;
 
   ensureListener(): void {
     const user = this.auth.currentUser();
@@ -88,6 +101,11 @@ export class AuditLogService {
     this.loading.set(false);
   }
 
+  /**
+   * Report screens and the Excel export ask for the same (often year-long)
+   * history several times. Rows already loaded in this session are reused and
+   * only the missing stretch plus newly written rows are read from Firestore.
+   */
   async getLogsByDateRange(startDate: Date, endDate: Date): Promise<Log[]> {
     if (!this.auth.canViewReports()) throw new Error('Bạn không có quyền xem báo cáo audit.');
     const start = new Date(startDate);
@@ -95,10 +113,68 @@ export class AuditLogService {
     const end = new Date(endDate);
     end.setHours(23, 59, 59, 999);
 
+    // Run one load at a time so overlapping requests share the same rows.
+    const load = this.historyQueue.then(() => this.loadHistory(start.getTime(), end.getTime()));
+    this.historyQueue = load.catch(() => undefined);
+    const rows = await load;
+
+    return rows
+      .filter(log => {
+        const time = timestampToMillis(log.timestamp);
+        return time !== null && time >= start.getTime() && time <= end.getTime();
+      })
+      .sort((a, b) => (timestampToMillis(a.timestamp) ?? 0) - (timestampToMillis(b.timestamp) ?? 0));
+  }
+
+  private async loadHistory(start: number, end: number): Promise<Log[]> {
+    const scope = this.auth.getRequestScope();
+    const cached = this.historyCache?.scope === scope ? this.historyCache : null;
+    if (!cached) this.historyCache = null;
+
+    const overlaps = cached && start <= cached.end + 1 && end >= cached.start - 1;
+    if (!cached || !overlaps) {
+      const page = await this.fetchHistory(new Date(start), new Date(end));
+      const rows = new Map(page.logs.map(log => [log.id, log]));
+      this.keepHistory({ scope, start, end, rows }, page.fromCache);
+      return [...rows.values()];
+    }
+
+    const rows = new Map(cached.rows);
+    let fromCache = false;
+    const merge = async (from: number, to: number) => {
+      const page = await this.fetchHistory(new Date(from), new Date(to));
+      page.logs.forEach(log => rows.set(log.id, log));
+      fromCache ||= page.fromCache;
+    };
+
+    if (start < cached.start) await merge(start, cached.start);
+    let newest: number | null = null;
+    for (const log of cached.rows.values()) {
+      const time = timestampToMillis(log.timestamp);
+      if (time !== null && (newest === null || time > newest)) newest = time;
+    }
+    // Server timestamps decide what is new; the workstation clock may be wrong.
+    const tailStart = newest === null
+      ? cached.start
+      : Math.max(cached.start, newest - HISTORY_TAIL_OVERLAP_MS);
+    const nextEnd = Math.max(end, cached.end);
+    if (end >= tailStart) await merge(tailStart, nextEnd);
+
+    this.keepHistory({ scope, start: Math.min(start, cached.start), end: nextEnd, rows }, fromCache);
+    return [...rows.values()];
+  }
+
+  /** Never retain rows that may be partial (offline) or belong to another session. */
+  private keepHistory(next: LogHistoryCache, fromCache: boolean): void {
+    if (!fromCache && this.auth.getRequestScope() === next.scope) this.historyCache = next;
+  }
+
+  private async fetchHistory(start: Date, end: Date): Promise<{ logs: Log[]; fromCache: boolean }> {
     const path = `artifacts/${this.fb.APP_ID}/logs`;
     const logs: Log[] = [];
     const pageSize = 500;
     let cursor: QueryDocumentSnapshot | null = null;
+    let fromCache = false;
 
     while (true) {
       const snapshot: QuerySnapshot<DocumentData> = await getDocs(query(
@@ -114,13 +190,13 @@ export class AuditLogService {
         phase: 'report-page',
         fromCache: snapshot.metadata.fromCache
       });
+      fromCache ||= snapshot.metadata.fromCache;
       snapshot.forEach(document => logs.push({ id: document.id, ...document.data() } as Log));
       if (snapshot.size < pageSize) break;
       cursor = snapshot.docs[snapshot.docs.length - 1];
     }
 
-    return logs
-      .sort((a, b) => (timestampToMillis(a.timestamp) ?? 0) - (timestampToMillis(b.timestamp) ?? 0));
+    return { logs, fromCache };
   }
 
   /**
@@ -132,6 +208,12 @@ export class AuditLogService {
   async getPrintDataForLogs(logs: readonly Log[]): Promise<Map<string, PrintData>> {
     if (!this.auth.canViewReports()) throw new Error('Bạn không có quyền xem dữ liệu báo cáo.');
 
+    // print_jobs are immutable (Security Rules deny update and delete), so a
+    // snapshot loaded once stays valid for the whole session.
+    const scope = this.auth.getRequestScope();
+    if (this.printDataCache?.scope !== scope) this.printDataCache = { scope, byJobId: new Map() };
+    const knownJobs = this.printDataCache.byJobId;
+
     const resolved = new Map<string, PrintData>();
     const logIdsByJobId = new Map<string, string[]>();
 
@@ -141,6 +223,11 @@ export class AuditLogService {
         continue;
       }
       if (!log.printJobId) continue;
+      const known = knownJobs.get(log.printJobId);
+      if (known) {
+        resolved.set(log.id, known);
+        continue;
+      }
       const related = logIdsByJobId.get(log.printJobId) || [];
       related.push(log.id);
       logIdsByJobId.set(log.printJobId, related);
@@ -164,6 +251,7 @@ export class AuditLogService {
 
       snapshot.forEach(document => {
         const printData = document.data() as PrintData;
+        knownJobs.set(document.id, printData);
         for (const logId of logIdsByJobId.get(document.id) || []) {
           resolved.set(logId, printData);
         }

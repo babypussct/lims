@@ -1,17 +1,13 @@
 {
-  "title": "Thẻ kho ghi đủ khi duyệt mẻ và tồn kho chính xác hơn",
+  "title": "Báo cáo quản trị nhẹ hơn và chỉ rõ phiếu thiếu số liệu kho",
   "highlights": [
-    "Thẻ kho ghi lại mọi lần duyệt mẻ, hoàn tác, sửa phiếu và chuyển SOP, kèm mã phiếu.",
-    "Hoàn tác một mẻ không còn cộng trả kho hai lần khi hai người cùng thao tác."
+    "Mở và xuất Báo cáo quản trị nhiều lần không còn tải lại toàn bộ nhật ký, giúp hệ thống ít bị hết lượt đọc trong ngày."
   ],
-  "features": [
-    "Quản lý có thể tạo mốc đối soát cho hóa chất có lịch sử kho chưa khớp; thẻ kho in từ mốc gần nhất, số tồn và lịch sử cũ giữ nguyên."
-  ],
+  "features": [],
   "improvements": [
-    "Hoàn tác hoặc sửa phiếu dừng lại và nêu tên hóa chất nếu hóa chất đó không còn trong kho, thay vì bỏ qua."
+    "Khi báo cáo nhập - xuất - tồn thiếu số liệu, thông báo nêu rõ mã phiếu, ngày duyệt và SOP cần kiểm tra."
   ],
   "fixes": [
-    "Sửa thông tin hóa chất không còn ghi đè số tồn vừa thay đổi do người khác duyệt mẻ.",
-    "Duyệt mẻ có một hóa chất xuất hiện nhiều dòng kiểm tra tổng lượng cần trước khi trừ kho."
+    "Duyệt yêu cầu không có phiếu pha chế vẫn ghi đủ lượng hóa chất đã trừ kho vào nhật ký, để báo cáo nhập - xuất - tồn tính được."
   ]
 }
