@@ -469,7 +469,7 @@ Nếu có lỗi — Giữ đường truy vấn Firestore hiện hành và khởi
 
 **M21 · Kiểm tra cục bộ** — QR cũ trỏ tới nhật ký duyệt nay đối chiếu trạng thái công khai hiện tại. Mẻ đã thu hồi không còn hiện như đang hợp lệ. Không kiểm tra được trạng thái thì báo lỗi, không hiện bản cũ. Người chưa đăng nhập không đọc tài liệu nội bộ nào. Nhật ký của phiếu tải theo trang 100 và dừng khi rời phiếu. [Kiểm thử](../src/app/features/traceability/standard-traceability.test.ts) gồm mẻ hợp lệ, thu hồi, từ chối và mất mạng.
 
-**Còn mở** — Mục 4 cần quét QR và mở phiếu giao nhận trên điện thoại thật.
+**Còn mở** — Mục 4: [Chrome khung điện thoại](../scripts/gd6-browser.cjs) đã đạt với QR cũ và mới của mẻ hợp lệ, chờ duyệt và bị từ chối. Còn cần quét và mở phiếu giao nhận trên điện thoại thật.
 
 Nếu có lỗi — Vô hiệu bản công bố lỗi, kiểm tra nguồn chính thức trước khi hiển thị lại.
 
@@ -520,15 +520,17 @@ Nếu có lỗi — Quay về chọn người nhận cũ, bảo toàn trạng th
 
 ## Giai đoạn 6 · Kiểm thử tích hợp và phát hành từng phần
 
-- [ ] Chỉ khi thay đổi index hoặc Rules đã duyệt, kiểm tra đích production và bản diff. Chạy npm run deploy:indexes cho index mới, chờ READY trước truy vấn phụ thuộc. Chạy npm run deploy:rules khi đổi Rules, giữ tương thích client cũ và kiểm tra quyền từ chối. Vercel không thực hiện hai bước Firebase này.
-- [ ] Tách phát hành GAS khỏi Vercel khi sửa .gs. Xác minh phiên bản triển khai và giữ phiên bản quay lại. Không chạy lệnh deploy khi duyệt kế hoạch.
+- [x] Chỉ khi thay đổi index hoặc Rules đã duyệt, kiểm tra đích production và bản diff. Chạy npm run deploy:indexes cho index mới, chờ READY trước truy vấn phụ thuộc. Chạy npm run deploy:rules khi đổi Rules, giữ tương thích client cũ và kiểm tra quyền từ chối. Vercel không thực hiện hai bước Firebase này. **→** Bản này không đổi Rules và index, không cần deploy Firebase.
+- [ ] Tách phát hành GAS khỏi Vercel khi sửa .gs. Xác minh phiên bản triển khai và giữ phiên bản quay lại. Không chạy lệnh deploy khi duyệt kế hoạch. **→** Chờ duyệt: `gas/LIMS_ReportGenerator.gs` có thay đổi nhỏ khi lưu trữ tệp, chưa đưa lên. Bản GAS đang chạy vẫn tương thích.
 
-- [ ] Chạy kiểm tra kiểu, build, unit test, kiểm thử Rules và API trên emulator với dữ liệu mô phỏng. Bổ sung ca dữ liệu nhiều trang, thiếu trường cũ và thay đổi đồng thời.
-- [ ] Chạy xuyên suốt luồng cấp chuẩn → sử dụng → hoàn → xem lịch sử → thống kê. Đối chiếu tồn và nhật ký từng bước.
-- [ ] Chạy luồng tạo mẻ → checklist → nhập kết quả → duyệt → phát hành → in lại → truy xuất → thu hồi. Kiểm tra cả mẻ gộp, phiên bản cũ và thay đổi ngày.
-- [ ] Kiểm tra máy tính, điện thoại và PWA với các vai trò hiện có. Mở nhiều tab, đổi tài khoản, thu hồi quyền khi đang tải, thử lại sau mất mạng.
-- [ ] Mô phỏng GAS hết thời gian, Drive từ chối quyền, checksum sai, mất một phần dữ liệu và IndexedDB hỏng. Xác nhận không ghi trùng, không lộ dữ liệu và không dùng bản cũ cho giao dịch.
-- [ ] Diễn tập tắt từng đường đọc mới độc lập. Kiểm tra phiên bản cũ vẫn đọc được dữ liệu mới và restore thử không phát sinh gửi lại thông báo hoặc job.
-- [ ] Trước mỗi lần phát hành, xác định bản quay lại, thay đổi schema, thứ tự triển khai và các cờ liên quan. Đưa bộ đọc tương thích lên trước bộ ghi, chỉ mở từng nhóm sau khi kiểm thử đạt.
+- [x] Chạy kiểm tra kiểu, build, unit test, kiểm thử Rules và API trên emulator với dữ liệu mô phỏng. Bổ sung ca dữ liệu nhiều trang, thiếu trường cũ và thay đổi đồng thời. **→** Xem kết quả lượt cuối bên dưới.
+- [x] Chạy xuyên suốt luồng cấp chuẩn → sử dụng → hoàn → xem lịch sử → thống kê. Đối chiếu tồn và nhật ký từng bước. **→** [Kiểm thử xuyên suốt](../src/app/core/services/lifecycle.emulator.test.ts) với Rules thật. Phát hiện và sửa lỗi: chuẩn thiếu số CAS, hãng hoặc số lô không ghi sử dụng được.
+- [x] Chạy luồng tạo mẻ → checklist → nhập kết quả → duyệt → phát hành → in lại → truy xuất → thu hồi. Kiểm tra cả mẻ gộp, phiên bản cũ và thay đổi ngày. **→** Cùng bài kiểm thử, gồm đổi ngày, hai phiên bản, in lại phiếu cũ, QR và thu hồi. Mẻ gộp ở kiểm thử M14. Mẻ đã nhập kết quả thì không thu hồi được, đúng quy tắc hiện hành.
+- [ ] Kiểm tra máy tính, điện thoại và PWA với các vai trò hiện có. Mở nhiều tab, đổi tài khoản, thu hồi quyền khi đang tải, thử lại sau mất mạng. **→** Chrome đã đạt: đăng nhập hai chế độ, đổi tài khoản, thu hồi quyền, hai tab, in, xuất Excel và [QR trên khung điện thoại](../scripts/gd6-browser.cjs). Còn thử trên điện thoại thật và PWA đã cài.
+- [x] Mô phỏng GAS hết thời gian, Drive từ chối quyền, checksum sai, mất một phần dữ liệu và IndexedDB hỏng. Xác nhận không ghi trùng, không lộ dữ liệu và không dùng bản cũ cho giao dịch. **→** GAS hết thời gian không tạo phiên bản, thử lại dùng đúng yêu cầu PDF cũ. Drive từ chối quyền, tệp hỏng, tải thiếu và IndexedDB hỏng đã có trong bộ kiểm thử Drive, QC và DeltaSync.
+- [x] Diễn tập tắt từng đường đọc mới độc lập. Kiểm tra phiên bản cũ vẫn đọc được dữ liệu mới và restore thử không phát sinh gửi lại thông báo hoặc job. **→** Ba công tắc bật tắt độc lập, mặc định tắt. Emulator GĐ4 chạy cùng dãy phiên bản khi tắt và bật. Bản này không thêm trường dữ liệu nên bản cũ vẫn đọc được. Khôi phục sao lưu ghi thẳng dữ liệu, không gọi API gửi thông báo.
+- [x] Trước mỗi lần phát hành, xác định bản quay lại, thay đổi schema, thứ tự triển khai và các cờ liên quan. Đưa bộ đọc tương thích lên trước bộ ghi, chỉ mở từng nhóm sau khi kiểm thử đạt. **→** Bản quay lại v26.12.24-b02. Không đổi schema. Ba công tắc GĐ4 tắt khi phát hành, mở từng cái sau.
 - [ ] Nếu sai quyền, sai tồn, sai số liệu hoặc sai phiên bản, dừng mở rộng, tắt phần thay đổi, giữ dữ liệu và tác vụ đang chờ, đối chiếu nguồn chính thức rồi kiểm thử lại.
 - [ ] Chốt đợt sau khi các ca liên quan đều đạt, đã thử quay lại và không còn lỗi nghiệp vụ chưa xử lý. Giữ dữ liệu gốc, không tự chuyển sang phát triển module mới.
+
+**Kết quả lượt cuối** — 139/150 mục. Bản chuẩn bị v26.12.24-b03, chưa phát hành. `npm test` 1.858 lượt đạt, 0 lỗi, 1 ca bỏ qua có từ trước. Trong đó Rules, API và luồng xuyên suốt 125 ca. Quy trình thông báo 16 ca. Lint không lỗi, còn một cảnh báo cũ. Kiểu ứng dụng, kiểu API, build, kiểm tra bố cục, năm bài Chrome và emulator GĐ2 đến GĐ5 đều đạt. Chưa thử trên dữ liệu và thiết bị thật.

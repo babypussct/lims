@@ -15,7 +15,7 @@ export function joinSnapshots<A, B>(
   let b: { value: B | null } | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
-  const stops: Array<() => void> = [];
+  const stops: (() => void)[] = [];
   const close = () => {
     if (closed) return;
     closed = true;

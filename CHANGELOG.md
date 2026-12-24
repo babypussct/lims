@@ -2,7 +2,32 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.24-b02
+## Phiên bản hiện tại: v26.12.24-b03
+
+### v26.12.24-b03
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Quản lý duyệt được yêu cầu đổi ca hai chiều; trước đây thao tác này luôn báo lỗi.
+- Ghi sử dụng và trả được chất chuẩn có hồ sơ thiếu số CAS, hãng sản xuất hoặc số lô.
+- Quét QR cũ của mẻ đã thu hồi hiện đúng trạng thái hiện tại, không còn hiện như đang hợp lệ.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Nhãn in dừng lại và báo lỗi khi không tạo được mã vạch, thay vì in ra nhãn thiếu mã.
+- Smart Batch báo mẫu trùng mã, trùng chỉ tiêu nhưng khác nền ở danh sách chưa phân bổ.
+- Đồng bộ QC báo riêng kết quả của máy chủ và của màn hình.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Từ chối yêu cầu trên màn hình cũ không còn đóng nhầm mẻ vừa được duyệt.
+- Gỡ mẻ gộp luôn theo danh sách mẻ con hiện tại.
+- Màn hình kết quả không còn hiện lẫn số liệu của hai lần lưu hoặc lịch sử của mẻ khác.
+- Không duyệt đổi ca cho người đã ngừng xếp lịch.
 
 ### v26.12.24-b02
 

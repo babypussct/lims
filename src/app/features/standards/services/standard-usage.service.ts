@@ -262,9 +262,10 @@ export class StandardUsageService {
       }
 
       transaction.update(stdRef, updateData);
-      transaction.set(newLogRef, log);
+      // Older standards may lack a lot, CAS or manufacturer; Firestore refuses undefined fields.
+      transaction.set(newLogRef, sanitizeForFirebase(log));
       const globalLogRef = doc(this.fb.db, `artifacts/${this.fb.APP_ID}/standard_usages/${log.id}`);
-      transaction.set(globalLogRef, { ...log, lastUpdated: serverTimestamp() });
+      transaction.set(globalLogRef, sanitizeForFirebase({ ...log, lastUpdated: serverTimestamp() }));
 
       const activityEvent = this.activityEvents.build({
         eventId: activityRef.id,
@@ -445,9 +446,9 @@ export class StandardUsageService {
         manufacturer: stdData.manufacturer, requestId
       };
 
-      transaction.set(newLogRef, { ...log, lastUpdated: serverTimestamp() });
+      transaction.set(newLogRef, sanitizeForFirebase({ ...log, lastUpdated: serverTimestamp() }));
       const globalLogRef = doc(this.fb.db, `artifacts/${this.fb.APP_ID}/standard_usages/${log.id}`);
-      transaction.set(globalLogRef, { ...log, lastUpdated: serverTimestamp() });
+      transaction.set(globalLogRef, sanitizeForFirebase({ ...log, lastUpdated: serverTimestamp() }));
 
       const logDateStr = new Date().toISOString().split('T')[0];
       const stdUpdates: Record<string, any> = {

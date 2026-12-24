@@ -391,7 +391,7 @@ test('shares one download between viewers only while enabled, and never across a
   drive.bindLimsToken(async () => 'synthetic');
   let enabled = false, requests = 0;
   drive.bindSharedReads(() => enabled);
-  const waiting: Array<() => void> = [];
+  const waiting: (() => void)[] = [];
   globalThis.fetch = async () => {
     requests++;
     await new Promise<void>(resolve => waiting.push(resolve));

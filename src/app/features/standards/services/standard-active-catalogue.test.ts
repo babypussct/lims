@@ -9,7 +9,7 @@ import { createPresetConfig } from '../export/standard-export.config';
 function setup() {
   const cache = Object.create(StandardCacheService.prototype) as any;
   let scope = 'user-a';
-  const pending: Array<{ isCurrent: () => boolean; finish: (rows: any[]) => void; fail: (e: Error) => void }> = [];
+  const pending: { isCurrent: () => boolean; finish: (rows: any[]) => void; fail: (e: Error) => void }[] = [];
   Object.assign(cache, {
     cacheVersion: signal(0),
     fb: { APP_ID: 'm06' },

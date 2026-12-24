@@ -6,7 +6,7 @@ export interface PublicationHistoryReader {
   /** The document with the highest `version`, or undefined when none has one. */
   latest(): Promise<HistoryRecord | undefined>;
   /** The whole append-only history of the batch. */
-  all(): Promise<ReadonlyArray<{ id: string; data: HistoryRecord }>>;
+  all(): Promise<readonly { id: string; data: HistoryRecord }[]>;
 }
 
 export interface PublicationHistory {

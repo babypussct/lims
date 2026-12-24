@@ -9,7 +9,7 @@ import {
 } from 'firebase/firestore';
 import { ReferenceStandard, UsageLog, StandardRequest, StandardRequestStatus, PurchaseRequest, PurchaseRequestStatus, ReturnStandardResult } from '../../../core/models/standard.model';
 import { NotificationCenterService } from '../../../core/services/notification-center.service';
-import { getStandardizedAmount } from '../../../shared/utils/utils';
+import { getStandardizedAmount, sanitizeForFirebase } from '../../../shared/utils/utils';
 import { canAssign } from '../../../shared/utils/standard-fefo';
 import { isValidInternalId } from '../../../shared/utils/standard-internal-id';
 import {
@@ -372,7 +372,8 @@ export class StandardRequestService {
         usageLogs: [],
         _isDeleted: false
       };
-      transaction.set(reqRef, { ...trustedRequest, lastUpdated: serverTimestamp() });
+      // Older standards may lack a lot, CAS or manufacturer; Firestore refuses undefined fields.
+      transaction.set(reqRef, sanitizeForFirebase({ ...trustedRequest, lastUpdated: serverTimestamp() }));
       transaction.update(stdRef, isAssign ? {
         status: 'IN_USE',
         current_holder: trustedRequest.requestedByName,
@@ -861,7 +862,7 @@ export class StandardRequestService {
       const appendLog = (normalizedAmount: number, purpose: string) => {
         if (normalizedAmount <= 1e-9) return;
         const newLogRef = doc(collection(this.fb.db, `artifacts/${this.fb.APP_ID}/reference_standards/${standardId}/logs`));
-        const log: UsageLog = {
+        const log: UsageLog = sanitizeForFirebase({
           id: newLogRef.id,
           timestamp: Date.now(),
           date: new Date().toISOString(),
@@ -879,7 +880,7 @@ export class StandardRequestService {
           internalId: stdData.internal_id,
           manufacturer: stdData.manufacturer,
           requestId
-        };
+        });
         appendedLogs.push(log);
         transaction.set(newLogRef, log);
         transaction.set(

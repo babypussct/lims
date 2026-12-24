@@ -3,7 +3,7 @@ import test from 'node:test';
 import { SharedRequests } from './shared-requests';
 
 function deferred() {
-  const calls: Array<{ signal: AbortSignal; resolve: (v: string) => void; reject: (e: Error) => void }> = [];
+  const calls: { signal: AbortSignal; resolve: (v: string) => void; reject: (e: Error) => void }[] = [];
   const start = (signal: AbortSignal) => new Promise<string>((resolve, reject) => calls.push({ signal, resolve, reject }));
   return { calls, start };
 }
