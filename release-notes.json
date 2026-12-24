@@ -1,25 +1,17 @@
 {
-  "title": "Kho hóa chất, chất chuẩn và in kết quả an toàn hơn",
+  "title": "Thẻ kho ghi đủ khi duyệt mẻ và tồn kho chính xác hơn",
   "highlights": [
-    "Nhập Excel chất chuẩn dùng lại mã của lô đã hết hạn sẽ tạo hồ sơ mới cho lô mới, không ghi đè hồ sơ lô cũ.",
-    "Kho hóa chất kiểm soát chặt hơn việc sửa tồn kho; thẻ kho chỉ được thêm dòng mới, không sửa hoặc xóa dòng cũ.",
-    "Phiếu kết quả giữ đúng ND và 0 đã nhập khi in."
+    "Thẻ kho ghi lại mọi lần duyệt mẻ, hoàn tác, sửa phiếu và chuyển SOP, kèm mã phiếu.",
+    "Hoàn tác một mẻ không còn cộng trả kho hai lần khi hai người cùng thao tác."
   ],
   "features": [
-    "Thêm nút In tình trạng kho chuẩn trong trang Thống kê."
+    "Quản lý có thể tạo mốc đối soát cho hóa chất có lịch sử kho chưa khớp; thẻ kho in từ mốc gần nhất, số tồn và lịch sử cũ giữ nguyên."
   ],
   "improvements": [
-    "Trang chủ và Thống kê dùng chung số liệu theo tháng, hiện dấu — khi số liệu chưa tải xong thay vì hiện số 0.",
-    "Danh mục, kho và lịch sử tải theo từng phần, giảm số lần đọc lại dữ liệu khi chuyển trang.",
-    "Bảng xem trước khi nhập Excel chất chuẩn hiện cảnh báo của từng dòng.",
-    "Đổi tài khoản hoặc thu hồi quyền sẽ xóa dữ liệu đã lưu tạm trên máy. Để mở tệp riêng tư trên Google Drive, có thể cần kết nối lại Drive một lần.",
-    "Bản sao lưu bao gồm thêm các nhóm dữ liệu mới. Bản sao lưu đang tạo dở từ phiên bản trước cần được tạo lại."
+    "Hoàn tác hoặc sửa phiếu dừng lại và nêu tên hóa chất nếu hóa chất đó không còn trong kho, thay vì bỏ qua."
   ],
   "fixes": [
-    "Phiếu Form Đơn không còn bỏ trống ô đã nhập ND.",
-    "Phiếu Dichlorvos và Chloroform không còn mất kết quả 0 khi dòng có ghi chú.",
-    "Duyệt được mẻ đang chờ khi SOP của mẻ đã chuyển vào lưu trữ, nếu đúng phiên bản SOP mẻ đã ghi.",
-    "Danh mục nền mẫu, thiết bị, mô tả mẫu và công thức không còn báo lỗi khi mở ngay sau lúc khởi động ứng dụng.",
-    "Đồng bộ mã chất chuẩn không còn tự gắn nhật ký của lọ cũ sang lọ mới dùng lại cùng mã; trường hợp không rõ được chuyển sang đối chiếu thủ công."
+    "Sửa thông tin hóa chất không còn ghi đè số tồn vừa thay đổi do người khác duyệt mẻ.",
+    "Duyệt mẻ có một hóa chất xuất hiện nhiều dòng kiểm tra tổng lượng cần trước khi trừ kho."
   ]
 }

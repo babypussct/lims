@@ -26,7 +26,8 @@ import {
 } from 'firebase/firestore';
 import { ActivityEventService } from '../../core/services/activity-event.service';
 import type { InventoryItem } from '../../core/models/inventory.model';
-import { InventoryService } from './inventory.service';
+import { buildStockCardDocument } from './inventory-print-document';
+import { INVENTORY_STOCK_CHANGED, InventoryService } from './inventory.service';
 
 // Expected Rules denials are part of these tests; keep them out of the output.
 setLogLevel('silent');
@@ -324,10 +325,45 @@ test('InventoryService create cannot overwrite an existing record and stale edit
   const service = inventoryService(users.technician);
   await assertFails(service.upsertItem({ ...methanol, name: 'Chất khác', stock: 1 } as InventoryItem, true, 'Tạo mới'));
   // The form was opened at stock 80, but the server already holds 100.
-  await assertFails(service.upsertItem({ ...methanol, stock: 90 } as InventoryItem, false, 'Sửa', 80));
+  await assert.rejects(service.upsertItem({ ...methanol, stock: 90 } as InventoryItem, false, 'Sửa', 80), { message: INVENTORY_STOCK_CHANGED });
   const current = (await read(ITEM))!;
   assert.equal(current['name'], 'Methanol');
   assert.equal(current['stock'], 100);
+});
+
+test('editing details from a stale form keeps the balance a batch has changed since', async () => {
+  // The form was opened at 100; a batch then took 30.
+  await seed(ITEM, { ...methanol, stock: 70 });
+  await assertSucceeds(inventoryService(users.technician).upsertItem(
+    { ...methanol, location: 'Tủ B' } as InventoryItem, false, 'Đổi vị trí', 100
+  ));
+  const current = (await read(ITEM))!;
+  assert.equal(current['stock'], 70);
+  assert.equal(current['location'], 'Tủ B');
+  assert.equal((await historyRows()).length, 1);
+});
+
+test('normalizing a legacy unit records the rescaled balance', async () => {
+  await seed(`${INVENTORY}/legacy`, { ...methanol, id: 'legacy', stock: 2.5, unit: 'L' });
+  await assertSucceeds(inventoryService(users.technician).upsertItem(
+    { ...methanol, id: 'legacy', stock: 2.5, unit: 'L' } as InventoryItem, false, 'Sửa', 2.5
+  ));
+  assert.equal((await read(`${INVENTORY}/legacy`))?.['stock'], 2500);
+  assert.equal((await historyRows('legacy'))[0]['stockAfter'], 2500);
+});
+
+test('only a Manager can start a new stock card period, and it never changes the balance', async () => {
+  await seed(ITEM, { ...methanol, stock: 64.5 });
+  const card = async () => buildStockCardDocument((await read(ITEM)) as InventoryItem, (await historyRows()) as any);
+  await assert.rejects(card(), /chưa khớp/);
+
+  await assertFails(inventoryService(users.technician).createStockCheckpoint('methanol'));
+  await assertFails(commitStock(users.manager, 60, historyEntry(users.manager, { actionType: 'RECONCILE', amountChange: -4.5, stockAfter: 60 })));
+  await assertSucceeds(inventoryService(users.manager).createStockCheckpoint('methanol'));
+  assert.equal((await read(ITEM))?.['stock'], 64.5);
+  assert.equal((await historyRows()).length, 2);
+  await assertSucceeds(inventoryService(users.technician).updateStock('methanol', 64.5, 1, 'Nhập nhanh'));
+  assert.equal((await card()).sections[1].rows.length, 2);
 });
 
 test('InventoryService quick adjustments keep stock and history in step', async () => {

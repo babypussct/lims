@@ -16,6 +16,7 @@ import { ConfirmationService } from './confirmation.service';
 import { CalculatorService } from './calculator.service';
 import { buildScopedDeltaKey, DeltaSyncService, DeltaSyncConfig } from './delta-sync.service';
 import { StatsService } from './stats.service';
+import { StockItemMissingError, readStockSnapshots, stageWorkflowStockChanges, sumStockDeltas } from './stock-ledger';
 import { FirestoreReadMonitor } from './firestore-read-monitor.service';
 import { DailyChecklistMaterializerService } from './daily-checklist-materializer.service';
 
@@ -48,6 +49,8 @@ import {
 import { resolveRequestStatsCounts } from './request-stats.utils';
 import { canEditWorksheet } from '../../shared/utils/batch-worksheet';
 import { RequestDateBasis, requestDateKey } from '../../shared/utils/request-history-page';
+
+const REQUEST_NOT_APPROVED = 'REQUEST_NOT_APPROVED';
 
 export interface DirectBatchPlanItem {
   sop: Sop;
@@ -324,7 +327,7 @@ export class StateService implements OnDestroy {
     protectedAdmin: boolean;
   }>>(new Map());
 
-  systemVersion = signal<string>('v26.12.24-b01');
+  systemVersion = signal<string>('v26.12.24-b02');
   maintenanceMode = signal<boolean>(false);
   maintenanceMessage = signal<string>('Hệ thống đang được bảo trì. Vui lòng quay lại sau ít phút.');
   maintenanceScheduledTime = signal<string | null>(null);
@@ -1818,14 +1821,6 @@ export class StateService implements OnDestroy {
     return Array.from(itemsToDeduct.entries()).map(([name, amount]) => ({ name, amount }));
   }
 
-  private getRequestItemInventoryDeltas(items: readonly RequestItem[], multiplier: 1 | -1): Record<string, number> {
-    const deltas: Record<string, number> = {};
-    items.forEach(item => {
-      deltas[item.name] = (deltas[item.name] || 0) + (item.amount * multiplier);
-    });
-    return deltas;
-  }
-
   private mapToRequestItems(calculatedItems: CalculatedItem[], invMap: Record<string, InventoryItem>): RequestItem[] {
     const requestItems: RequestItem[] = [];
     calculatedItems.forEach(item => {
@@ -1993,20 +1988,13 @@ export class StateService implements OnDestroy {
     try {
       const targetScopeSnapshots = await this.buildTargetScopeTraceability(sop, formInputs);
       await runTransaction(this.fb.db, async (transaction) => {
-        const invRefs = itemsToDeduct.map(item => doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'inventory', item.name));
-        const invSnaps = await Promise.all(invRefs.map(ref => transaction.get(ref)));
-
-        for (let i = 0; i < itemsToDeduct.length; i++) {
-          const item = itemsToDeduct[i];
-          const invSnap = invSnaps[i];
-          if (!invSnap.exists()) throw new Error(`Hóa chất "${item.name}" không tồn tại!`);
-          const currentStock = invSnap.data()['stock'] || 0;
-          if (currentStock < item.amount) throw new Error(`Kho không đủ "${item.name}". Tồn: ${currentStock}, Cần: ${item.amount}`);
-        }
-
-        for (let i = 0; i < itemsToDeduct.length; i++) {
-          transaction.update(invRefs[i], { stock: increment(-itemsToDeduct[i].amount), lastUpdated: serverTimestamp() });
-        }
+        const stockDeltas = sumStockDeltas(itemsToDeduct, -1);
+        const stockSnapshots = await readStockSnapshots(transaction, this.fb.db, this.fb.APP_ID, Object.keys(stockDeltas));
+        stageWorkflowStockChanges(transaction, stockSnapshots, stockDeltas, {
+          requestId: reqRef.id,
+          reference: `Duyệt trực tiếp: ${sop.name} (phiếu ${reqRef.id})`,
+          user: this.getCurrentUserName()
+        });
 
         const reqData: any = {
           sopId: sop.id,
@@ -2156,7 +2144,8 @@ export class StateService implements OnDestroy {
       requestItemsByBatch.push(this.mapToRequestItems(item.calculatedItems, invMap));
     }
 
-    const estimatedWrites = deductions.size + planItems.length * 3;
+    // Each deducted item also gets a stock card entry.
+    const estimatedWrites = deductions.size * 2 + planItems.length * 3;
     if (estimatedWrites > 450) {
       this.toast.show('Kế hoạch quá lớn để duyệt trong một lần. Hãy chia thành các kế hoạch nhỏ hơn.', 'error');
       return null;
@@ -2226,26 +2215,15 @@ export class StateService implements OnDestroy {
       let dailyProjections: Request[] = [];
       await runTransaction(this.fb.db, async transaction => {
         dailyProjections = [];
-        const deductionEntries = Array.from(deductions.entries());
-        const inventoryRefs = deductionEntries.map(([name]) =>
-          doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'inventory', name)
-        );
-        const inventorySnapshots = await Promise.all(inventoryRefs.map(ref => transaction.get(ref)));
-
-        deductionEntries.forEach(([name, amount], index) => {
-          const snapshot = inventorySnapshots[index];
-          if (!snapshot.exists()) throw new Error(`Hóa chất "${name}" không tồn tại!`);
-          const currentStock = Number(snapshot.data()['stock'] || 0);
-          if (currentStock < amount) {
-            throw new Error(`Kho không đủ "${name}". Tồn: ${currentStock}, Cần: ${amount}`);
-          }
-        });
-
-        deductionEntries.forEach(([, amount], index) => {
-          transaction.update(inventoryRefs[index], {
-            stock: increment(-amount),
-            lastUpdated: serverTimestamp()
-          });
+        // The plan deducts each item once, so its stock card gets one entry
+        // that names every batch in the plan.
+        const stockDeltas = sumStockDeltas(Array.from(deductions, ([name, amount]) => ({ name, amount })), -1);
+        const stockSnapshots = await readStockSnapshots(transaction, this.fb.db, this.fb.APP_ID, Object.keys(stockDeltas));
+        stageWorkflowStockChanges(transaction, stockSnapshots, stockDeltas, {
+          requestId: prepared[0].requestRef.id,
+          reference: `Duyệt kế hoạch PLAN-${planTimestamp}: `
+            + prepared.map(item => `${item.sop.name} (phiếu ${item.requestRef.id})`).join('; '),
+          user: this.getCurrentUserName()
         });
 
         prepared.forEach(item => {
@@ -2373,8 +2351,8 @@ export class StateService implements OnDestroy {
           || timestampToMillis(freshRequest.data()['lastUpdated']) !== timestampToMillis(req.lastUpdated)) {
           throw new Error('Yêu cầu đã thay đổi trạng thái. Vui lòng tải lại danh sách.');
         }
-        const invRefs = req.items.map(item => doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'inventory', item.name));
-        const invSnaps = await Promise.all(invRefs.map(ref => transaction.get(ref)));
+        const stockDeltas = sumStockDeltas(req.items, -1);
+        const stockSnapshots = await readStockSnapshots(transaction, this.fb.db, this.fb.APP_ID, Object.keys(stockDeltas));
         const approveUpdate: Record<string, unknown> = {
           status: 'approved',
           analysisDate: req.analysisDate,
@@ -2403,16 +2381,11 @@ export class StateService implements OnDestroy {
           });
         })() : [];
 
-        for (let i = 0; i < req.items.length; i++) {
-          const item = req.items[i];
-          const invSnap = invSnaps[i];
-          if (!invSnap.exists()) throw new Error(`Hóa chất "${item.name}" không tồn tại!`);
-          const currentStock = invSnap.data()['stock'] || 0;
-          if (currentStock < item.amount) throw new Error(`Kho không đủ "${item.name}". Hiện có: ${currentStock}, Cần: ${item.amount}`);
-        }
-        for (let i = 0; i < req.items.length; i++) {
-          transaction.update(invRefs[i], { stock: increment(-req.items[i].amount), lastUpdated: serverTimestamp() });
-        }
+        stageWorkflowStockChanges(transaction, stockSnapshots, stockDeltas, {
+          requestId: req.id,
+          reference: `Duyệt yêu cầu: ${req.sopName} (phiếu ${req.id})`,
+          user: this.getCurrentUserName()
+        });
 
         const reqRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', req.id);
         transaction.update(reqRef, approveUpdate);
@@ -2478,7 +2451,7 @@ export class StateService implements OnDestroy {
             publicTraceable: true,
             metadata: { sopId: req.sopId, analysisDate: req.analysisDate },
             legacyFields: {
-              inventoryDeltas: this.getRequestItemInventoryDeltas(req.items, -1),
+              inventoryDeltas: stockDeltas,
               sopBasicInfo: {
                 name: sop.name,
                 category: sop.category,
@@ -2531,6 +2504,7 @@ export class StateService implements OnDestroy {
   async revokeApproval(req: Request, targetStatus: 'pending' | 'rejected' = 'pending') {
     if (!this.auth.canApprove()) return;
     const activityRef = this.activityEvents.createRef();
+    let revoked = req;
 
     try {
       const captureEnabled = this.qcSpikeArchiveFlags?.captureEnabled?.() === true;
@@ -2538,15 +2512,20 @@ export class StateService implements OnDestroy {
       const captureAt = captureEnabled ? new Date().toISOString() : '';
       const captureUid = this.auth.currentUser()?.uid || '';
       await runTransaction(this.fb.db, async (transaction) => {
-        const invRefs: DocumentReference[] = []; const existingItems: RequestItem[] = [];
-        const readPromises = req.items.map(item => { const ref = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'inventory', item.name); return transaction.get(ref); });
         const publicTraceabilityRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'public_traceability', req.id);
         const reqRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', req.id);
         const detailRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'results_details', req.id);
-        const [invSnaps, publicTraceabilitySnap, freshReqSnap, freshDetailSnap] = await Promise.all([
-          Promise.all(readPromises),
+        // The list on screen may be stale. Returning stock for a batch that is
+        // no longer approved would add the same amount a second time.
+        const freshReqSnap = await transaction.get(reqRef);
+        if (!freshReqSnap.exists() || freshReqSnap.data()['status'] !== 'approved') {
+          throw new Error(REQUEST_NOT_APPROVED);
+        }
+        revoked = { ...freshReqSnap.data(), id: req.id } as Request;
+        const stockDeltas = sumStockDeltas(revoked.items || [], 1);
+        const [stockSnapshots, publicTraceabilitySnap, freshDetailSnap] = await Promise.all([
+          readStockSnapshots(transaction, this.fb.db, this.fb.APP_ID, Object.keys(stockDeltas)),
           transaction.get(publicTraceabilityRef),
-          captureEnabled ? transaction.get(reqRef) : Promise.resolve(null),
           captureEnabled ? transaction.get(detailRef) : Promise.resolve(null),
         ]);
         const updates: any = {
@@ -2558,7 +2537,7 @@ export class StateService implements OnDestroy {
         if (targetStatus === 'rejected') {
           updates.rejectedAt = serverTimestamp();
         }
-        const stagedCapture = captureEnabled && freshReqSnap?.exists()
+        const stagedCapture = captureEnabled
           ? await prepareQcSpikeCaptureInTransaction(this.fb.db, transaction, {
               appId: this.fb.APP_ID,
               actorUid: captureUid,
@@ -2575,12 +2554,15 @@ export class StateService implements OnDestroy {
               }],
             })
           : [];
-        for (let i = 0; i < invSnaps.length; i++) { if (invSnaps[i].exists()) { invRefs.push(invSnaps[i].ref); existingItems.push(req.items[i]); } }
-        for (let i = 0; i < existingItems.length; i++) { transaction.update(invRefs[i], { stock: increment(existingItems[i].amount), lastUpdated: serverTimestamp() }); }
+        const actionText = targetStatus === 'rejected' ? 'Hủy & từ chối trực tiếp' : 'Hoàn tác';
+        stageWorkflowStockChanges(transaction, stockSnapshots, stockDeltas, {
+          requestId: req.id,
+          reference: `${actionText}: ${revoked.sopName} (phiếu ${req.id})`,
+          user: this.getCurrentUserName()
+        });
 
         transaction.update(reqRef, updates);
         applyQcSpikeCaptureInTransaction(this.fb.db, transaction, this.fb.APP_ID, stagedCapture);
-        const actionText = targetStatus === 'rejected' ? 'Hủy & từ chối trực tiếp' : 'Hoàn tác';
         const activityEvent = this.activityEvents.build({
           eventId: activityRef.id,
           action: targetStatus === 'rejected' ? 'REVOKE_AND_REJECT' : 'REVOKE_APPROVE',
@@ -2592,7 +2574,7 @@ export class StateService implements OnDestroy {
           printable: false,
           metadata: { sopId: req.sopId, newStatus: targetStatus },
           legacyFields: {
-            inventoryDeltas: this.getRequestItemInventoryDeltas(req.items, 1)
+            inventoryDeltas: stockDeltas
           }
         });
         this.activityEvents.setInTransaction(transaction, activityRef, activityEvent);
@@ -2602,22 +2584,26 @@ export class StateService implements OnDestroy {
       });
       await this.dispatchActivityNotificationIfEnabled(activityRef.id);
       await this.dailyChecklistMaterializer.deleteEntryBestEffort(
-        req.analysisDate,
+        revoked.analysisDate,
         req.id,
         'revokeApproval'
       );
 
-      const { samples, qcs } = resolveRequestStatsCounts(req);
-      const reqDate = this.getStatsDateForRequest(req, new Date());
+      const { samples, qcs } = resolveRequestStatsCounts(revoked);
+      const reqDate = this.getStatsDateForRequest(revoked, new Date());
       void this.statsService.incrementStatsWithReconciliation(
-        reqDate, req.sopId, req.sopName, samples, 1, qcs, true,
+        reqDate, revoked.sopId, revoked.sopName, samples, 1, qcs, true,
         { requestId: req.id, operation: 'revoke-approval' }
       );
 
       this.toast.show(targetStatus === 'rejected' ? 'Đã hủy và từ chối yêu cầu thành công!' : 'Đã hoàn tác yêu cầu thành công!', 'success');
     } catch (e: any) {
+      if (e?.message === REQUEST_NOT_APPROVED) {
+        this.toast.show('Mẻ không còn ở trạng thái đã duyệt, kho không thay đổi. Vui lòng tải lại danh sách.', 'warning');
+        return;
+      }
       console.error('[StateService] Không thể cập nhật trạng thái yêu cầu:', e);
-      this.toast.show('Không thể lưu thay đổi. Vui lòng thử lại.', 'error');
+      this.toast.show(e instanceof StockItemMissingError ? e.message : 'Không thể lưu thay đổi. Vui lòng thử lại.', 'error');
     }
   }
 
@@ -2691,23 +2677,9 @@ export class StateService implements OnDestroy {
           || timestampToMillis(freshSnap.data()['lastUpdated']) !== timestampToMillis(req.lastUpdated)) {
           throw new Error('Mẻ đã thay đổi hoặc đã bắt đầu nhập kết quả. Vui lòng mở lại hồ sơ.');
         }
-        // 1. Check inventory for negative diffs
-        const invRefs: Record<string, DocumentReference> = {};
-        const invSnaps: Record<string, any> = {};
-
-        for (const itemName of Object.keys(inventoryDiff)) {
-          const ref = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'inventory', itemName);
-          invRefs[itemName] = ref;
-          invSnaps[itemName] = await transaction.get(ref);
-
-          if (inventoryDiff[itemName] < 0) {
-            if (!invSnaps[itemName].exists()) throw new Error(`Hóa chất "${itemName}" không tồn tại!`);
-            const currentStock = invSnaps[itemName].data()['stock'] || 0;
-            if (currentStock < Math.abs(inventoryDiff[itemName])) {
-              throw new Error(`Kho không đủ "${itemName}" để cập nhật. Hiện có: ${currentStock}, Cần thêm: ${Math.abs(inventoryDiff[itemName])}`);
-            }
-          }
-        }
+        // 1. Read inventory for the items whose amount changed
+        const stockDeltas = Object.fromEntries(Object.entries(inventoryDiff).filter(([, delta]) => delta !== 0));
+        const stockSnapshots = await readStockSnapshots(transaction, this.fb.db, this.fb.APP_ID, Object.keys(stockDeltas));
 
         const reqData: any = {
           items: newItems,
@@ -2752,11 +2724,11 @@ export class StateService implements OnDestroy {
           : [];
 
         // 2. Update inventory
-        for (const itemName of Object.keys(inventoryDiff)) {
-          if (inventoryDiff[itemName] !== 0) {
-            transaction.set(invRefs[itemName], { stock: increment(inventoryDiff[itemName]), lastUpdated: serverTimestamp() }, { merge: true });
-          }
-        }
+        stageWorkflowStockChanges(transaction, stockSnapshots, stockDeltas, {
+          requestId: req.id,
+          reference: `Sửa phiếu: ${req.sopName} (phiếu ${req.id})`,
+          user: this.getCurrentUserName()
+        });
 
         // 3. Update request document
         const reqRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', req.id);

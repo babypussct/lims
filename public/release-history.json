@@ -1,5 +1,25 @@
 [
   {
+    "version": "v26.12.24-b02",
+    "date": "24/12/2026",
+    "title": "Thẻ kho ghi đủ khi duyệt mẻ và tồn kho chính xác hơn",
+    "highlights": [
+      "Thẻ kho ghi lại mọi lần duyệt mẻ, hoàn tác, sửa phiếu và chuyển SOP, kèm mã phiếu.",
+      "Hoàn tác một mẻ không còn cộng trả kho hai lần khi hai người cùng thao tác."
+    ],
+    "features": [
+      "Quản lý có thể tạo mốc đối soát cho hóa chất có lịch sử kho chưa khớp; thẻ kho in từ mốc gần nhất, số tồn và lịch sử cũ giữ nguyên."
+    ],
+    "improvements": [
+      "Hoàn tác hoặc sửa phiếu dừng lại và nêu tên hóa chất nếu hóa chất đó không còn trong kho, thay vì bỏ qua."
+    ],
+    "fixes": [
+      "Sửa thông tin hóa chất không còn ghi đè số tồn vừa thay đổi do người khác duyệt mẻ.",
+      "Duyệt mẻ có một hóa chất xuất hiện nhiều dòng kiểm tra tổng lượng cần trước khi trừ kho."
+    ],
+    "releaseOrder": 26122400002
+  },
+  {
     "version": "v26.12.24-b01",
     "date": "24/12/2026",
     "title": "Kho hóa chất, chất chuẩn và in kết quả an toàn hơn",

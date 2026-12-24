@@ -26,9 +26,10 @@ export interface StockHistoryItem {
   id?: string;
   timestamp: any;
   lastUpdated?: any;
-  actionType: 'IMPORT' | 'EXPORT' | 'ADJUST' | 'SOP_DEDUCT' | 'SOP_RETURN' | 'CREATE';
+  actionType: 'IMPORT' | 'EXPORT' | 'ADJUST' | 'SOP_DEDUCT' | 'SOP_RETURN' | 'CREATE' | 'RECONCILE';
   amountChange: number;
   stockAfter: number;
   reference: string; // SOP Name or Note
   user: string;
+  requestId?: string; // Batch behind SOP_DEDUCT / SOP_RETURN
 }

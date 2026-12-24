@@ -4,7 +4,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule, ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { StateService } from '../../core/services/state.service';
-import { InventoryService } from './inventory.service';
+import { INVENTORY_STOCK_CHANGED, InventoryService } from './inventory.service';
 import { InventoryItem } from '../../core/models/inventory.model';
 import { Sop } from '../../core/models/sop.model';
 import { Recipe } from '../../core/models/recipe.model'; // Import Recipe
@@ -29,7 +29,7 @@ import { AppPageHeaderComponent } from '../../shared/components/ui/page-header/p
 import { AppToolbarComponent } from '../../shared/components/ui/toolbar/toolbar.component';
 import { A4DocumentPreviewComponent } from '../../shared/components/a4-document-preview/a4-document-preview.component';
 import { A4Document } from '../../shared/utils/a4-document';
-import { buildInventoryCountDocument, buildStockCardDocument } from './inventory-print-document';
+import { StockCardGapError, buildInventoryCountDocument, buildStockCardDocument } from './inventory-print-document';
 
 @Component({
   selector: 'app-inventory',
@@ -71,6 +71,7 @@ export class InventoryComponent implements OnInit, OnDestroy {
   async printStockCard(item: InventoryItem): Promise<void> {
     if (this.printLoading()) return;
     this.printLoading.set(true);
+    let hasGap = false;
     try {
       const [before] = await this.inventoryService.getItemsByIdsFresh([item.id]);
       if (!before) throw new Error('Không tìm thấy vật tư hiện tại.');
@@ -78,8 +79,27 @@ export class InventoryComponent implements OnInit, OnDestroy {
       const [after] = await this.inventoryService.getItemsByIdsFresh([item.id]);
       if (!after || after.stock !== before.stock || JSON.stringify(after.lastUpdated) !== JSON.stringify(before.lastUpdated)) throw new Error('Dữ liệu kho vừa thay đổi. Vui lòng tải lại thẻ kho.');
       this.printDocument.set(buildStockCardDocument(after, history));
-    } catch (error) { this.toast.show(error instanceof Error ? error.message : 'Không tải đủ lịch sử kho.', 'error'); }
+    } catch (error) {
+      hasGap = error instanceof StockCardGapError && this.auth.isManager();
+      if (!hasGap) this.toast.show(error instanceof Error ? error.message : 'Không tải đủ lịch sử kho.', 'error');
+    }
     finally { this.printLoading.set(false); }
+    if (hasGap) await this.offerStockCheckpoint(item);
+  }
+  private async offerStockCheckpoint(item: InventoryItem): Promise<void> {
+    if (!await this.confirmationService.confirm({
+      title: 'Thẻ kho chưa đối soát được',
+      message: `Lịch sử của “${item.name}” không khớp với tồn hiện tại nên chưa in được. Tạo mốc đối soát với số tồn đang ghi trên hệ thống? Số tồn và lịch sử cũ giữ nguyên; thẻ kho sẽ in từ mốc này trở đi. Hãy kiểm kê thực tế trước khi tạo mốc.`,
+      confirmText: 'Tạo mốc đối soát',
+    })) return;
+    this.printLoading.set(true);
+    try {
+      await this.inventoryService.createStockCheckpoint(item.id);
+      this.toast.show('Đã tạo mốc đối soát. Bạn có thể in thẻ kho.', 'success');
+    } catch (error) {
+      console.error('[Inventory] Không thể tạo mốc đối soát:', error);
+      this.toast.show('Không thể tạo mốc đối soát. Vui lòng thử lại.', 'error');
+    } finally { this.printLoading.set(false); }
   }
   state = inject(StateService);
   inventoryService = inject(InventoryService);
@@ -418,6 +438,8 @@ export class InventoryComponent implements OnInit, OnDestroy {
       } catch (e: any) {
           if (e.code === 'resource-exhausted') {
              this.toast.show('Lỗi: Hết dung lượng lưu trữ (Quota).', 'error');
+          } else if (e?.message === INVENTORY_STOCK_CHANGED) {
+             this.toast.show('Tồn kho vừa thay đổi trong lúc bạn sửa. Đóng và mở lại form để lấy số mới rồi lưu lại.', 'warning');
           } else {
              console.error('[Inventory] Không thể lưu kho:', e);
              this.toast.show('Không thể lưu thay đổi. Vui lòng thử lại.', 'error');

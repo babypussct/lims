@@ -2876,6 +2876,7 @@ test('the real SOP reassignment service recalculates both batches and atomically
     fb, auth, activityEvents, calculator: new CalculatorService(), recipes: { getAllRecipes: async () => [] },
     targetService: { getAllGroups: async () => [] },
     state: { sops: () => [sop, targetSop], inventoryMap: () => inventory, safetyConfig: () => undefined,
+      getCurrentUserName: () => users.approver.displayName,
       publishInventoryChanges: (rows: any[]) => changes.push(...rows), publishRequestChanges: (rows: any[]) => changes.push(...rows) }
   }) as SopReassignmentService;
   const preview = await service.preview(id, targetSop.id, ['M1']);
@@ -2901,6 +2902,8 @@ test('the real SOP reassignment service recalculates both batches and atomically
   assert.equal(source.items[0].amount, 8);
   assert.equal(target.items[0].amount, 6);
   assert.equal((await getDoc(doc(db, `artifacts/${APP_ID}/inventory/split-solvent`))).data()?.stock, 96);
+  const stockCard = (await getDocs(collection(db, `artifacts/${APP_ID}/inventory/split-solvent/history`))).docs.map(row => row.data());
+  assert.deepEqual(stockCard.map(row => [row.actionType, row.amountChange, row.stockAfter, row.requestId]), [['SOP_DEDUCT', -4, 96, id]]);
   const stats = (await getDoc(doc(db, `artifacts/${APP_ID}/monthly_stats/2026-10`))).data()!['2026-10-04'];
   assert.equal(stats.totalSamples, 3);
   assert.equal(stats.totalBatches, 2);

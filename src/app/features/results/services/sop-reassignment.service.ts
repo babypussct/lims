@@ -6,7 +6,6 @@ import {
   FieldPath,
   getDoc,
   getDocs,
-  increment,
   limit,
   query,
   runTransaction,
@@ -17,6 +16,7 @@ import { ActivityEventService } from '../../../core/services/activity-event.serv
 import { CalculatorService } from '../../../core/services/calculator.service';
 import { FirebaseService } from '../../../core/services/firebase.service';
 import { StateService } from '../../../core/services/state.service';
+import { readStockSnapshots, stageWorkflowStockChanges } from '../../../core/services/stock-ledger';
 import { Request } from '../../../core/models/request.model';
 import { AnalysisResultDraft } from '../../../core/models/analysis-result.model';
 import { CalculatedItem, Sop } from '../../../core/models/sop.model';
@@ -154,7 +154,6 @@ export class SopReassignmentService {
       ? doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'daily_checklists', sourceRequest.analysisDate)
       : null;
     const inventoryIds = Object.keys(inventoryDelta);
-    const inventoryRefs = inventoryIds.map(id => doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'inventory', id));
     const actor = this.auth.currentUser();
     const newInputs = sanitizeForFirebase(preview.formInputs);
     const updatedProjection: Request = {
@@ -192,7 +191,7 @@ export class SopReassignmentService {
       lastSopSplitRequestId: targetRef.id, resultStatusReason: 'sop_split_source'
     } : null;
     let retainedDraft: AnalysisResultDraft | null = null;
-    const committedStocks: Record<string, number> = {};
+    let committedStocks: Record<string, number> = {};
     const captureEnabled = this.qcArchiveFlags?.captureEnabled?.() === true;
     const captureMutationId = captureEnabled ? createMutationId(isPartial ? 'sop-split' : 'sop-reassign') : '';
     const captureAt = captureEnabled ? new Date().toISOString() : '';
@@ -221,7 +220,7 @@ export class SopReassignmentService {
       }
 
       const detailSnap = await transaction.get(detailRef);
-      const inventorySnaps = await Promise.all(inventoryRefs.map(ref => transaction.get(ref)));
+      const stockSnapshots = await readStockSnapshots(transaction, this.fb.db, this.fb.APP_ID, inventoryIds);
       const statsSnap = await transaction.get(statsRef);
       const dailySnap = dailyRef ? await transaction.get(dailyRef) : null;
       if (isPartial) {
@@ -242,14 +241,12 @@ export class SopReassignmentService {
         }
       }
 
-      inventorySnaps.forEach((snap, index) => {
-        const itemId = inventoryIds[index];
+      stockSnapshots.forEach((snap, itemId) => {
         if (!snap.exists()) throw new Error(`Vật tư "${itemId}" không còn tồn tại trong kho.`);
         const nextStock = Number(snap.data()['stock'] || 0) + inventoryDelta[itemId];
         if (!Number.isFinite(nextStock) || nextStock < -0.000001) {
           throw new Error(`Kho không đủ "${snap.data()['name'] || itemId}" sau khi chuyển SOP.`);
         }
-        committedStocks[itemId] = nextStock;
       });
 
       const sourceSplitUpdate = remainingProjection ? (() => {
@@ -342,11 +339,12 @@ export class SopReassignmentService {
         });
       })() : [];
 
-      inventoryRefs.forEach((ref, index) => transaction.update(ref, {
-        stock: increment(inventoryDelta[inventoryIds[index]]),
-        lastSopReassignmentRequestId: requestId,
-        lastUpdated: serverTimestamp()
-      }));
+      committedStocks = stageWorkflowStockChanges(transaction, stockSnapshots, inventoryDelta, {
+        requestId,
+        reference: `Chuyển SOP: ${sourceRequest.sopName} → ${preview.targetSop.name} (phiếu ${isPartial ? `${requestId} → ${targetRef.id}` : requestId})`,
+        user: this.state.getCurrentUserName(),
+        marker: { lastSopReassignmentRequestId: requestId }
+      });
 
       if (remainingProjection && sourceSplitUpdate && targetCreatePayload) {
         transaction.update(requestRef, sourceSplitUpdate);
