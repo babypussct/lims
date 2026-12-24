@@ -261,3 +261,27 @@ test('restoring an authenticated session retries the route, while logout and Aud
   assert.equal(c.logData(), null);
   assert.equal(c.tracePrintDocument(), null);
 });
+
+test('an old QR of a revoked batch shows its current public status, and never looks valid when that is unknown', async () => {
+  const event = { id: 'approval', action: 'APPROVE_REQUEST', module: 'REQUEST', requestId: 'batch', publicTraceable: true, timestamp: 1 };
+  for (const status of ['approved', 'pending', 'rejected', 'offline']) {
+    const { c, user, reads } = harness();
+    user.set(null); c.currentScope = c.viewerScope();
+    c.data.readDocument = async (ref: { path: string }) => {
+      reads.push(ref.path);
+      if (ref.path.endsWith('/public_traceability/batch')) {
+        if (status === 'offline') throw new Error('offline');
+        return { id: 'batch', exists: () => true, data: () => ({ logId: 'approval', status }) };
+      }
+      return null;
+    };
+    c.generateQr = async () => {};
+    c.handleLogData({ ...event });
+    await new Promise(resolve => setTimeout(resolve, 10));
+    if (status === 'offline') {
+      assert.equal(c.logData(), null);
+      assert.match(c.errorMsg(), /Chưa kiểm tra được trạng thái/);
+    } else assert.equal(c.logData().status, status);
+    assert.equal(reads.some(path => /\/(requests|print_jobs)\//.test(path)), false, 'no internal record is read');
+  }
+});

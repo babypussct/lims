@@ -395,11 +395,13 @@ Nếu có lỗi — Quay về thế hệ hợp lệ hoặc luồng đọc cũ th
 
 ### M15 · Yêu cầu và duyệt mẻ
 
-- [ ] Kiểm tra ensureApprovedRequestsListener và lịch sử theo khoảng ngày. Không dùng tên trùng làm bằng chứng quyền sở hữu. Thử phản hồi đến muộn sau khi đổi bộ lọc.
-- [ ] Tách danh sách chờ, công việc đang khóa, nháp cá nhân và lịch sử đã duyệt.
-- [ ] Ưu tiên UID, chỉ dùng tra tên cũ cho bản ghi cần tương thích. Hợp nhất kết quả theo ID, giữ thứ tự con trỏ ổn định.
-- [ ] Xác nhận quyền, khóa và trạng thái trước duyệt hoặc thu hồi, làm mới đúng hàng và thống kê liên quan.
-- [ ] Kiểm thử — Quyền cũ, tên trùng, nháp, chuyển trạng thái và phân trang không thiếu hoặc trùng mẻ.
+- [x] Kiểm tra ensureApprovedRequestsListener và lịch sử theo khoảng ngày. Không dùng tên trùng làm bằng chứng quyền sở hữu. Thử phản hồi đến muộn sau khi đổi bộ lọc.
+- [x] Tách danh sách chờ, công việc đang khóa, nháp cá nhân và lịch sử đã duyệt.
+- [x] Ưu tiên UID, chỉ dùng tra tên cũ cho bản ghi cần tương thích. Hợp nhất kết quả theo ID, giữ thứ tự con trỏ ổn định.
+- [x] Xác nhận quyền, khóa và trạng thái trước duyệt hoặc thu hồi, làm mới đúng hàng và thống kê liên quan.
+- [x] Kiểm thử — Quyền cũ, tên trùng, nháp, chuyển trạng thái và phân trang không thiếu hoặc trùng mẻ.
+
+**M15 · Kiểm tra cục bộ** — Danh sách yêu cầu nhận chủ sở hữu theo UID, tên chỉ dùng cho bản ghi cũ chưa có UID. Từ chối yêu cầu luôn đọc lại trạng thái trong giao dịch. Trước đây màn hình cũ có thể từ chối một mẻ vừa được duyệt mà không hoàn kho. Duyệt và thu hồi đã kiểm tra lại quyền, khóa và trạng thái từ trước. Phân trang lịch sử giữ con trỏ, loại ID trùng và bỏ phản hồi muộn. [Emulator tồn kho](../src/app/core/services/stock-ledger.emulator.test.ts) có thêm ca từ chối mẻ đã duyệt.
 
 Nếu có lỗi — Khôi phục truy vấn cũ, đối chiếu mẻ bị khóa và nháp chưa lưu.
 
@@ -407,10 +409,12 @@ Nếu có lỗi — Khôi phục truy vấn cũ, đối chiếu mẻ bị khóa 
 
 ### M14 · Smart Batch & phiếu làm việc
 
-- [ ] Gom ID duy nhất trước khi tải phiếu làm việc, giữ ánh xạ từng mẫu với nền và mẻ con.
-- [ ] Dùng lại dữ liệu mẻ, log và bản truy xuất trong cùng lần mở. Không gom mẫu chỉ theo tên.
-- [ ] Xác minh lại phiên bản trước lưu, in hoặc hủy. Giữ nguyên định dạng worksheet và mô tả đã chụp.
-- [ ] Kiểm thử — Mẻ đơn, mẻ gộp, mẫu trùng mã khác nền, in lại và hủy không mất liên hệ.
+- [x] Gom ID duy nhất trước khi tải phiếu làm việc, giữ ánh xạ từng mẫu với nền và mẻ con.
+- [x] Dùng lại dữ liệu mẻ, log và bản truy xuất trong cùng lần mở. Không gom mẫu chỉ theo tên.
+- [x] Xác minh lại phiên bản trước lưu, in hoặc hủy. Giữ nguyên định dạng worksheet và mô tả đã chụp.
+- [x] Kiểm thử — Mẻ đơn, mẻ gộp, mẫu trùng mã khác nền, in lại và hủy không mất liên hệ.
+
+**M14 · Kiểm tra cục bộ** — Tải phiếu đã gom ID duy nhất, giữ thứ tự chọn, dùng lại bản chụp trong phiên và đối chiếu mã mẻ. Gỡ mẻ gộp nay luôn đọc lại danh sách mẻ con trong giao dịch, kể cả khi tắt cờ QC. Mẻ con thêm sau khi mở màn hình vẫn được trả liên kết, thao tác lặp bị từ chối. Smart Batch không còn âm thầm bỏ mẫu trùng mã, trùng chỉ tiêu nhưng khác nền: mẫu thứ hai hiện ở danh sách chưa phân bổ. Kiểm thử với quy tắc Firestore thật và [bộ lập kế hoạch](../src/app/features/batch/smart-batch-planner.test.ts).
 
 Nếu có lỗi — Bỏ cache mẻ và nạp lại liên kết từ nguồn chính, giữ nháp.
 
@@ -418,10 +422,12 @@ Nếu có lỗi — Bỏ cache mẻ và nạp lại liên kết từ nguồn ch�
 
 ### M16 · Checklist hằng ngày
 
-- [ ] Đọc bản tổng hợp đúng ngày và kiểm tra phạm vi đầy đủ trước khi dùng.
-- [ ] Gộp yêu cầu theo ngày, chỉ chạy nhánh dữ liệu cũ khi cần. Giữ con trỏ qua các trang và phân biệt lỗi với ngày trống.
-- [ ] Khi chuyển ngày hoặc hủy mẻ, cập nhật cả ngày cũ và ngày mới.
-- [ ] Kiểm thử — Ngày rỗng, ngày có hơn một trang, đổi ngày phân tích, thiếu kết nối hiển thị đúng trạng thái.
+- [x] Đọc bản tổng hợp đúng ngày và kiểm tra phạm vi đầy đủ trước khi dùng.
+- [x] Gộp yêu cầu theo ngày, chỉ chạy nhánh dữ liệu cũ khi cần. Giữ con trỏ qua các trang và phân biệt lỗi với ngày trống.
+- [x] Khi chuyển ngày hoặc hủy mẻ, cập nhật cả ngày cũ và ngày mới.
+- [x] Kiểm thử — Ngày rỗng, ngày có hơn một trang, đổi ngày phân tích, thiếu kết nối hiển thị đúng trạng thái.
+
+**M16 · Kiểm tra cục bộ** — Bộ nhớ theo ngày gắn với tài khoản, đổi tài khoản thì bỏ kết quả đang tải. Dữ liệu ngoại tuyến không được giữ như dữ liệu mới. [Emulator](../scripts/gd5-emulator.ts) thử 230 mẻ cũ qua ba trang, ngày trống, hai người mở cùng ngày, đổi ngày phân tích, xóa và đổi tài khoản.
 
 Nếu có lỗi — Dùng truy vấn theo ngày trực tiếp, giữ thay đổi chưa xác nhận.
 
@@ -429,11 +435,13 @@ Nếu có lỗi — Dùng truy vấn theo ngày trực tiếp, giữ thay đổi
 
 ### M17 · Nhập và xem kết quả
 
-- [ ] Hàm hiện đã trả về thao tác hủy cả hai listener. Kiểm tra nơi gọi có hủy khi đổi mẻ, xử lý một đầu bị lỗi hoặc đến muộn và trường hợp hợp lệ chưa có detail. Không tạo listener thứ ba.
-- [ ] Tách danh sách kết quả khỏi nội dung chi tiết. Dùng chung cặp listener meta và detail theo đúng mẻ.
-- [ ] Chỉ ghép hai phần thuộc cùng phiên bản hợp lệ, hủy đăng ký khi rời mẻ và chặn phản hồi đến muộn.
-- [ ] Giữ giao dịch lưu, khóa, thu hồi và kiểm tra quan hệ mẻ con. Không cho cache ghi đè kết quả mới.
-- [ ] Kiểm thử — Hai người mở cùng mẻ, xung đột, mẻ gộp, thu hồi, chuyển SOP, không mất dữ liệu.
+- [x] Hàm hiện đã trả về thao tác hủy cả hai listener. Kiểm tra nơi gọi có hủy khi đổi mẻ, xử lý một đầu bị lỗi hoặc đến muộn và trường hợp hợp lệ chưa có detail. Không tạo listener thứ ba.
+- [x] Tách danh sách kết quả khỏi nội dung chi tiết. Dùng chung cặp listener meta và detail theo đúng mẻ.
+- [x] Chỉ ghép hai phần thuộc cùng phiên bản hợp lệ, hủy đăng ký khi rời mẻ và chặn phản hồi đến muộn.
+- [x] Giữ giao dịch lưu, khóa, thu hồi và kiểm tra quan hệ mẻ con. Không cho cache ghi đè kết quả mới.
+- [x] Kiểm thử — Hai người mở cùng mẻ, xung đột, mẻ gộp, thu hồi, chuyển SOP, không mất dữ liệu.
+
+**M17 · Kiểm tra cục bộ** — Thông tin mẻ và chi tiết kết quả chỉ hiện khi đã có đủ cặp, một nguồn lỗi thì dừng cả hai và báo lỗi. Rời mẻ thì không còn cập nhật muộn. Lịch sử của mẻ khác không còn hiện nhầm. [Emulator](../scripts/gd5-emulator.ts) lưu năm phiên bản liên tiếp từ máy khác, không thấy cặp lẫn phiên bản.
 
 Nếu có lỗi — Dừng ghép dữ liệu mới, tải lại cặp chính thức và yêu cầu xử lý xung đột nếu có.
 
@@ -441,10 +449,12 @@ Nếu có lỗi — Dừng ghép dữ liệu mới, tải lại cặp chính th�
 
 ### M19 · Tra cứu kết quả
 
-- [ ] Giữ con trỏ gắn với bộ lọc và quyền, hợp nhất các trường ngày, loại ID trùng trước khi đọc chi tiết.
-- [ ] Chỉ lấy thông tin mẻ con cần cho trang. Không tải toàn lịch sử để trả một trang, giữ giới hạn API hiện tại.
-- [ ] Kiểm tra lại trạng thái công bố và phiên bản trước khi xem PDF. Chưa chuyển chỉ mục sang Drive trong đợt đầu.
-- [ ] Kiểm thử — Phân trang ba trường ngày, tên mẫu trùng, phiên bản bị thay thế và thu hồi giữa hai trang.
+- [x] Giữ con trỏ gắn với bộ lọc và quyền, hợp nhất các trường ngày, loại ID trùng trước khi đọc chi tiết.
+- [x] Chỉ lấy thông tin mẻ con cần cho trang. Không tải toàn lịch sử để trả một trang, giữ giới hạn API hiện tại.
+- [x] Kiểm tra lại trạng thái công bố và phiên bản trước khi xem PDF. Chưa chuyển chỉ mục sang Drive trong đợt đầu.
+- [x] Kiểm thử — Phân trang ba trường ngày, tên mẫu trùng, phiên bản bị thay thế và thu hồi giữa hai trang.
+
+**M19 · Kiểm tra cục bộ** — Đối chiếu mã, không cần đổi luồng đọc. Con trỏ gắn với người dùng và bộ lọc, giới hạn đọc và kiểm tra lại trạng thái đã có sẵn. [Emulator](../api/_lib/result-explorer.emulator.test.ts) bổ sung ca thu hồi giữa hai trang: trang sau không còn mẻ đã thu hồi, dòng đã liệt kê ở trang trước không mở được nữa.
 
 Nếu có lỗi — Giữ đường truy vấn Firestore hiện hành và khởi tạo lại con trỏ khi bộ lọc đổi.
 
@@ -452,10 +462,14 @@ Nếu có lỗi — Giữ đường truy vấn Firestore hiện hành và khởi
 
 ### M21 · Truy xuất và phiếu giao nhận
 
-- [ ] Tách truy xuất công khai khỏi phiếu nội bộ, giữ đúng tập trường đã duyệt.
-- [ ] Dùng lại dữ liệu công bố cùng phiên bản, tra print_jobs và logs đúng mẻ, phân trang lịch sử.
-- [ ] Kiểm tra thu hồi khi mở QR, in hoặc xem lại. Không lấy phiên bản cũ làm dự phòng cho phiếu bị thu hồi.
+- [x] Tách truy xuất công khai khỏi phiếu nội bộ, giữ đúng tập trường đã duyệt.
+- [x] Dùng lại dữ liệu công bố cùng phiên bản, tra print_jobs và logs đúng mẻ, phân trang lịch sử.
+- [x] Kiểm tra thu hồi khi mở QR, in hoặc xem lại. Không lấy phiên bản cũ làm dự phòng cho phiếu bị thu hồi.
 - [ ] Kiểm thử — QR cũ, thu hồi, mẫu con, phiếu giao nhận trên điện thoại không lộ thông tin nội bộ.
+
+**M21 · Kiểm tra cục bộ** — QR cũ trỏ tới nhật ký duyệt nay đối chiếu trạng thái công khai hiện tại. Mẻ đã thu hồi không còn hiện như đang hợp lệ. Không kiểm tra được trạng thái thì báo lỗi, không hiện bản cũ. Người chưa đăng nhập không đọc tài liệu nội bộ nào. Nhật ký của phiếu tải theo trang 100 và dừng khi rời phiếu. [Kiểm thử](../src/app/features/traceability/standard-traceability.test.ts) gồm mẻ hợp lệ, thu hồi, từ chối và mất mạng.
+
+**Còn mở** — Mục 4 cần quét QR và mở phiếu giao nhận trên điện thoại thật.
 
 Nếu có lỗi — Vô hiệu bản công bố lỗi, kiểm tra nguồn chính thức trước khi hiển thị lại.
 
@@ -463,10 +477,14 @@ Nếu có lỗi — Vô hiệu bản công bố lỗi, kiểm tra nguồn chính
 
 ### M25 · Nhãn và mã vạch
 
-- [ ] Tách dữ liệu dùng chung của đợt in khỏi phần riêng của từng nhãn.
-- [ ] Dùng chung tác vụ tạo mã vạch theo nội dung và thông số, loại cache sai phiên bản.
-- [ ] Giữ thứ tự, số bản, kích thước và liên kết mẫu khi in lại.
+- [x] Tách dữ liệu dùng chung của đợt in khỏi phần riêng của từng nhãn.
+- [x] Dùng chung tác vụ tạo mã vạch theo nội dung và thông số, loại cache sai phiên bản.
+- [x] Giữ thứ tự, số bản, kích thước và liên kết mẫu khi in lại.
 - [ ] Kiểm thử — In nhiều bản không truy vấn lại theo từng nhãn, quét đúng mã và đúng phiên bản.
+
+**M25 · Kiểm tra cục bộ** — Mỗi đợt in chụp thông số một lần. Ảnh mã lưu theo nội dung và đúng thông số lúc vẽ, nên đổi cỡ hoặc loại mã giữa chừng không lẫn ảnh. Mã không tạo được thì dừng in và báo lỗi, trước đây nhãn in ra thiếu mã. Tải thư viện lỗi thì lần sau thử lại được. [Kiểm thử](../src/app/shared/utils/label-code-images.test.ts): 50 bản cùng nhãn chỉ vẽ một lần.
+
+**Còn mở** — Mục 4 cần in thử và quét nhãn bằng máy thật.
 
 Nếu có lỗi — Xóa bộ đệm hình và dựng lại nhãn theo dữ liệu gốc, không tự gửi lệnh in.
 
@@ -474,10 +492,12 @@ Nếu có lỗi — Xóa bộ đệm hình và dựng lại nhãn theo dữ li�
 
 ### M22 · Lịch trực, đổi ca và đánh giá
 
-- [ ] Giới hạn listener theo khoảng ngày và người đang xem. Dừng nguồn cũ khi đổi tháng hoặc vai trò.
-- [ ] Tái dùng danh sách nhân sự đúng phạm vi, tách quyền đọc đánh giá khỏi lịch chung.
-- [ ] Giữ kiểm tra trạng thái hiện hành khi đổi ca, chỉ làm mới lịch liên quan. Không đưa đánh giá lên Sheets.
-- [ ] Kiểm thử — Đổi tháng, đổi ca đồng thời, nhân sự ngừng hoạt động và quyền đọc đánh giá.
+- [x] Giới hạn listener theo khoảng ngày và người đang xem. Dừng nguồn cũ khi đổi tháng hoặc vai trò.
+- [x] Tái dùng danh sách nhân sự đúng phạm vi, tách quyền đọc đánh giá khỏi lịch chung.
+- [x] Giữ kiểm tra trạng thái hiện hành khi đổi ca, chỉ làm mới lịch liên quan. Không đưa đánh giá lên Sheets.
+- [x] Kiểm thử — Đổi tháng, đổi ca đồng thời, nhân sự ngừng hoạt động và quyền đọc đánh giá.
+
+**M22 · Kiểm tra cục bộ** — Sửa lỗi duyệt đổi ca hai chiều: giao dịch ghi ca thứ nhất trước khi đọc ca thứ hai nên Firestore luôn từ chối. Duyệt nay kiểm tra lại người nhận ca còn hoạt động. Danh sách đổi ca của quản lý giới hạn 200 yêu cầu mới nhất, màn hình hiển thị tối đa 20. Mất quyền quản lý thì danh sách được xóa ngay. Nguồn dữ liệu bị ngắt sẽ mở lại ở lần xem sau. Đánh giá AI vẫn ở nguồn riêng, mọi tài khoản đăng nhập đọc được như quy tắc hiện hành. [Emulator](../scripts/gd5-emulator.ts) thử đổi tháng, hai quản lý duyệt cùng lúc, ca đã thay đổi, nhân sự ngừng hoạt động và đổi vai trò.
 
 Nếu có lỗi — Nạp lại lịch gốc và xác nhận trạng thái yêu cầu trước khi xử lý tiếp.
 
@@ -485,16 +505,18 @@ Nếu có lỗi — Nạp lại lịch gốc và xác nhận trạng thái yêu 
 
 ### M23 · Thông báo, hoạt động, nhật ký
 
-- [ ] Phân biệt thông báo cá nhân, theo vai trò và toàn đơn vị. Chỉ lấy nhóm người nhận cần thiết.
-- [ ] Gộp truy vấn người và quyền trong từng lần xử lý, giữ kiểm tra quyền của từng người. Khử trùng theo sự kiện và người nhận.
-- [ ] Dừng listener dư, phân trang nhật ký. Giữ cron hiện tại, không thêm GAS gửi lại hoặc xóa log.
-- [ ] Kiểm thử — Đúng người, số chưa đọc, admin, đổi quyền, retry không gửi lại, truy xuất log vẫn đủ.
+- [x] Phân biệt thông báo cá nhân, theo vai trò và toàn đơn vị. Chỉ lấy nhóm người nhận cần thiết.
+- [x] Gộp truy vấn người và quyền trong từng lần xử lý, giữ kiểm tra quyền của từng người. Khử trùng theo sự kiện và người nhận.
+- [x] Dừng listener dư, phân trang nhật ký. Giữ cron hiện tại, không thêm GAS gửi lại hoặc xóa log.
+- [x] Kiểm thử — Đúng người, số chưa đọc, admin, đổi quyền, retry không gửi lại, truy xuất log vẫn đủ.
+
+**M23 · Kiểm tra cục bộ** — Tài khoản đã ẩn danh không còn nằm trong nhóm nhận. Người nhận theo quyền tại thời điểm phát, thông báo cũ được giữ. Gửi lại cùng sự kiện không tạo thêm bản nào. Nhật ký ngừng do lỗi sẽ mở lại ở lần xem sau, tra theo ngày vẫn phân trang 500. Giữ nguyên cron và thời hạn lưu. [Emulator](../scripts/notification-workflow.emulator.test.ts) thử toàn đơn vị, quản trị, theo quyền, cá nhân, đổi quyền và gửi lại.
 
 Nếu có lỗi — Quay về chọn người nhận cũ, bảo toàn trạng thái đã gửi và tạm dừng phát lại khi chưa rõ kết quả.
 
 Đối chiếu mã nguồn · api/notifications.ts:221 api/notifications.ts:455 src/app/core/services/activity-feed.service.ts:151 src/app/core/services/notification.service.ts:139 src/app/core/services/audit-log.service.ts:64 api/notifications-retention.ts:44
 
-- [ ] Chốt giai đoạn — Các quan hệ giữa mẻ, mẫu, kết quả, phiên bản, phiếu và nhật ký được giữ nguyên cả khi thu hồi hoặc đổi quyền.
+- [ ] Chốt giai đoạn — Các quan hệ giữa mẻ, mẫu, kết quả, phiên bản, phiếu và nhật ký được giữ nguyên cả khi thu hồi hoặc đổi quyền. (Chờ hai mục cần thiết bị thật ở M21 và M25.)
 
 ## Giai đoạn 6 · Kiểm thử tích hợp và phát hành từng phần
 

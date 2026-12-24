@@ -68,6 +68,17 @@ test('Result Explorer reads paginated completed requests and scoped history with
     } while (cursor);
     assert.deepEqual(all, expected.sort().reverse());
 
+    // Withdrawn between two pages: page 2 leaves it out, and the already listed row can no longer be opened.
+    const paging = (next?: string) => listBatches(req({ from: '2026-10-01', to: '2026-10-03', limit: '25', ...(next ? { cursor: next } : {}) }), session);
+    const pageOne = await paging();
+    const [listed, upcoming] = [expected[0], expected[30]];
+    assert.equal(pageOne.items[0].requestId, listed);
+    await Promise.all([listed, upcoming].map(id => requests.doc(id).update({ status: 'approved' })));
+    const pageTwo = await paging(pageOne.nextCursor!);
+    assert.deepEqual(pageTwo.items.map(item => item.requestId), expected.filter(id => id !== upcoming).slice(25, 25 + pageTwo.items.length));
+    await assert.rejects(batchDetail(session, listed), { status: 404 });
+    await Promise.all([listed, upcoming].map(id => requests.doc(id).update({ status: 'completed' })));
+
     // result_view-only session (canViewUnfinished unset/false) is denied for unfinished scope
     await assert.rejects(listBatches(req({ from: '2026-10-01', to: '2026-10-03', scope: 'unfinished' }), session), { status: 403 });
     await assert.rejects(batchDetail(session, 'reopened', 'approved'), { status: 403 });

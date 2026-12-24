@@ -52,6 +52,7 @@ import { canEditWorksheet } from '../../shared/utils/batch-worksheet';
 import { RequestDateBasis, requestDateKey } from '../../shared/utils/request-history-page';
 
 const REQUEST_NOT_APPROVED = 'REQUEST_NOT_APPROVED';
+const REQUEST_NOT_PENDING = 'Yêu cầu đã thay đổi trạng thái. Vui lòng tải lại danh sách.';
 
 export interface DirectBatchPlanItem {
   sop: Sop;
@@ -2839,42 +2840,46 @@ export class StateService implements OnDestroy {
     try {
       const reqRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'requests', req.id);
       const rejectPatch = { status: 'rejected', rejectedAt: serverTimestamp(), lastUpdated: serverTimestamp() };
-      if (this.qcSpikeArchiveFlags?.captureEnabled?.() === true) {
-        const mutationId = createMutationId('reject');
-        const capturedAt = new Date().toISOString();
-        const actorUid = this.auth.currentUser()?.uid || '';
-        await runTransaction(this.fb.db, async transaction => {
-          const detailRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'results_details', req.id);
-          const [metaSnap, detailSnap] = await Promise.all([transaction.get(reqRef), transaction.get(detailRef)]);
-          if (!metaSnap.exists()) return;
-          const staged = await prepareQcSpikeCaptureInTransaction(this.fb.db, transaction, {
-            appId: this.fb.APP_ID,
-            actorUid,
-            mutationId,
-            capturedAt,
-            changes: [{
-              requestId: req.id,
-              before: pairFromTransactionSnapshots(req.id, metaSnap, detailSnap),
-              after: pairFromVerifiedData(
-                req.id,
-                applyDocMutation(metaSnap.data(), rejectPatch, 'update'),
-                detailSnap.exists() ? detailSnap.data() : null,
-              ),
-            }],
-          });
-          transaction.update(reqRef, rejectPatch);
-          applyQcSpikeCaptureInTransaction(this.fb.db, transaction, this.fb.APP_ID, staged);
-        });
-      } else {
-        await updateDoc(reqRef, rejectPatch);
-      }
+      const captureEnabled = this.qcSpikeArchiveFlags?.captureEnabled?.() === true;
+      const mutationId = captureEnabled ? createMutationId('reject') : '';
+      const capturedAt = new Date().toISOString();
+      const actorUid = this.auth.currentUser()?.uid || '';
+      await runTransaction(this.fb.db, async transaction => {
+        const detailRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'results_details', req.id);
+        const [metaSnap, detailSnap] = await Promise.all([
+          transaction.get(reqRef), captureEnabled ? transaction.get(detailRef) : Promise.resolve(null),
+        ]);
+        // The list on screen may be stale. Rejecting a batch that someone has just
+        // approved would close it without returning the stock already deducted.
+        if (!metaSnap.exists() || metaSnap.data()['status'] !== 'pending') throw new Error(REQUEST_NOT_PENDING);
+        const staged = detailSnap ? await prepareQcSpikeCaptureInTransaction(this.fb.db, transaction, {
+          appId: this.fb.APP_ID,
+          actorUid,
+          mutationId,
+          capturedAt,
+          changes: [{
+            requestId: req.id,
+            before: pairFromTransactionSnapshots(req.id, metaSnap, detailSnap),
+            after: pairFromVerifiedData(
+              req.id,
+              applyDocMutation(metaSnap.data(), rejectPatch, 'update'),
+              detailSnap.exists() ? detailSnap.data() : null,
+            ),
+          }],
+        }) : [];
+        transaction.update(reqRef, rejectPatch);
+        applyQcSpikeCaptureInTransaction(this.fb.db, transaction, this.fb.APP_ID, staged);
+      });
       await this.dailyChecklistMaterializer.deleteEntryBestEffort(
         req.analysisDate,
         req.id,
         'rejectRequest'
       );
       this.toast.show('Đã từ chối', 'info');
-    } catch (e) { this.toast.show('Lỗi xử lý', 'error'); }
+    } catch (e) {
+      const stale = e instanceof Error && e.message === REQUEST_NOT_PENDING;
+      this.toast.show(stale ? REQUEST_NOT_PENDING : 'Lỗi xử lý', 'error');
+    }
   }
 
 }

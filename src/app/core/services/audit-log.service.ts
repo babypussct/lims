@@ -75,6 +75,8 @@ export class AuditLogService {
       this.loading.set(false);
       this.error.set(null);
     }, error => {
+      // Firestore ends a failed listener, so the next visit must start a new one.
+      this.unsubscribe = undefined;
       this.loading.set(false);
       this.error.set(error.message || 'Không thể tải nhật ký audit.');
       console.warn('[AuditLogService] listener failed:', error.message);

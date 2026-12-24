@@ -974,7 +974,7 @@ export class ResultEntryComponent implements OnInit, OnDestroy {
         const sampleTimer = setTimeout(() => this.announceSelectSample(this.focusedSampleCode()), 120);
         this.preflightJumpTimers.push(sampleTimer);
       }
-    });
+    }, () => this.isLoading.set(false));
 
     // Load Master Targets
     this.masterService.getAll().then(targets => {

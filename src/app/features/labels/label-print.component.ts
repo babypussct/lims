@@ -10,6 +10,7 @@ import { Subject } from 'rxjs';
 import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
 import { timestampToLocalDateKey } from '../../shared/utils/timestamp';
 import { AppButtonComponent, AppDatePickerComponent, AppPageHeaderComponent } from '../../shared/components/ui';
+import { LabelCodeImages, type LabelCodeSpec } from '../../shared/utils/label-code-images';
 import { loadQrCode } from '../../shared/utils/qr-code';
 
 type PrintMode = 'brother' | 'tomy_a4' | 'plain_a4';
@@ -92,10 +93,11 @@ export class LabelPrintComponent implements AfterViewInit, OnDestroy {
   private inputSubject = new Subject<string>();
   private barcodeLibLoader?: Promise<any>;
   private qrLibLoader?: Promise<any>;
-  private barcodeImageCache = new Map<string, string>();
-  private barcodeImagePending = new Map<string, Promise<string>>();
+  private readonly codeImages = new LabelCodeImages(
+      (text, spec) => this.createBarcodeDataUrl(text, spec),
+      () => this.barcodeCacheVersion.update(version => version + 1),
+  );
   private barcodeCacheVersion = signal(0);
-  private readonly maxBarcodeCacheSize = 300;
   private readonly maxPreviewPages = 3;
   private readonly maxBrotherPreviewCells = 80;
   private readonly transparentPixel = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
@@ -669,91 +671,59 @@ export class LabelPrintComponent implements AfterViewInit, OnDestroy {
       this.barcodeCacheVersion();
       if (!text || this.displayFormat() === 'text') return '';
 
-      const key = this.getBarcodeCacheKey(text);
-      const cached = this.barcodeImageCache.get(key);
+      const spec = this.codeSpec();
+      const cached = this.codeImages.cached(text, spec);
       if (cached) return cached;
 
-      void this.getBarcodeDataUrl(text).catch(e => {
+      void this.codeImages.load(text, spec).catch(e => {
           console.error('Barcode preview error:', e);
       });
 
       return this.transparentPixel;
   }
 
-  private getBarcodeCacheKey(text: string): string {
-      return [
-          text,
-          this.displayFormat(),
-          this.barcodeWidth(),
-          this.barcodeHeight(),
-          this.gs1Domain(),
-          this.gs1Gtin()
-      ].join('|');
+  private codeSpec(): LabelCodeSpec {
+      return {
+          format: this.displayFormat(),
+          width: this.barcodeWidth(),
+          height: this.barcodeHeight(),
+          gs1Domain: this.gs1Domain(),
+          gs1Gtin: this.gs1Gtin(),
+      };
   }
 
-  private isQrFormat(format = this.displayFormat()): boolean {
+  private isQrFormat(format: string): boolean {
       return format === 'qrcode' || format === 'qrcode_text' || format === 'qrcode_hybrid';
   }
 
-  private getQrPayload(text: string, format = this.displayFormat()): string {
-      if (format !== 'qrcode_hybrid') return text;
+  private getQrPayload(text: string, spec: LabelCodeSpec): string {
+      if (spec.format !== 'qrcode_hybrid') return text;
 
-      const domain = this.gs1Domain().replace(/\/$/, '');
-      const gtin = this.gs1Gtin();
+      const domain = spec.gs1Domain.replace(/\/$/, '');
       // We use the text as LIMS ID. We don't have lot/expiry here easily,
       // but we can construct the basic URL.
-      return `${domain}/01/${gtin}?240=${encodeURIComponent(text)}`;
+      return `${domain}/01/${spec.gs1Gtin}?240=${encodeURIComponent(text)}`;
   }
 
-  private async loadBarcodeLib(): Promise<any> {
-      this.barcodeLibLoader ??= import('jsbarcode').then(module => module.default || module);
-      return this.barcodeLibLoader;
+  // A failed download is forgotten so the next attempt can load the library again.
+  private loadBarcodeLib(): Promise<any> {
+      return this.barcodeLibLoader ??= import('jsbarcode').then(module => module.default || module)
+          .catch(error => { this.barcodeLibLoader = undefined; throw error; });
   }
 
-  private async loadQrLib(): Promise<any> {
-      this.qrLibLoader ??= loadQrCode();
-      return this.qrLibLoader;
+  private loadQrLib(): Promise<any> {
+      return this.qrLibLoader ??= loadQrCode()
+          .catch(error => { this.qrLibLoader = undefined; throw error; });
   }
 
-  private async getBarcodeDataUrl(text: string): Promise<string> {
-      if (!text || this.displayFormat() === 'text') return '';
-
-      const key = this.getBarcodeCacheKey(text);
-      const cached = this.barcodeImageCache.get(key);
-      if (cached) return cached;
-
-      const pending = this.barcodeImagePending.get(key);
-      if (pending) return pending;
-
-      const promise = this.createBarcodeDataUrl(text)
-          .then(dataUrl => {
-              if (dataUrl) {
-                  this.barcodeImageCache.set(key, dataUrl);
-                  if (this.barcodeImageCache.size > this.maxBarcodeCacheSize) {
-                      const oldestKey = this.barcodeImageCache.keys().next().value;
-                      if (oldestKey) this.barcodeImageCache.delete(oldestKey);
-                  }
-                  this.barcodeCacheVersion.update(version => version + 1);
-              }
-              return dataUrl;
-          })
-          .finally(() => {
-              this.barcodeImagePending.delete(key);
-          });
-
-      this.barcodeImagePending.set(key, promise);
-      return promise;
-  }
-
-  private async createBarcodeDataUrl(text: string): Promise<string> {
-      const format = this.displayFormat();
-      if (this.isQrFormat(format)) {
+  private async createBarcodeDataUrl(text: string, spec: LabelCodeSpec): Promise<string> {
+      if (this.isQrFormat(spec.format)) {
           try {
               const QRCode = await this.loadQrLib();
-              const qrcode = QRCode.create(this.getQrPayload(text, format), { errorCorrectionLevel: 'M' });
+              const qrcode = QRCode.create(this.getQrPayload(text, spec), { errorCorrectionLevel: 'M' });
               const canvas = document.createElement('canvas');
               const size = qrcode.modules.size;
-              const scale = Math.max(1, Math.floor(this.barcodeWidth() * 2)); // Use barcodeWidth as scale factor
+              const scale = Math.max(1, Math.floor(spec.width * 2)); // Use barcodeWidth as scale factor
               const margin = 2;
               const actualSize = size + margin * 2;
               canvas.width = actualSize * scale;
@@ -786,8 +756,8 @@ export class LabelPrintComponent implements AfterViewInit, OnDestroy {
           const canvas = document.createElement('canvas');
           JsBarcode(canvas, text, {
               format: "CODE128",
-              width: this.barcodeWidth(),
-              height: this.barcodeHeight(),
+              width: spec.width,
+              height: spec.height,
               displayValue: false,
               margin: 0,
               background: "transparent"
@@ -835,6 +805,7 @@ export class LabelPrintComponent implements AfterViewInit, OnDestroy {
       this.printBusy.set(true);
       try {
       const pages = this.brotherPages();
+      const spec = this.codeSpec();
       if (pages.length === 0) return;
 
       const w = this.brotherWidth();
@@ -930,12 +901,12 @@ export class LabelPrintComponent implements AfterViewInit, OnDestroy {
               htmlContent += `<div class="cell"><div class="label-content">`;
               if (label) {
                   const safeLabel = this.escapeHtml(label);
-                  if (this.displayFormat() !== 'text') {
-                      const barcodeSrc = await this.getBarcodeDataUrl(label);
-                      htmlContent += `<img src="${barcodeSrc}" style="height: ${this.barcodeHeight()}px; max-width: 100%; object-fit: contain;" />`;
+                  if (spec.format !== 'text') {
+                      const barcodeSrc = await this.codeImages.load(label, spec);
+                      htmlContent += `<img src="${barcodeSrc}" style="height: ${spec.height}px; max-width: 100%; object-fit: contain;" />`;
                   }
-                  if (this.displayFormat() !== 'barcode' && this.displayFormat() !== 'qrcode') {
-                      htmlContent += `<div class="label-text" style="${(this.displayFormat() === 'barcode_text' || this.displayFormat() === 'qrcode_text' || this.displayFormat() === 'qrcode_hybrid') ? 'margin-top: 2px;' : ''}">${safeLabel}</div>`;
+                  if (spec.format !== 'barcode' && spec.format !== 'qrcode') {
+                      htmlContent += `<div class="label-text" style="${(spec.format === 'barcode_text' || spec.format === 'qrcode_text' || spec.format === 'qrcode_hybrid') ? 'margin-top: 2px;' : ''}">${safeLabel}</div>`;
                   }
               }
               htmlContent += `</div></div>`;
@@ -959,6 +930,7 @@ export class LabelPrintComponent implements AfterViewInit, OnDestroy {
       const error = labelSheetError({width:dims.cellW,height:dims.cellH,cols:dims.cols,rows:dims.rows,left:this.marginLeft(),top:this.marginTop(),gapX:this.gapX(),gapY:this.gapY()});
       if (error) { this.toast.show(error, 'error'); return; }
       const pages = this.pages();
+      const spec = this.codeSpec();
       const validPages = pages.filter(p => p.cells.some(c => !c.isEmpty) || p.pageIndex === 0);
       
       if (this.rawInputCount() === 0 && this.skippedCells() === 0) return;
@@ -1063,12 +1035,12 @@ export class LabelPrintComponent implements AfterViewInit, OnDestroy {
                       `;
                       if (label) {
                           const safeLabel = this.escapeHtml(label);
-                          if (this.displayFormat() !== 'text') {
-                              const barcodeSrc = await this.getBarcodeDataUrl(label);
-                              htmlContent += `<img src="${barcodeSrc}" style="height: ${this.barcodeHeight()}px; max-width: 100%; object-fit: contain;" />`;
+                          if (spec.format !== 'text') {
+                              const barcodeSrc = await this.codeImages.load(label, spec);
+                              htmlContent += `<img src="${barcodeSrc}" style="height: ${spec.height}px; max-width: 100%; object-fit: contain;" />`;
                           }
-                          if (this.displayFormat() !== 'barcode' && this.displayFormat() !== 'qrcode') {
-                              htmlContent += `<span class="text" style="${(this.displayFormat() === 'barcode_text' || this.displayFormat() === 'qrcode_text' || this.displayFormat() === 'qrcode_hybrid') ? 'margin-top: 2px;' : ''}">${safeLabel}</span>`;
+                          if (spec.format !== 'barcode' && spec.format !== 'qrcode') {
+                              htmlContent += `<span class="text" style="${(spec.format === 'barcode_text' || spec.format === 'qrcode_text' || spec.format === 'qrcode_hybrid') ? 'margin-top: 2px;' : ''}">${safeLabel}</span>`;
                           }
                       }
                       htmlContent += `</div></div>`;

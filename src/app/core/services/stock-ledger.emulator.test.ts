@@ -150,6 +150,20 @@ test('a second revoke from a stale screen never returns stock twice', async () =
   }
 });
 
+test('rejecting from a stale screen cannot close a batch that was just approved', async () => {
+  const { state, toasts } = stateFor(approver);
+  const stale = await pendingRequest([{ name: 'chem', amount: 1 }]);
+  assert.ok(await state.approveRequest(stale), toasts.join(' | '));
+  await state.rejectRequest(stale);
+  assert.equal((await requestRow()).status, 'approved');
+  assert.match(toasts.at(-1)!, /đã thay đổi trạng thái/);
+  await assertStockCard('chem', 9, ['SOP_DEDUCT']);
+
+  await state.rejectRequest(await pendingRequest([{ name: 'chem', amount: 1 }], 'R2'));
+  assert.equal((await requestRow('R2')).status, 'rejected', toasts.join(' | '));
+  await assertStockCard('chem', 9, ['SOP_DEDUCT']);
+});
+
 test('revoke returns what the batch holds now, not what the screen showed', async () => {
   const { state } = stateFor(approver);
   await state.approveRequest(await pendingRequest([{ name: 'chem', amount: 4 }]));

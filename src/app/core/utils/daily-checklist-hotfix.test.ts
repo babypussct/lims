@@ -118,3 +118,16 @@ test('projection failure is isolated and does not propagate to the source workfl
     console.error = originalError;
   }
 });
+
+test('an offline copy is never kept, and another account starts from an empty cache', () => {
+  const cache = new DailyChecklistResultCache(300_000);
+  cache.setIfCurrent('2026-08-07', { requests: [], source: 'cache', materialized: false }, cache.generation('2026-08-07'));
+  assert.equal(cache.get('2026-08-07'), undefined);
+
+  cache.setIfCurrent('2026-08-07', { requests: [request('r', '2026-08-07')], source: 'server', materialized: true }, 0);
+  const pending = cache.generation('2026-08-08');
+  cache.clear(['2026-08-08']);
+  assert.equal(cache.get('2026-08-07'), undefined);
+  cache.setIfCurrent('2026-08-08', { requests: [], source: 'server', materialized: true }, pending);
+  assert.equal(cache.get('2026-08-08'), undefined, 'a load of the previous account is not stored');
+});

@@ -947,11 +947,12 @@ export class ResultListComponent implements OnInit, OnDestroy {
     
     try {
       const hist = await this.resultService.getHistory(run.id);
-      this.selectedRequestHistoryList.set(hist || []);
+      // Another batch may have been opened while this history was loading.
+      if (this.selectedRequestForReport()?.id === run.id) this.selectedRequestHistoryList.set(hist || []);
     } catch (e) {
       console.error('Error fetching report history:', e);
     } finally {
-      this.isLoadingHistory.set(false);
+      if (this.selectedRequestForReport()?.id === run.id) this.isLoadingHistory.set(false);
     }
   }
 

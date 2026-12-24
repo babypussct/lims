@@ -72,6 +72,7 @@ export class DutyScheduleService {
   private staffUnsubscribe?: Unsubscribe;
   private scheduleUnsubscribe?: Unsubscribe;
   private rangeKey = '';
+  private accountsUid = '';
 
   ensureStaffListener(): void {
     if (this.staffUnsubscribe) return;
@@ -98,6 +99,8 @@ export class DutyScheduleService {
         this.error.set(null);
       },
       error => {
+        // Firestore ends a failed listener, so the next visit must start a new one.
+        this.staffUnsubscribe = undefined;
         this.loadingStaff.set(false);
         this.error.set(error.message || 'Không thể tải danh sách nhân sự trực.');
       },
@@ -149,6 +152,8 @@ export class DutyScheduleService {
         this.error.set(null);
       },
       error => {
+        this.scheduleUnsubscribe = undefined;
+        this.rangeKey = '';
         this.loadingSchedules.set(false);
         this.error.set(error.message || 'Không thể tải lịch trực.');
       },
@@ -171,6 +176,8 @@ export class DutyScheduleService {
   }
 
   async loadAccounts(forceRefresh = false): Promise<UserProfile[]> {
+    const uid = this.auth.currentUser()?.uid || '';
+    if (uid !== this.accountsUid) this.accounts.set([]);
     if (!forceRefresh && this.accounts().length > 0) return this.accounts();
     this.loadingAccounts.set(true);
     try {
@@ -178,6 +185,8 @@ export class DutyScheduleService {
       const sorted = [...users].sort((a, b) =>
         (a.displayName || a.email).localeCompare(b.displayName || b.email, 'vi'),
       );
+      if (uid !== (this.auth.currentUser()?.uid || '')) throw new Error('Phiên truy cập đã thay đổi.');
+      this.accountsUid = uid;
       this.accounts.set(sorted);
       return sorted;
     } finally {

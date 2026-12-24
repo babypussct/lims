@@ -61,6 +61,11 @@ function cleanObject(value: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined));
 }
 
+/** Anonymized accounts keep their profile but can no longer read anything. */
+function isReachableUser(userDoc: { data(): DocumentData }): boolean {
+  return userDoc.data()?.['accountAnonymizedAt'] == null;
+}
+
 function sameStringArray(left: string[], right: string[]): boolean {
   return left.length === right.length && left.every((value, index) => value === right[index]);
 }
@@ -217,10 +222,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     let dispatchAction = '';
 
     const loadRecipientDirectory = async () => {
-      const [users, roles] = await Promise.all([
+      const [allUsers, roles] = await Promise.all([
         usersCollection.get(),
         db.collection(`artifacts/${appId}/roles_config`).get()
       ]);
+      const users = { docs: allUsers.docs.filter(isReachableUser) };
       loadedUsersMap = new Map(users.docs.map(userDoc => [userDoc.id, userDoc.data() || {}]));
       const permissionsByRole = new Map<string, string[]>(roles.docs.map(roleDoc => {
         const data = roleDoc.data() || {};
@@ -469,7 +475,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         loadedUsersMap = new Map();
         const matchingUids: string[] = [];
 
-        for (const userDoc of users.docs) {
+        for (const userDoc of users.docs.filter(isReachableUser)) {
           const userData = userDoc.data() || {};
           loadedUsersMap.set(userDoc.id, userData);
 

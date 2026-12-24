@@ -101,6 +101,28 @@ describe('smart-batch-planner shared core', () => {
     assert.deepEqual(autoBatch.tags, ['Đã tối ưu tự động']);
   });
 
+  it('keeps one sample code with two matrices in the batch of its own matrix', () => {
+    const fish = makeSop('sop-fish', 'SOP Thủy sản', ['Metal'], { matrixTags: ['thuy-san'] });
+    const water = makeSop('sop-water', 'SOP Nước', ['Nitrat'], { matrixTags: ['nuoc'] });
+    const context: SmartBatchPlanningContext = {
+      sops: [fish, water],
+      availableTargets: [{ id: 'metal', name: 'Metal' }, { id: 'nitrat', name: 'Nitrat' }],
+      inventoryCache: {}, recipeCache: {}, safetyConfig: { defaultMargin: 0 } as any, calculator: createMockCalculator()
+    };
+    const block = (id: string, matrixType: string, target: string) => ({ id, name: id, samples: ['M01'], matrixType, selectedTargets: new Set([target]) });
+    const result = runTargetCentricPlanner([block('b1', 'thuy-san', 'metal'), block('b2', 'nuoc', 'nitrat')], context);
+    assert.deepEqual(result.batches.map(b => b.sop.id).sort(), ['sop-fish', 'sop-water']);
+    assert.equal(result.unmappedTasks.length, 0);
+
+    const crossed = runTargetCentricPlanner([block('b1', 'thuy-san', 'nitrat'), block('b2', 'nuoc', 'metal')], context);
+    assert.equal(crossed.batches.length, 0);
+    assert.equal(crossed.unmappedTasks.length, 2);
+
+    const same = runTargetCentricPlanner([block('b1', 'thuy-san', 'metal'), block('b2', 'nuoc', 'metal')], context);
+    assert.equal(same.batches.length, 1);
+    assert.deepEqual(same.unmappedTasks.map(task => task.matrixType), ['nuoc'], 'the second matrix is reported, not dropped');
+  });
+
   it('leaves incompatible matrix targets in unmappedTasks', () => {
     const sopFishOnly = makeSop('sop-fish', 'SOP Thủy sản', ['HeavyMetal'], {
       matrixTags: ['thuy-san']

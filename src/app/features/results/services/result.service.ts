@@ -32,6 +32,7 @@ import {
 import { QcSpikeArchiveFlagsService } from '../../quality-control/archive/qc-spike-archive-flags.service';
 import { ReadPathFlagsService } from '../../../core/services/read-path-flags.service';
 import { nextFreeVersion, scannedHistory, targetedHistory, type PublicationHistoryReader } from './publication-history';
+import { joinSnapshots, type Listen } from './joined-snapshots';
 import {
   applyDocMutation,
   applyQcSpikeCaptureInTransaction,
@@ -139,7 +140,6 @@ export class ResultService {
         return false;
       }
 
-      const childIds: string[] = data['childRequestIds'] || [];
       const childUnlinkPatch = {
         parentMasterId: deleteField(),
         lastUpdated: serverTimestamp()
@@ -149,77 +149,64 @@ export class ResultService {
         status: 'REJECTED',
         lastUpdated: serverTimestamp()
       };
-      if (this.qcArchiveFlags?.captureEnabled?.() === true) {
-        const mutationId = createMutationId('delete-master');
-        const capturedAt = new Date().toISOString();
-        const actorUid = this.auth.currentUser()?.uid || '';
-        await runTransaction(this.fb.db, async transaction => {
-          const [freshMasterSnap, freshMasterDetailSnap] = await Promise.all([
-            transaction.get(metaRef),
-            transaction.get(detailRef),
-          ]);
-          if (!freshMasterSnap.exists()) throw new Error('Mẻ gộp không tồn tại');
-          const freshMaster = freshMasterSnap.data();
-          if (!this.assertWriteAllowed({ id: masterId, ...freshMaster }, 'delete_master', freshMaster['status'])) {
-            throw new Error('Không đủ quyền xóa mẻ gộp.');
-          }
-          const freshChildIds: string[] = freshMaster['childRequestIds'] || [];
-          const childEntries = await Promise.all(freshChildIds.map(async childId => {
-            const cRef = this.getDocRef(childId);
-            const cDetailRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'results_details', childId);
-            const [cMetaSnap, cDetailSnap] = await Promise.all([transaction.get(cRef), transaction.get(cDetailRef)]);
-            return { childId, cRef, cMetaSnap, cDetailSnap };
-          }));
-          const changes: TransactionCaptureInput[] = [{
-            requestId: masterId,
-            before: pairFromTransactionSnapshots(masterId, freshMasterSnap, freshMasterDetailSnap),
-            after: pairFromVerifiedData(
-              masterId,
-              applyDocMutation(freshMaster, masterDeletePatch, 'update'),
-              null,
-            ),
-          }];
-          for (const child of childEntries) {
-            if (!child.cMetaSnap.exists()) continue;
-            changes.push({
-              requestId: child.childId,
-              before: pairFromTransactionSnapshots(child.childId, child.cMetaSnap, child.cDetailSnap),
-              after: pairFromVerifiedData(
-                child.childId,
-                applyDocMutation(child.cMetaSnap.data(), childUnlinkPatch, 'update'),
-                child.cDetailSnap.exists() ? child.cDetailSnap.data() : null,
-              ),
-            });
-          }
-          const stagedCapture = await prepareQcSpikeCaptureInTransaction(this.fb.db, transaction, {
-            appId: this.fb.APP_ID,
-            actorUid,
-            mutationId,
-            capturedAt,
-            changes,
-          });
-          for (const child of childEntries) {
-            if (child.cMetaSnap.exists()) transaction.update(child.cRef, childUnlinkPatch);
-          }
-          transaction.update(metaRef, masterDeletePatch);
-          transaction.delete(detailRef);
-          applyQcSpikeCaptureInTransaction(this.fb.db, transaction, this.fb.APP_ID, stagedCapture);
-        });
-      } else {
-        const batch = writeBatch(this.fb.db);
-
-        // Xóa reference parentMasterId trên các mẻ con
-        for (const childId of childIds) {
-          const childRef = this.getDocRef(childId);
-          batch.update(childRef, childUnlinkPatch);
+      // Always re-read the group: its children may have changed since this screen loaded.
+      const captureQc = this.qcArchiveFlags?.captureEnabled?.() === true;
+      const mutationId = createMutationId('delete-master');
+      const capturedAt = new Date().toISOString();
+      const actorUid = this.auth.currentUser()?.uid || '';
+      await runTransaction(this.fb.db, async transaction => {
+        const [freshMasterSnap, freshMasterDetailSnap] = await Promise.all([
+          transaction.get(metaRef),
+          transaction.get(detailRef),
+        ]);
+        const freshMaster = freshMasterSnap.data();
+        if (!freshMaster || freshMaster['_isDeleted'] === true) throw new Error('Mẻ gộp không tồn tại');
+        if (!this.assertWriteAllowed({ id: masterId, ...freshMaster }, 'delete_master', freshMaster['status'])) {
+          throw new Error('Không đủ quyền xóa mẻ gộp.');
         }
+        const freshChildIds: string[] = freshMaster['childRequestIds'] || [];
+        const childEntries = await Promise.all(freshChildIds.map(async childId => {
+          const cRef = this.getDocRef(childId);
+          const cDetailRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'results_details', childId);
+          const [cMetaSnap, cDetailSnap] = await Promise.all([transaction.get(cRef), transaction.get(cDetailRef)]);
+          return { childId, cRef, cMetaSnap, cDetailSnap };
+        }));
+        const changes: TransactionCaptureInput[] = [{
+          requestId: masterId,
+          before: pairFromTransactionSnapshots(masterId, freshMasterSnap, freshMasterDetailSnap),
+          after: pairFromVerifiedData(
+            masterId,
+            applyDocMutation(freshMaster, masterDeletePatch, 'update'),
+            null,
+          ),
+        }];
+        for (const child of childEntries) {
+          if (!child.cMetaSnap.exists()) continue;
+          changes.push({
+            requestId: child.childId,
+            before: pairFromTransactionSnapshots(child.childId, child.cMetaSnap, child.cDetailSnap),
+            after: pairFromVerifiedData(
+              child.childId,
+              applyDocMutation(child.cMetaSnap.data(), childUnlinkPatch, 'update'),
+              child.cDetailSnap.exists() ? child.cDetailSnap.data() : null,
+            ),
+          });
+        }
+        const stagedCapture = captureQc ? await prepareQcSpikeCaptureInTransaction(this.fb.db, transaction, {
+          appId: this.fb.APP_ID,
+          actorUid,
+          mutationId,
+          capturedAt,
+          changes,
+        }) : null;
+        for (const child of childEntries) {
+          if (child.cMetaSnap.exists()) transaction.update(child.cRef, childUnlinkPatch);
+        }
+        transaction.update(metaRef, masterDeletePatch);
+        transaction.delete(detailRef);
+        if (stagedCapture) applyQcSpikeCaptureInTransaction(this.fb.db, transaction, this.fb.APP_ID, stagedCapture);
+      });
 
-        // Xóa document của mẻ gộp (dùng soft-delete để tương thích với DeltaSync)
-        batch.update(metaRef, masterDeletePatch);
-        batch.delete(detailRef);
-
-        await batch.commit();
-      }
 
       await this.logActivity(
         'DELETE_VIRTUAL_MASTER',
@@ -330,19 +317,15 @@ export class ResultService {
   /**
    * Đăng ký lắng nghe thay đổi thời gian thực của mẻ chạy (Request document)
    */
-  subscribeToDraft(requestId: string, callback: (draft: AnalysisResultDraft | null, run: any | null) => void) {
+  subscribeToDraft(
+    requestId: string,
+    callback: (draft: AnalysisResultDraft | null, run: any | null) => void,
+    onError?: () => void,
+  ): () => void {
     const metaRef = this.getDocRef(requestId);
     const detailRef = doc(this.fb.db, 'artifacts', this.fb.APP_ID, 'results_details', requestId);
     
-    let lastMeta: any = null;
-    let lastDetail: any = null;
-    let metaLoaded = false;
-    let detailLoaded = false;
-    
-    const emitMerged = () => {
-      if (!metaLoaded || !detailLoaded) {
-        return;
-      }
+    const emitMerged = (lastMeta: any, lastDetail: any) => {
       if (!lastMeta) {
         callback(null, null);
         return;
@@ -404,34 +387,15 @@ export class ResultService {
       callback(mergedDraft, { id: requestId, ...lastMeta });
     };
     
-    const unsubMeta = onSnapshot(metaRef, (docSnap) => {
-      metaLoaded = true;
-      if (docSnap.exists()) {
-        lastMeta = docSnap.data();
-      } else {
-        lastMeta = null;
+    const listen = (ref: DocumentReference): Listen<DocumentData> => (next, fail) =>
+      onSnapshot(ref, snapshot => next(snapshot.data() ?? null), fail);
+    return joinSnapshots(listen(metaRef), listen(detailRef), emitMerged, error => {
+      console.error('Error listening to batch results:', error);
+      if (this.auth.currentUser()) {
+        this.toast.show('Mẻ này không còn được cập nhật tự động. Hãy tải lại trang trước khi tiếp tục.', 'error');
       }
-      emitMerged();
-    }, (error) => {
-      console.error('Error listening to metadata changes:', error);
+      onError?.();
     });
-    
-    const unsubDetail = onSnapshot(detailRef, (docSnap) => {
-      detailLoaded = true;
-      if (docSnap.exists()) {
-        lastDetail = docSnap.data();
-      } else {
-        lastDetail = null;
-      }
-      emitMerged();
-    }, (error) => {
-      console.error('Error listening to details changes:', error);
-    });
-    
-    return () => {
-      unsubMeta();
-      unsubDetail();
-    };
   }
 
   /**
