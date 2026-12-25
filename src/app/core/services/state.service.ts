@@ -18,6 +18,7 @@ import { buildScopedDeltaKey, DeltaSyncService, DeltaSyncConfig } from './delta-
 import { StatsService } from './stats.service';
 import { StockItemMissingError, readStockSnapshots, stageWorkflowStockChanges, sumStockDeltas } from './stock-ledger';
 import { FirestoreReadMonitor } from './firestore-read-monitor.service';
+import { loadRequestsInDateRange } from './approved-request-range';
 import { DailyChecklistMaterializerService } from './daily-checklist-materializer.service';
 
 // Import Models
@@ -329,7 +330,7 @@ export class StateService implements OnDestroy {
     protectedAdmin: boolean;
   }>>(new Map());
 
-  systemVersion = signal<string>('v26.12.25-b01');
+  systemVersion = signal<string>('v26.12.25-b02');
   maintenanceMode = signal<boolean>(false);
   maintenanceMessage = signal<string>('Hệ thống đang được bảo trì. Vui lòng quay lại sau ít phút.');
   maintenanceScheduledTime = signal<string | null>(null);
@@ -835,9 +836,10 @@ export class StateService implements OnDestroy {
   /**
    * Load exactly the requested date window in bounded Firestore pages.
    *
-   * The UI date semantics are analysisDate -> approvedAt -> timestamp. Three
-   * single-field range queries cover all persisted shapes; the result is
-   * merged by id and still filtered by the caller's existing date logic.
+   * The UI date semantics are analysisDate -> approvedAt -> timestamp. Dated
+   * requests are read once by analysisDate; only windows that still hold older
+   * undated requests are read by the other two fields. The result is merged by
+   * id and still filtered by the caller's existing date logic.
    * This replaces the old all-time listener without silently treating the
    * latest N requests as complete history.
    */
@@ -872,22 +874,24 @@ export class StateService implements OnDestroy {
     const cacheRevision = this.approvedHistoryCacheRevision;
     const load = (async (): Promise<ApprovedRequestsHistoryLoadResult> => {
       try {
-        const [analysisDateResult, approvedAtResult, timestampResult] = await Promise.all([
-          this.fetchApprovedRequestsByRange('analysisDate', range.start, range.end, initGeneration),
-          this.fetchApprovedRequestsByRange('approvedAt', range.start, range.end, initGeneration),
-          this.fetchApprovedRequestsByRange('timestamp', range.start, range.end, initGeneration)
-        ]);
+        const requestsPath = `artifacts/${this.fb.APP_ID}/requests`;
+        const loaded = await loadRequestsInDateRange({
+          source: collection(this.fb.db, requestsPath),
+          startDate: range.start,
+          endDate: range.end,
+          pageSize: this.APPROVED_REQUEST_HISTORY_PAGE_SIZE,
+          maxPages: this.APPROVED_REQUEST_HISTORY_MAX_PAGES,
+          isCurrent: () => initGeneration === this.initGeneration,
+          onRead: (operation, documents, fromCache) =>
+            this.readMonitor.record(operation, requestsPath, documents, { phase: 'history', fromCache })
+        });
 
         if (initGeneration !== this.initGeneration) {
-          return {
-            complete: false,
-            loaded: 0,
-            reads: analysisDateResult.reads + approvedAtResult.reads + timestampResult.reads
-          };
+          return { complete: false, loaded: 0, reads: loaded.reads };
         }
 
         const merged = new Map<string, Request>();
-        [...analysisDateResult.items, ...approvedAtResult.items, ...timestampResult.items].forEach(request => {
+        loaded.items.forEach(request => {
           if (this.isApprovedRequest(request)) merged.set(request.id, request);
         });
         merged.forEach((request, id) => this.approvedHistoryRequests.set(id, request));
@@ -895,9 +899,9 @@ export class StateService implements OnDestroy {
       this.approvedRequestsReady.set(true);
 
         const result = {
-          complete: analysisDateResult.complete && approvedAtResult.complete && timestampResult.complete,
+          complete: loaded.complete,
           loaded: merged.size,
-          reads: analysisDateResult.reads + approvedAtResult.reads + timestampResult.reads
+          reads: loaded.reads
         };
         if (result.complete && cacheRevision === this.approvedHistoryCacheRevision) {
           this.approvedHistoryRangeCache.set(key, { result, loadedAt: Date.now() });
@@ -1168,55 +1172,6 @@ export class StateService implements OnDestroy {
       return null;
     }
     return { start, end };
-  }
-
-  private async fetchApprovedRequestsByRange(
-    field: 'analysisDate' | 'approvedAt' | 'timestamp',
-    startDate: string,
-    endDate: string,
-    initGeneration: number
-  ): Promise<{ items: Request[]; complete: boolean; reads: number }> {
-    const requestsPath = `artifacts/${this.fb.APP_ID}/requests`;
-    const colRef = collection(this.fb.db, requestsPath);
-    const lowerBound = field === 'analysisDate'
-      ? startDate
-      : new Date(`${startDate}T00:00:00`);
-    const upperBound = field === 'analysisDate'
-      ? endDate
-      : new Date(`${endDate}T23:59:59.999`);
-    const items: Request[] = [];
-    let cursor: QueryDocumentSnapshot | null = null;
-    let reads = 0;
-
-    for (let page = 0; page < this.APPROVED_REQUEST_HISTORY_MAX_PAGES; page++) {
-      if (initGeneration !== this.initGeneration) {
-        return { items, complete: false, reads };
-      }
-
-      const constraints: QueryConstraint[] = [
-        where(field, '>=', lowerBound),
-        where(field, '<=', upperBound),
-        orderBy(field, 'desc'),
-        limit(this.APPROVED_REQUEST_HISTORY_PAGE_SIZE)
-      ];
-      const pageQuery: Query = cursor
-        ? query(colRef, ...constraints.slice(0, 3), startAfter(cursor), constraints[3])
-        : query(colRef, ...constraints);
-      const snap: QuerySnapshot = await getDocs(pageQuery);
-      reads += snap.size;
-      this.readMonitor.record('getDocs', requestsPath, snap.size, {
-        phase: 'history',
-        fromCache: snap.metadata.fromCache
-      });
-      snap.forEach(document => items.push({ id: document.id, ...document.data() } as Request));
-
-      if (snap.size < this.APPROVED_REQUEST_HISTORY_PAGE_SIZE) {
-        return { items, complete: true, reads };
-      }
-      cursor = snap.docs[snap.docs.length - 1];
-    }
-
-    return { items, complete: false, reads };
   }
 
   ensureUserInfoCacheListener(): void {

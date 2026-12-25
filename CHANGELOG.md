@@ -2,7 +2,26 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.25-b01
+## Phiên bản hiện tại: v26.12.25-b02
+
+### v26.12.25-b02
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Mở và xuất Báo cáo quản trị không còn tải trùng cùng một phiếu nhiều lần, giúp hệ thống ít bị hết lượt đọc trong ngày.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Lấy mẫu theo ngày ở màn hình In nhãn cũng dùng cách tải mới.
+- Phiếu cũ chưa có ngày phân tích vẫn được đưa vào báo cáo theo ngày duyệt hoặc ngày tạo như trước.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Không có thay đổi trong nhóm này.
 
 ### v26.12.25-b01
 

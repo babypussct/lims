@@ -307,6 +307,8 @@ Nếu có lỗi — Bỏ bản kết xuất lỗi và quay về lịch sử tr�
 
 **M05 · Kiểm tra cục bộ** — Emulator chia trang 2 dòng, loại yêu cầu ẩn và đã hoàn tác, kiểm tra phạm vi cá nhân sau quản trị. Kho hoạt động gồm AVAILABLE, IN_USE, DEPLETED, ACTIVE và loại bản ẩn. Chỉ lấy IN_PROGRESS cho đang mượn, kể cả mượn từ trước kỳ. Kỳ áp dụng cho lịch sử hoạt động. Chrome kiểm tra số 2 trên bảng, vùng in A4 và ô B9 của Excel. Bản in và Excel cùng hai người theo cùng thứ tự, loại yêu cầu bị từ chối và ẩn.
 
+**Bổ sung v26.12.25-b02** — Phiếu có đủ ba ngày trước đây bị đọc ba lần khi tải theo khoảng ngày. Nay mỗi phiếu đọc một lần theo `analysisDate`. Hai trường `approvedAt` và `timestamp` chỉ dùng cho khoảng còn phiếu thiếu ngày phân tích, tìm bằng truy vấn đếm. Cần hai chỉ mục `requests(approvedAt, analysisDate)` và `requests(timestamp, analysisDate)`, khi chỉ mục chưa sẵn sàng thì đọc như cũ. [Kiểm thử](../src/app/core/services/approved-request-range.emulator.test.ts). Chưa lưu sẵn dữ liệu các tháng đã qua.
+
 Nếu có lỗi — Bỏ bản tổng hợp, trở về bộ đọc báo cáo cũ và đánh dấu kết quả thiếu.
 
 Đối chiếu mã nguồn · src/app/features/dashboard/statistics.component.ts:936 src/app/core/services/state.service.ts:1444 src/app/core/services/state.service.ts:1528

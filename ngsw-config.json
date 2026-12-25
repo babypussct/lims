@@ -9,13 +9,12 @@
     "!/api/**"
   ],
   "appData": {
-    "version": "v26.12.25-b01",
-    "title": "Báo đúng nguyên nhân khi hệ thống hết hạn mức trong ngày",
+    "version": "v26.12.25-b02",
+    "title": "Báo cáo quản trị đọc ít dữ liệu hơn",
     "features": [
-      "Khi hệ thống hết hạn mức dữ liệu trong ngày, thông báo nêu rõ nguyên nhân và giờ dùng lại được, thay vì báo lỗi chung chung.",
-      "Trang Theo dõi QC Spike nói rõ lỗi do hết hạn mức hay do kết nối Google Drive.",
-      "Hết hạn mức không còn bị báo nhầm là hết phiên đăng nhập khi sao lưu hoặc xem tệp Google Drive.",
-      "Lưu cấu hình kho QC Spike lúc máy chủ không đọc được dữ liệu sẽ dừng lại, không làm tắt nhầm chức năng đang bật."
+      "Mở và xuất Báo cáo quản trị không còn tải trùng cùng một phiếu nhiều lần, giúp hệ thống ít bị hết lượt đọc trong ngày.",
+      "Lấy mẫu theo ngày ở màn hình In nhãn cũng dùng cách tải mới.",
+      "Phiếu cũ chưa có ngày phân tích vẫn được đưa vào báo cáo theo ngày duyệt hoặc ngày tạo như trước."
     ]
   },
   "assetGroups": [
