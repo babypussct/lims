@@ -3,7 +3,7 @@ const { dirname, join, resolve } = require('node:path');
 
 const ROOT = resolve(__dirname, '..');
 const PROJECT_ID = 'demo-lims-notification';
-const TEST_COMMAND = 'npx tsx --test scripts/notification-workflow.emulator.test.ts scripts/activity-http.emulator.test.ts src/app/core/services/gas-refactor-regression.emulator.test.ts src/app/core/services/audit-log-history.emulator.test.ts';
+const TEST_COMMAND = 'npx tsx --test scripts/notification-workflow.emulator.test.ts scripts/activity-http.emulator.test.ts src/app/core/services/gas-refactor-regression.emulator.test.ts src/app/core/services/audit-log-history.emulator.test.ts src/app/core/services/approved-request-range.emulator.test.ts';
 const FIREBASE_CLI_VERSION = '14.27.0';
 const NPX = process.platform === 'win32'
   ? {

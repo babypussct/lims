@@ -1,5 +1,20 @@
 [
   {
+    "version": "v26.12.25-b02",
+    "date": "25/12/2026",
+    "title": "Báo cáo quản trị đọc ít dữ liệu hơn",
+    "highlights": [
+      "Mở và xuất Báo cáo quản trị không còn tải trùng cùng một phiếu nhiều lần, giúp hệ thống ít bị hết lượt đọc trong ngày."
+    ],
+    "features": [],
+    "improvements": [
+      "Lấy mẫu theo ngày ở màn hình In nhãn cũng dùng cách tải mới.",
+      "Phiếu cũ chưa có ngày phân tích vẫn được đưa vào báo cáo theo ngày duyệt hoặc ngày tạo như trước."
+    ],
+    "fixes": [],
+    "releaseOrder": 26122500002
+  },
+  {
     "version": "v26.12.25-b01",
     "date": "25/12/2026",
     "title": "Báo đúng nguyên nhân khi hệ thống hết hạn mức trong ngày",
