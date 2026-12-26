@@ -2,7 +2,25 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.26-b02
+## Phiên bản hiện tại: v26.12.26-b03
+
+### v26.12.26-b03
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Trong Báo cáo, chuyển từ "Tháng này" sang "Quý này", "Năm nay" hoặc tất cả thời gian lấy nhật ký cũ từ bản chụp trên Google Drive, không còn đọc lại từng dòng từ Firestore.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Không có thay đổi trong nhóm này.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Báo cáo dài ngày không còn bỏ qua bản chụp khi trước đó đã mở một khoảng thời gian ngắn hơn.
 
 ### v26.12.26-b02
 

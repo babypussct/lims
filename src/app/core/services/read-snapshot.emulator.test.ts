@@ -208,6 +208,33 @@ test('a year-long report costs a handful of reads and equals the direct read exa
   assert.equal(archived.reads['print_jobs'], 1, 'only the job created after the snapshot');
 });
 
+test('widening an open month to the whole year takes the older months from the snapshot', async () => {
+  const { at, seed, refresh, browser } = lab();
+  await seed('users', { manager: { role: 'manager' } });
+  await seed('logs', logs(300));
+  await refresh('audit_logs');
+  await at('logs/log-3').update({ action: 'SUPERSEDED', lastUpdated: Timestamp.now() });
+  await seed('logs', { 'log-new': {
+    auditClass: 'BUSINESS', action: 'STOCK_IN', timestamp: Timestamp.fromDate(new Date(2026, 10, 20)), lastUpdated: Timestamp.now()
+  } });
+  const byId = (rows: { id: string }[]) => [...rows].sort((a, b) => a.id.localeCompare(b.id));
+  const openMonth = (tab: ReturnType<typeof browser>) => tab.audit.getLogsByDateRange(new Date(2026, 10, 1), new Date(2026, 10, 30));
+  const direct = byId(await browser('manager', false).audit.getLogsByDateRange(YEAR_START, YEAR_END));
+
+  const tab = browser();
+  assert.equal((await openMonth(tab)).length, 28);
+  const before = tab.reads['logs'];
+  const year = byId(await tab.audit.getLogsByDateRange(YEAR_START, YEAR_END));
+  assert.equal(year.length, 301);
+  assert.deepEqual(year, direct);
+  assert.ok(tab.reads['logs'] - before <= 4, `widening cost ${tab.reads['logs'] - before}`);
+
+  // Without a usable snapshot the missing months are still read directly.
+  const plain = browser('manager', false);
+  await openMonth(plain);
+  assert.deepEqual(byId(await plain.audit.getLogsByDateRange(YEAR_START, YEAR_END)), direct);
+});
+
 test('a deleted log or a failing snapshot falls back to the complete read', async () => {
   const { at, seed, refresh, store, browser } = lab();
   await seed('users', { manager: { role: 'manager' } });

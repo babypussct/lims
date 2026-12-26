@@ -1,11 +1,11 @@
 {
-  "title": "Thống kê và xuất Excel dùng bản chụp trên Drive",
+  "title": "Báo cáo cả năm dùng bản chụp trên Drive",
   "highlights": [
-    "Mở Thống kê và xuất Excel kho chuẩn lấy phần dữ liệu cũ từ bản chụp trên Google Drive riêng, không còn đọc lại cả kho từ Firestore."
+    "Trong Báo cáo, chuyển từ \"Tháng này\" sang \"Quý này\", \"Năm nay\" hoặc tất cả thời gian lấy nhật ký cũ từ bản chụp trên Google Drive, không còn đọc lại từng dòng từ Firestore."
   ],
   "features": [],
-  "improvements": [
-    "Bản chụp dữ liệu trên Google Drive đã được bật cho mọi người. Nếu không dùng được bản chụp, hệ thống tự đọc đầy đủ từ Firestore như trước."
-  ],
-  "fixes": []
+  "improvements": [],
+  "fixes": [
+    "Báo cáo dài ngày không còn bỏ qua bản chụp khi trước đó đã mở một khoảng thời gian ngắn hơn."
+  ]
 }

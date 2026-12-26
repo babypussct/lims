@@ -1,5 +1,19 @@
 [
   {
+    "version": "v26.12.26-b03",
+    "date": "26/12/2026",
+    "title": "Báo cáo cả năm dùng bản chụp trên Drive",
+    "highlights": [
+      "Trong Báo cáo, chuyển từ \"Tháng này\" sang \"Quý này\", \"Năm nay\" hoặc tất cả thời gian lấy nhật ký cũ từ bản chụp trên Google Drive, không còn đọc lại từng dòng từ Firestore."
+    ],
+    "features": [],
+    "improvements": [],
+    "fixes": [
+      "Báo cáo dài ngày không còn bỏ qua bản chụp khi trước đó đã mở một khoảng thời gian ngắn hơn."
+    ],
+    "releaseOrder": 26122600003
+  },
+  {
     "version": "v26.12.26-b02",
     "date": "26/12/2026",
     "title": "Thống kê và xuất Excel dùng bản chụp trên Drive",
