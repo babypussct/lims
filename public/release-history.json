@@ -1,5 +1,19 @@
 [
   {
+    "version": "v26.12.26-b02",
+    "date": "26/12/2026",
+    "title": "Thống kê và xuất Excel dùng bản chụp trên Drive",
+    "highlights": [
+      "Mở Thống kê và xuất Excel kho chuẩn lấy phần dữ liệu cũ từ bản chụp trên Google Drive riêng, không còn đọc lại cả kho từ Firestore."
+    ],
+    "features": [],
+    "improvements": [
+      "Bản chụp dữ liệu trên Google Drive đã được bật cho mọi người. Nếu không dùng được bản chụp, hệ thống tự đọc đầy đủ từ Firestore như trước."
+    ],
+    "fixes": [],
+    "releaseOrder": 26122600002
+  },
+  {
     "version": "v26.12.26-b01",
     "date": "26/12/2026",
     "title": "Giảm lượt đọc dữ liệu khi mở lại màn hình chuẩn",

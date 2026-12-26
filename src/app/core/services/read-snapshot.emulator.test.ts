@@ -13,6 +13,7 @@ import { FirebaseService } from './firebase.service';
 import { FirestoreReadMonitor } from './firestore-read-monitor.service';
 import { ReadPathFlagsService } from './read-path-flags.service';
 import { ReadSnapshotService } from './read-snapshot.service';
+import { StandardCacheService } from '../../features/standards/services/standard-cache.service';
 import { InMemoryQcArchiveBlobStore } from '../../../../api/_lib/qc-spike/storage';
 import { READ_SNAPSHOT_FLAG, handleReadSnapshot, refreshReadSnapshots, refreshSnapshot } from '../../../../api/_lib/read-snapshot';
 
@@ -271,4 +272,46 @@ test('the standards list opens from the snapshot, applies later changes and fall
   assert.deepEqual(view(seeded.rows), view(direct.rows));
   assert.ok(seeded.reads <= 3, `opened with ${seeded.reads} reads`);
   assert.ok(direct.reads >= 50);
+});
+
+test('statistics and export take the whole catalogue from the snapshot, or read it in full when it cannot be confirmed', async () => {
+  const { appId, at, seed, refresh, browser } = lab();
+  await seed('users', { manager: { role: 'manager' } });
+  await seed('reference_standards', {
+    ...standards(60), gone: { name: 'Đã xóa', status: 'DELETED', _isDeleted: true, lastUpdated: ago(50) }
+  });
+  await refresh('standards');
+  await at('reference_standards/std-1').update({ name: 'Mới nhất', lastUpdated: Timestamp.now() });
+  await at('reference_standards/std-2').update({ status: 'DELETED', _isDeleted: true, lastUpdated: Timestamp.now() });
+  await seed('reference_standards', { added: { name: 'Mới nhập', status: 'IN_USE', lastUpdated: Timestamp.now() } });
+
+  const read = async (enabled: boolean) => {
+    let reads = 0;
+    const cache = Object.create(StandardCacheService.prototype) as any;
+    Object.assign(cache, {
+      fb: { APP_ID: appId, db: clientDb }, auth: { getDeltaCacheScope: () => 'manager' }, cacheVersion: { update: () => {} },
+      readMonitor: { record: (_op: string, _path: string, count: number) => { reads += count; } },
+      readSnapshots: browser('manager', enabled).snapshots
+    });
+    const view = (rows: any[]) => rows.map(({ id, name, status }) => `${id}:${name}:${status}`).sort();
+    const active = view((await cache.loadCompleteActiveCatalogue()).items);
+    const activeReads = reads;
+    return { active, activeReads, all: view(await cache.fetchAllAndCache()), allReads: reads - activeReads };
+  };
+  const same = async () => {
+    const [snapshot, direct] = [await read(true), await read(false)];
+    assert.deepEqual([snapshot.active, snapshot.all], [direct.active, direct.all]);
+    return snapshot;
+  };
+
+  const confirmed = await same();
+  assert.equal(confirmed.active.length, 60);
+  assert.ok(confirmed.active.includes('std-1:Mới nhất:AVAILABLE'));
+  assert.ok(confirmed.activeReads <= 5 && confirmed.allReads <= 5, JSON.stringify([confirmed.activeReads, confirmed.allReads]));
+
+  await at('reference_standards/std-3').delete();
+  assert.ok((await same()).activeReads >= 59, 'a hard delete leaves no trace, so the count forces a full read');
+
+  await seed('reference_standards', { undated: { name: 'Không có ngày', status: 'AVAILABLE' }, undated2: { name: 'Không có ngày', status: 'AVAILABLE' } });
+  assert.ok((await same()).active.includes('undated:Không có ngày:AVAILABLE'));
 });
