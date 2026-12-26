@@ -9,11 +9,11 @@
     "!/api/**"
   ],
   "appData": {
-    "version": "v26.12.26-b02",
-    "title": "Thống kê và xuất Excel dùng bản chụp trên Drive",
+    "version": "v26.12.26-b03",
+    "title": "Báo cáo cả năm dùng bản chụp trên Drive",
     "features": [
-      "Mở Thống kê và xuất Excel kho chuẩn lấy phần dữ liệu cũ từ bản chụp trên Google Drive riêng, không còn đọc lại cả kho từ Firestore.",
-      "Bản chụp dữ liệu trên Google Drive đã được bật cho mọi người. Nếu không dùng được bản chụp, hệ thống tự đọc đầy đủ từ Firestore như trước."
+      "Trong Báo cáo, chuyển từ \"Tháng này\" sang \"Quý này\", \"Năm nay\" hoặc tất cả thời gian lấy nhật ký cũ từ bản chụp trên Google Drive, không còn đọc lại từng dòng từ Firestore.",
+      "Báo cáo dài ngày không còn bỏ qua bản chụp khi trước đó đã mở một khoảng thời gian ngắn hơn."
     ]
   },
   "assetGroups": [

@@ -153,6 +153,17 @@ export class AuditLogService {
       return [...rows.values()];
     }
 
+    // Reports open on the current month. Widening that to a year must not read
+    // every older month directly when the snapshot already holds them.
+    if (start < cached.start) {
+      const wideEnd = Math.max(end, cached.end);
+      const archived = await this.loadHistoryFromSnapshot(start, wideEnd);
+      if (archived) {
+        this.keepHistory({ scope, start, end: wideEnd, rows: archived }, false);
+        return [...archived.values()];
+      }
+    }
+
     const rows = new Map(cached.rows);
     let fromCache = false;
     const merge = async (from: number, to: number) => {
