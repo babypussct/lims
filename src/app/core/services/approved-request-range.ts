@@ -1,10 +1,11 @@
 import {
-  CollectionReference, Query, QueryDocumentSnapshot, QuerySnapshot,
+  CollectionReference, Query, QueryDocumentSnapshot, QuerySnapshot, Timestamp,
   getCountFromServer, getDocs, limit, orderBy, query, startAfter, where
 } from 'firebase/firestore';
 import { Request } from '../models/request.model';
 import { timestampToMillis } from '../../shared/utils/timestamp';
 import { FirestoreReadOperation } from './firestore-read-monitor.service';
+import type { ReadSnapshot } from './read-snapshot.service';
 
 /**
  * Every request saved today carries analysisDate, approvedAt and timestamp, so
@@ -19,6 +20,10 @@ const LAST_ANALYSIS_DATE = '2099-12-31';
 const MAX_REREAD_PER_WINDOW = 20;
 const MIN_WINDOW_MS = 24 * 60 * 60_000;
 const COUNTED_ENTRIES_PER_READ = 1000;
+/** Shorter periods are cheap to read directly; a download would only slow them down. */
+const SNAPSHOT_MIN_RANGE_MS = 45 * 24 * 60 * 60_000;
+/** `lastUpdated` and commit order can differ slightly; re-read a small overlap. */
+const SNAPSHOT_OVERLAP_MS = 5 * 60_000;
 
 type InstantField = 'approvedAt' | 'timestamp';
 interface Window { from: number; until: number }
@@ -31,6 +36,8 @@ export interface ApprovedRequestRangeOptions {
   pageSize: number;
   maxPages: number;
   isCurrent: () => boolean;
+  /** Archived copy of every request, or null when it cannot be used. */
+  loadSnapshot?: () => Promise<ReadSnapshot<Request> | null>;
   /** Replaceable so tests can reproduce an index that is still building. */
   countMatches?: (counted: Query) => Promise<number>;
   onRead: (operation: FirestoreReadOperation, documents: number, fromCache: boolean) => void;
@@ -132,6 +139,45 @@ export async function loadRequestsInDateRange(options: ApprovedRequestRangeOptio
     from: new Date(`${startDate}T00:00:00`).getTime(),
     until: new Date(lastDay.getFullYear(), lastDay.getMonth(), lastDay.getDate() + 1).getTime()
   };
+
+  /**
+   * The same requests taken from the archived copy plus everything changed
+   * since. Used only when Firestore confirms the total number of requests.
+   */
+  const readFromSnapshot = async (): Promise<Request[] | null> => {
+    if (!options.loadSnapshot || range.until - range.from < SNAPSHOT_MIN_RANGE_MS) return null;
+    try {
+      const snapshot = await options.loadSnapshot();
+      if (!snapshot || !isCurrent()) return null;
+      const changed = await getDocs(query(source,
+        where('lastUpdated', '>', Timestamp.fromMillis(snapshot.cursorMillis - SNAPSHOT_OVERLAP_MS)),
+        orderBy('lastUpdated', 'asc')));
+      reads += changed.size;
+      onRead('getDocs', changed.size, changed.metadata.fromCache);
+      if (changed.metadata.fromCache || !isCurrent()) return null;
+      const all = new Map(snapshot.items.map(request => [request.id, request]));
+      changed.forEach(row => all.set(row.id, { id: row.id, ...row.data() } as Request));
+      const expected = await count(source);
+      if (expected !== all.size) {
+        console.warn(`[ApprovedRequests] Bản chụp có ${all.size} phiếu, Firestore có ${expected}; đọc lại đầy đủ.`);
+        return null;
+      }
+      const inRange = (field: InstantField, request: Request) => {
+        const time = timestampToMillis(request[field]);
+        return time !== null && time >= range.from && time < range.until;
+      };
+      return [...all.values()].filter(request => hasAnalysisDate(request)
+        ? request.analysisDate! >= startDate && request.analysisDate! <= endDate
+        : inRange('approvedAt', request) || inRange('timestamp', request));
+    } catch (error) {
+      console.warn('[ApprovedRequests] Không dùng được bản chụp phiếu:', error instanceof Error ? error.message : error);
+      return null;
+    }
+  };
+
+  const archived = await readFromSnapshot();
+  if (archived) return { items: archived, complete: isCurrent(), reads };
+
   await Promise.all([
     readPages(query(source,
       where('analysisDate', '>=', startDate), where('analysisDate', '<=', endDate), orderBy('analysisDate', 'desc'))),

@@ -1,5 +1,19 @@
 [
   {
+    "version": "v26.12.26-b04",
+    "date": "26/12/2026",
+    "title": "Lịch sử phiếu trong báo cáo dài ngày dùng bản chụp trên Drive",
+    "highlights": [
+      "Báo cáo từ 45 ngày trở lên lấy danh sách phiếu cũ từ bản chụp trên Google Drive riêng, chỉ đọc thêm phiếu vừa thay đổi từ Firestore."
+    ],
+    "features": [],
+    "improvements": [
+      "Nếu bản chụp thiếu, lỗi hoặc không khớp số phiếu, báo cáo tự đọc đầy đủ từ Firestore như trước."
+    ],
+    "fixes": [],
+    "releaseOrder": 26122600004
+  },
+  {
     "version": "v26.12.26-b03",
     "date": "26/12/2026",
     "title": "Báo cáo cả năm dùng bản chụp trên Drive",

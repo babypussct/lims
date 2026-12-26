@@ -1,11 +1,11 @@
 {
-  "title": "Báo cáo cả năm dùng bản chụp trên Drive",
+  "title": "Lịch sử phiếu trong báo cáo dài ngày dùng bản chụp trên Drive",
   "highlights": [
-    "Trong Báo cáo, chuyển từ \"Tháng này\" sang \"Quý này\", \"Năm nay\" hoặc tất cả thời gian lấy nhật ký cũ từ bản chụp trên Google Drive, không còn đọc lại từng dòng từ Firestore."
+    "Báo cáo từ 45 ngày trở lên lấy danh sách phiếu cũ từ bản chụp trên Google Drive riêng, chỉ đọc thêm phiếu vừa thay đổi từ Firestore."
   ],
   "features": [],
-  "improvements": [],
-  "fixes": [
-    "Báo cáo dài ngày không còn bỏ qua bản chụp khi trước đó đã mở một khoảng thời gian ngắn hơn."
-  ]
+  "improvements": [
+    "Nếu bản chụp thiếu, lỗi hoặc không khớp số phiếu, báo cáo tự đọc đầy đủ từ Firestore như trước."
+  ],
+  "fixes": []
 }

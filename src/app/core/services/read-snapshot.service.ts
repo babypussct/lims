@@ -5,7 +5,7 @@ import { FirebaseService } from './firebase.service';
 import { ReadPathFlagsService } from './read-path-flags.service';
 
 /** Mirrors SNAPSHOT_DATASETS in api/_lib/read-snapshot.ts. */
-export type SnapshotDataset = 'standards' | 'standard_requests' | 'print_jobs' | 'audit_logs';
+export type SnapshotDataset = 'standards' | 'standard_requests' | 'print_jobs' | 'audit_logs' | 'requests';
 
 export interface ReadSnapshot<T> {
   items: T[];
