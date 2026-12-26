@@ -1,5 +1,19 @@
 [
   {
+    "version": "v26.12.26-b06",
+    "date": "26/12/2026",
+    "title": "Nhật ký trong báo cáo cả năm dùng được bản chụp trên Drive",
+    "highlights": [
+      "Báo cáo cả năm đối chiếu được số dòng nhật ký với Firestore, nên dùng bản chụp trên Google Drive thay vì đọc lại toàn bộ."
+    ],
+    "features": [],
+    "improvements": [],
+    "fixes": [
+      "Bước đếm nhật ký theo khoảng ngày không còn bị Firestore từ chối."
+    ],
+    "releaseOrder": 26122600006
+  },
+  {
     "version": "v26.12.26-b05",
     "date": "26/12/2026",
     "title": "Báo cáo dài ngày không bỏ bản chụp khi mạng chậm",

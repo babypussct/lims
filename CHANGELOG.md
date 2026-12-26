@@ -2,7 +2,25 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.26-b05
+## Phiên bản hiện tại: v26.12.26-b06
+
+### v26.12.26-b06
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Báo cáo cả năm đối chiếu được số dòng nhật ký với Firestore, nên dùng bản chụp trên Google Drive thay vì đọc lại toàn bộ.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Không có thay đổi trong nhóm này.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Bước đếm nhật ký theo khoảng ngày không còn bị Firestore từ chối.
 
 ### v26.12.26-b05
 

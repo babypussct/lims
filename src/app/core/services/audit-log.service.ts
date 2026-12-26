@@ -215,8 +215,7 @@ export class AuditLogService {
         const time = timestampToMillis(log.timestamp);
         if (time !== null && time >= start && time <= end) rows.set(id, log);
       }
-      const expected = (await getCountFromServer(query(...business,
-        where('timestamp', '>=', new Date(start)), where('timestamp', '<=', new Date(end))))).data().count;
+      const expected = (await getCountFromServer(this.businessHistory(new Date(start), new Date(end)))).data().count;
       this.readMonitor.record('aggregate', path, Math.max(1, Math.ceil(expected / 1000)));
       if (expected === rows.size) return rows;
       console.warn(`[AuditLogService] Bản chụp có ${rows.size} dòng, Firestore có ${expected}; đọc lại đầy đủ.`);
@@ -232,6 +231,21 @@ export class AuditLogService {
     if (!fromCache && this.auth.getRequestScope() === next.scope) this.historyCache = next;
   }
 
+  /**
+   * One query for reading and for counting a period. The order is part of it:
+   * without it Firestore asks for an ascending index that does not exist, and
+   * the emulator does not report missing indexes.
+   */
+  private businessHistory(start: Date, end: Date) {
+    return query(
+      collection(this.fb.db, `artifacts/${this.fb.APP_ID}/logs`),
+      where('auditClass', '==', 'BUSINESS'),
+      where('timestamp', '>=', start),
+      where('timestamp', '<=', end),
+      orderBy('timestamp', 'desc')
+    );
+  }
+
   private async fetchHistory(start: Date, end: Date): Promise<{ logs: Log[]; fromCache: boolean }> {
     const path = `artifacts/${this.fb.APP_ID}/logs`;
     const logs: Log[] = [];
@@ -241,11 +255,7 @@ export class AuditLogService {
 
     while (true) {
       const snapshot: QuerySnapshot<DocumentData> = await getDocs(query(
-        collection(this.fb.db, path),
-        where('auditClass', '==', 'BUSINESS'),
-        where('timestamp', '>=', start),
-        where('timestamp', '<=', end),
-        orderBy('timestamp', 'desc'),
+        this.businessHistory(start, end),
         ...(cursor ? [startAfter(cursor)] : []),
         limit(pageSize)
       ));
