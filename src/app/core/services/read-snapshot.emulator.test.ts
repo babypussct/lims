@@ -3,9 +3,12 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { Injector, runInInjectionContext } from '@angular/core';
 import { deleteApp as deleteClientApp, initializeApp as initializeClientApp } from 'firebase/app';
-import { connectFirestoreEmulator, getFirestore as getClientFirestore, terminate } from 'firebase/firestore';
+import { collection as clientCollection, connectFirestoreEmulator, getFirestore as getClientFirestore, terminate } from 'firebase/firestore';
 import { deleteApp, initializeApp } from 'firebase-admin/app';
 import { Timestamp, getFirestore } from 'firebase-admin/firestore';
+import { filterReportRequests } from '../../features/dashboard/statistics-report.utils';
+import { Request } from '../models/request.model';
+import { loadRequestsInDateRange } from './approved-request-range';
 import { AuditLogService } from './audit-log.service';
 import { AuthService } from './auth.service';
 import { DeltaSyncService } from './delta-sync.service';
@@ -145,7 +148,7 @@ test('nothing is built while the switch is off; large first builds are spread ou
   await at('config/system').set({ [READ_SNAPSHOT_FLAG]: true });
   const results = await refreshReadSnapshots(db, appId, async () => store);
   assert.deepEqual(results.map(row => [row.dataset, row.mode]), [
-    ['standards', 'full'], ['standard_requests', 'full'], ['print_jobs', 'full'], ['audit_logs', 'full']
+    ['standards', 'full'], ['standard_requests', 'full'], ['print_jobs', 'full'], ['audit_logs', 'full'], ['requests', 'full']
   ]);
   const { appId: other, seed: seedOther, store: otherStore } = lab();
   await seedOther('reference_standards', standards(2));
@@ -163,17 +166,17 @@ test('access is never wider than the Firestore Rules of each collection', async 
   await seed('roles_config', { r1: { permissions: [] }, r2: { permissions: ['report_view'] } });
   await seed('reference_standards', standards(2));
   await at('standard_requests/a').set({ requestedBy: 'x', lastUpdated: ago(1) });
-  for (const name of ['standards', 'standard_requests', 'audit_logs', 'print_jobs']) await refresh(name);
+  for (const name of ['standards', 'standard_requests', 'audit_logs', 'print_jobs', 'requests']) await refresh(name);
 
   const status = async (uid: string | null, dataset: string) => (await call({ dataset }, uid)).status;
-  for (const dataset of ['standards', 'standard_requests', 'audit_logs', 'print_jobs']) {
+  for (const dataset of ['standards', 'standard_requests', 'audit_logs', 'print_jobs', 'requests']) {
     assert.equal(await status(null, dataset), 401);
     assert.equal(await status('expired', dataset), 401);
     for (const uid of ['pending', 'viewer', 'gone', 'unknown']) assert.equal(await status(uid, dataset), 403, `${uid} ${dataset}`);
     for (const uid of ['manager', 'reporter']) assert.equal(await status(uid, dataset), 200, `${uid} ${dataset}`);
   }
   assert.equal(await status('borrower', 'standards'), 200);
-  for (const dataset of ['standard_requests', 'audit_logs', 'print_jobs']) assert.equal(await status('borrower', dataset), 403);
+  for (const dataset of ['standard_requests', 'audit_logs', 'print_jobs', 'requests']) assert.equal(await status('borrower', dataset), 403);
   assert.equal((await call({ dataset: '__proto__' })).status, 400);
   assert.equal((await call({ dataset: 'standards', part: '0', generation: '99' })).status, 409);
   assert.equal((await call({ dataset: 'standards', part: '9', generation: '1' })).status, 400);
@@ -233,6 +236,62 @@ test('widening an open month to the whole year takes the older months from the s
   const plain = browser('manager', false);
   await openMonth(plain);
   assert.deepEqual(byId(await plain.audit.getLogsByDateRange(YEAR_START, YEAR_END)), direct);
+});
+
+test('a year of requests comes from the snapshot with the same rows as the direct read', async () => {
+  const { appId, at, seed, refresh, browser } = lab();
+  const on = (month: number, day = 10) => Timestamp.fromDate(new Date(2026, month - 1, day, 9));
+  const dated = (month: number, extra: Record<string, unknown> = {}) => ({
+    status: 'completed', analysisDate: `2026-${String(month).padStart(2, '0')}-10`, approvedAt: on(month), timestamp: on(month),
+    lastUpdated: ago(500), ...extra
+  });
+  await seed('users', { manager: { role: 'manager' }, borrower: { role: 'staff', customPermissions: ['standard_view'] } });
+  await seed('requests', {
+    ...Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`r${i}`, dated(1 + i % 11, { lastUpdated: ago(48 + i) })])),
+    // Old rows: no change date, no usable analysis date.
+    old: { status: 'approved', approvedAt: on(4), timestamp: on(4) },
+    slashes: { status: 'approved', analysisDate: '10/05/2026', approvedAt: on(5), timestamp: on(5) },
+    createdBefore: { status: 'approved', approvedAt: Timestamp.fromDate(new Date(2027, 1, 1)), timestamp: on(6) },
+    otherYear: { ...dated(3), analysisDate: '2025-03-10' },
+    first: { status: 'approved', approvedAt: Timestamp.fromDate(new Date(2026, 0, 1)), timestamp: ago(1) },
+    next: { status: 'approved', approvedAt: Timestamp.fromDate(new Date(2027, 0, 1)), timestamp: Timestamp.fromDate(new Date(2027, 0, 1)) },
+    pending: dated(7, { status: 'pending' })
+  });
+  await refresh('requests');
+  await at('requests/r3').update({ status: 'approved', analysisDate: '2026-12-01', lastUpdated: Timestamp.now() });
+  await at('requests/r4').update({ analysisDate: '2025-12-31', lastUpdated: Timestamp.now() });
+  await at('requests/old').update({ status: 'rejected', lastUpdated: Timestamp.now() });
+  await at('requests/added').set(dated(9, { lastUpdated: Timestamp.now() }));
+
+  const load = async (uid: string, archived: boolean, startDate = '2026-01-01', endDate = '2026-12-31') => {
+    const tab = browser(uid);
+    const result = await loadRequestsInDateRange({
+      source: clientCollection(clientDb, `artifacts/${appId}/requests`), startDate, endDate, pageSize: 100, maxPages: 1000,
+      isCurrent: () => true, onRead: () => undefined,
+      ...(archived ? { loadSnapshot: () => tab.snapshots.load<Request>('requests') } : {})
+    });
+    assert.equal(result.complete, true);
+    // The direct read may add neighbours of a window; every consumer filters by the period.
+    const range = { start: new Date(`${startDate}T00:00:00`), end: new Date(`${endDate}T23:59:59.999`) };
+    return { reads: result.reads, items: filterReportRequests(result.items, range, 'all', '').sort((a, b) => a.id.localeCompare(b.id)) };
+  };
+  const direct = await load('manager', false);
+  const archived = await load('manager', true);
+  assert.deepEqual(archived.items, direct.items);
+  assert.ok(archived.items.some(row => row.id === 'added') && !archived.items.some(row => row.id === 'r4'));
+  assert.ok(direct.reads > 200);
+  assert.ok(archived.reads <= 6, `a year cost ${archived.reads} reads`);
+
+  // A quarter is filtered from the same copy; one month is read directly.
+  assert.deepEqual((await load('manager', true, '2026-04-01', '2026-06-30')).items, (await load('manager', false, '2026-04-01', '2026-06-30')).items);
+  assert.ok((await load('manager', true, '2026-03-01', '2026-03-31')).reads > 15);
+
+  // Refused or unconfirmed copies fall back to the direct read.
+  assert.deepEqual((await load('borrower', true)).items, direct.items);
+  await at('requests/r5').delete();
+  const afterDelete = await load('manager', true);
+  assert.equal(afterDelete.items.some(row => row.id === 'r5'), false);
+  assert.equal(afterDelete.items.length, direct.items.length - 1);
 });
 
 test('a deleted log or a failing snapshot falls back to the complete read', async () => {

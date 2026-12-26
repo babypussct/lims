@@ -2,7 +2,43 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.26-b03
+## Phiên bản hiện tại: v26.12.26-b05
+
+### v26.12.26-b05
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Khi mạng chậm, app chờ bản chụp trên Google Drive tải xong nếu dữ liệu vẫn đang về, không còn bỏ cuộc sau 20 giây rồi đọc lại toàn bộ từ Firestore.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Không có thay đổi trong nhóm này.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Nếu đường truyền đứng hẳn 25 giây, app mới chuyển sang đọc trực tiếp từ Firestore.
+
+### v26.12.26-b04
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Báo cáo từ 45 ngày trở lên lấy danh sách phiếu cũ từ bản chụp trên Google Drive riêng, chỉ đọc thêm phiếu vừa thay đổi từ Firestore.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Nếu bản chụp thiếu, lỗi hoặc không khớp số phiếu, báo cáo tự đọc đầy đủ từ Firestore như trước.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Không có thay đổi trong nhóm này.
 
 ### v26.12.26-b03
 

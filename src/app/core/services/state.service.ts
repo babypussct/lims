@@ -39,6 +39,7 @@ import { ActivityEventService } from './activity-event.service';
 import { NotificationService } from './notification.service';
 import { isFeatureEnabledForUser, normalizeFeatureCanaryUids, resolveActivityFeedEnabled } from './feature-rollout';
 import { ReadPathFlagsService } from './read-path-flags.service';
+import { ReadSnapshotService } from './read-snapshot.service';
 import { QcSpikeArchiveFlagsService } from '../../features/quality-control/archive/qc-spike-archive-flags.service';
 import {
   applyDocMutation,
@@ -330,7 +331,7 @@ export class StateService implements OnDestroy {
     protectedAdmin: boolean;
   }>>(new Map());
 
-  systemVersion = signal<string>('v26.12.26-b03');
+  systemVersion = signal<string>('v26.12.26-b05');
   maintenanceMode = signal<boolean>(false);
   maintenanceMessage = signal<string>('Hệ thống đang được bảo trì. Vui lòng quay lại sau ít phút.');
   maintenanceScheduledTime = signal<string | null>(null);
@@ -349,6 +350,7 @@ export class StateService implements OnDestroy {
   private notificationEventSyncV2CanaryUids = signal<string[]>([]);
   private qcSpikeArchiveFlags = inject(QcSpikeArchiveFlagsService);
   private readPathFlags = inject(ReadPathFlagsService);
+  private readSnapshots = inject(ReadSnapshotService, { optional: true });
   activityFeedV2 = computed(() => isFeatureEnabledForUser(
     this.activityFeedV2Configured(),
     this.activityFeedV2CanaryUids(),
@@ -882,6 +884,7 @@ export class StateService implements OnDestroy {
           pageSize: this.APPROVED_REQUEST_HISTORY_PAGE_SIZE,
           maxPages: this.APPROVED_REQUEST_HISTORY_MAX_PAGES,
           isCurrent: () => initGeneration === this.initGeneration,
+          loadSnapshot: async () => await this.readSnapshots?.load<Request>('requests') ?? null,
           onRead: (operation, documents, fromCache) =>
             this.readMonitor.record(operation, requestsPath, documents, { phase: 'history', fromCache })
         });

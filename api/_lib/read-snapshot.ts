@@ -44,6 +44,7 @@ export const SNAPSHOT_DATASETS = {
     only: { field: 'auditClass', value: 'BUSINESS' },
     permissions: ['report_view'],
   },
+  requests: { collection: 'requests', permissions: ['sop_view', 'report_view'] },
 } as const satisfies Record<string, SnapshotDataset>;
 
 export type SnapshotDatasetName = keyof typeof SNAPSHOT_DATASETS;

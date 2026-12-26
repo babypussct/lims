@@ -1,5 +1,33 @@
 [
   {
+    "version": "v26.12.26-b05",
+    "date": "26/12/2026",
+    "title": "Báo cáo dài ngày không bỏ bản chụp khi mạng chậm",
+    "highlights": [
+      "Khi mạng chậm, app chờ bản chụp trên Google Drive tải xong nếu dữ liệu vẫn đang về, không còn bỏ cuộc sau 20 giây rồi đọc lại toàn bộ từ Firestore."
+    ],
+    "features": [],
+    "improvements": [],
+    "fixes": [
+      "Nếu đường truyền đứng hẳn 25 giây, app mới chuyển sang đọc trực tiếp từ Firestore."
+    ],
+    "releaseOrder": 26122600005
+  },
+  {
+    "version": "v26.12.26-b04",
+    "date": "26/12/2026",
+    "title": "Lịch sử phiếu trong báo cáo dài ngày dùng bản chụp trên Drive",
+    "highlights": [
+      "Báo cáo từ 45 ngày trở lên lấy danh sách phiếu cũ từ bản chụp trên Google Drive riêng, chỉ đọc thêm phiếu vừa thay đổi từ Firestore."
+    ],
+    "features": [],
+    "improvements": [
+      "Nếu bản chụp thiếu, lỗi hoặc không khớp số phiếu, báo cáo tự đọc đầy đủ từ Firestore như trước."
+    ],
+    "fixes": [],
+    "releaseOrder": 26122600004
+  },
+  {
     "version": "v26.12.26-b03",
     "date": "26/12/2026",
     "title": "Báo cáo cả năm dùng bản chụp trên Drive",
