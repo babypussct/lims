@@ -9,13 +9,11 @@
     "!/api/**"
   ],
   "appData": {
-    "version": "v26.12.26-b01",
-    "title": "Giảm lượt đọc dữ liệu khi mở lại màn hình chuẩn",
+    "version": "v26.12.26-b02",
+    "title": "Thống kê và xuất Excel dùng bản chụp trên Drive",
     "features": [
-      "Trên máy dùng chung, rời màn hình chuẩn rồi quay lại trong vòng 4 giờ chỉ tải phần vừa thay đổi, không tải lại toàn bộ kho chuẩn.",
-      "Có thể lưu bản chụp dữ liệu cũ trên Google Drive riêng để danh sách chuẩn, yêu cầu chuẩn và báo cáo dài ngày bớt đọc từ Firestore. Chức năng này đang tắt.",
-      "Dữ liệu giữ lại chỉ nằm trong thẻ đang mở, được xóa khi đăng xuất hoặc đổi quyền.",
-      "Chuẩn bị xóa trong lúc màn hình đang đóng sẽ biến mất khỏi danh sách khi mở lại."
+      "Mở Thống kê và xuất Excel kho chuẩn lấy phần dữ liệu cũ từ bản chụp trên Google Drive riêng, không còn đọc lại cả kho từ Firestore.",
+      "Bản chụp dữ liệu trên Google Drive đã được bật cho mọi người. Nếu không dùng được bản chụp, hệ thống tự đọc đầy đủ từ Firestore như trước."
     ]
   },
   "assetGroups": [

@@ -2,7 +2,25 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.26-b01
+## Phiên bản hiện tại: v26.12.26-b02
+
+### v26.12.26-b02
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Mở Thống kê và xuất Excel kho chuẩn lấy phần dữ liệu cũ từ bản chụp trên Google Drive riêng, không còn đọc lại cả kho từ Firestore.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Bản chụp dữ liệu trên Google Drive đã được bật cho mọi người. Nếu không dùng được bản chụp, hệ thống tự đọc đầy đủ từ Firestore như trước.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Không có thay đổi trong nhóm này.
 
 ### v26.12.26-b01
 

@@ -3,8 +3,8 @@ import { FirebaseService } from '../../../core/services/firebase.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { FirestoreReadMonitor } from '../../../core/services/firestore-read-monitor.service';
 import {
-  collection, getDocs, getDocsFromServer, getDoc, getDocFromServer, doc, documentId,
-  Unsubscribe, limit, orderBy, query, startAfter, where,
+  collection, getCountFromServer, getDocs, getDocsFromServer, getDoc, getDocFromServer, doc, documentId,
+  Timestamp, Unsubscribe, limit, orderBy, query, startAfter, where,
   Query, QueryDocumentSnapshot, QuerySnapshot
 } from 'firebase/firestore';
 import { ReferenceStandard, StandardRequest, UsageLog } from '../../../core/models/standard.model';
@@ -84,6 +84,9 @@ function isMissingCompositeIndexError(error: unknown): boolean {
   const msg = String(err?.message || '').toLowerCase();
   return code === 'failed-precondition' || code === 'firestore/failed-precondition' || msg.includes('requires an index');
 }
+
+/** Re-read a little before the snapshot cursor so late commits are not missed. */
+const SNAPSHOT_OVERLAP_MS = 5 * 60_000;
 
 /**
  * StandardCacheService — Quản lý cache cho ReferenceStandards.
@@ -1219,7 +1222,9 @@ export class StandardCacheService {
 
     const load = (async () => {
       const generation = this.searchCacheGeneration ?? 0;
-      const { rows, reads } = await this.loadActiveCatalogueRows(() => scope === this.auth.getDeltaCacheScope());
+      const archived = this.readSnapshots ? await this.loadCatalogueFromSnapshot(true) : null;
+      if (scope !== this.auth.getDeltaCacheScope()) throw new Error('CATALOGUE_CHANGED');
+      const { rows, reads } = archived ?? await this.loadActiveCatalogueRows(() => scope === this.auth.getDeltaCacheScope());
       if (scope !== this.auth.getDeltaCacheScope()) throw new Error('CATALOGUE_CHANGED');
       const items = rows
         .filter(standard => this.isOperationalStandard(standard))
@@ -1244,6 +1249,40 @@ export class StandardCacheService {
   private activeFromCompleteCatalogue(maxAgeMs: number): ReferenceStandard[] | null {
     return this.getCompleteCatalogueFromMemory(maxAgeMs)
       ?.filter(standard => this.isOperationalStandard(standard)) ?? null;
+  }
+
+  /**
+   * The same rows as a complete read, taken from the Drive copy plus everything
+   * changed since. Used only when Firestore confirms the number of rows; null
+   * means "read Firestore in full as before".
+   */
+  protected async loadCatalogueFromSnapshot(
+    activeOnly: boolean
+  ): Promise<{ rows: ReferenceStandard[]; reads: number } | null> {
+    const snapshot = await this.readSnapshots?.load<ReferenceStandard>('standards') ?? null;
+    if (!snapshot) return null;
+    const path = `artifacts/${this.fb.APP_ID}/reference_standards`;
+    const colRef = collection(this.fb.db, path);
+    try {
+      const changed = await getDocsFromServer(query(colRef,
+        where('lastUpdated', '>', Timestamp.fromMillis(snapshot.cursorMillis - SNAPSHOT_OVERLAP_MS)),
+        orderBy('lastUpdated', 'asc')));
+      this.readMonitor.record('getDocs', path, changed.size, { phase: 'delta', fromCache: false });
+      const byId = new Map(snapshot.items.map(row => [row.id, row]));
+      changed.forEach(row => byId.set(row.id, { ...row.data(), id: row.id } as ReferenceStandard));
+      const rows = [...byId.values()].filter(row => !activeOnly || isActiveStandardStatus(row.status));
+
+      const expected = (await getCountFromServer(activeOnly
+        ? query(colRef, where('status', 'in', [...ACTIVE_STANDARD_STATUSES]))
+        : colRef)).data().count;
+      const countReads = Math.max(1, Math.ceil(expected / 1000));
+      this.readMonitor.record('aggregate', path, countReads);
+      if (expected === rows.length) return { rows, reads: changed.size + countReads };
+      console.warn(`[StandardCacheService] Bản chụp có ${rows.length} chuẩn, Firestore có ${expected}; đọc lại đầy đủ.`);
+    } catch (error) {
+      console.warn('[StandardCacheService] Không dùng được bản chụp kho chuẩn:', error instanceof Error ? error.message : error);
+    }
+    return null;
   }
 
   protected async loadActiveCatalogueRows(
@@ -1625,7 +1664,8 @@ export class StandardCacheService {
     if (this.fullCatalogueLoad && this.fullCatalogueLoadScope === scope) return this.fullCatalogueLoad;
 
     const load = (async (): Promise<ReferenceStandard[]> => {
-      const items: ReferenceStandard[] = (await this.loadCompleteCatalogueRows())
+      const archived = this.readSnapshots ? await this.loadCatalogueFromSnapshot(false) : null;
+      const items: ReferenceStandard[] = (archived?.rows ?? await this.loadCompleteCatalogueRows())
         .filter(item => item._isDeleted !== true && item.status !== 'DELETED')
         .sort((a, b) => (b.received_date || '').localeCompare(a.received_date || ''));
 
