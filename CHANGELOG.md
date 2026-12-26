@@ -2,7 +2,25 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.25-b02
+## Phiên bản hiện tại: v26.12.26-b01
+
+### v26.12.26-b01
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Trên máy dùng chung, rời màn hình chuẩn rồi quay lại trong vòng 4 giờ chỉ tải phần vừa thay đổi, không tải lại toàn bộ kho chuẩn.
+
+#### ✨ Tính Năng Mới
+
+- Có thể lưu bản chụp dữ liệu cũ trên Google Drive riêng để danh sách chuẩn, yêu cầu chuẩn và báo cáo dài ngày bớt đọc từ Firestore. Chức năng này đang tắt.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Dữ liệu giữ lại chỉ nằm trong thẻ đang mở, được xóa khi đăng xuất hoặc đổi quyền.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Chuẩn bị xóa trong lúc màn hình đang đóng sẽ biến mất khỏi danh sách khi mở lại.
 
 ### v26.12.25-b02
 

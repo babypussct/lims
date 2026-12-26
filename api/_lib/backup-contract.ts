@@ -96,7 +96,7 @@ export function backupSchema(version: number) {
 }
 
 /** Runtime-only collections that must never enter a user-data backup. */
-export const FIRESTORE_BACKUP_IGNORED_COLLECTIONS = new Set(['backup_locks', 'security_rate_limits']);
+export const FIRESTORE_BACKUP_IGNORED_COLLECTIONS = new Set(['backup_locks', 'security_rate_limits', 'read_snapshots']);
 
 // Retain evidence, but never reactivate worker state or maintenance markers.
 export const ARCHIVE_ONLY_COLLECTIONS = new Set([

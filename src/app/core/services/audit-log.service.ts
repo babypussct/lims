@@ -1,7 +1,9 @@
 import { Injectable, inject, signal } from '@angular/core';
 import {
   collection,
+  Timestamp,
   documentId,
+  getCountFromServer,
   getDocs,
   limit,
   onSnapshot,
@@ -20,10 +22,14 @@ import { timestampToMillis } from '../../shared/utils/timestamp';
 import { AuthService } from './auth.service';
 import { FirebaseService } from './firebase.service';
 import { FirestoreReadMonitor } from './firestore-read-monitor.service';
+import { ReadSnapshotService } from './read-snapshot.service';
 
 const AUDIT_LISTENER_LIMIT = 200;
 /** Re-read a little before the newest known row so late commits are not missed. */
 const HISTORY_TAIL_OVERLAP_MS = 5 * 60_000;
+/** Shorter periods are cheap to read directly. */
+const SNAPSHOT_MIN_RANGE_MS = 45 * 24 * 60 * 60_000;
+const SNAPSHOT_MIN_PRINT_JOBS = 90;
 
 /** One contiguous, fully loaded stretch of the BUSINESS audit history. */
 interface LogHistoryCache {
@@ -43,6 +49,7 @@ export class AuditLogService {
   private readonly fb = inject(FirebaseService);
   private readonly auth = inject(AuthService);
   private readonly readMonitor = inject(FirestoreReadMonitor);
+  private readonly readSnapshots = inject(ReadSnapshotService, { optional: true });
 
   readonly logs = signal<Log[]>([]);
   readonly loading = signal(false);
@@ -135,6 +142,11 @@ export class AuditLogService {
 
     const overlaps = cached && start <= cached.end + 1 && end >= cached.start - 1;
     if (!cached || !overlaps) {
+      const archived = await this.loadHistoryFromSnapshot(start, end);
+      if (archived) {
+        this.keepHistory({ scope, start, end, rows: archived }, false);
+        return [...archived.values()];
+      }
       const page = await this.fetchHistory(new Date(start), new Date(end));
       const rows = new Map(page.logs.map(log => [log.id, log]));
       this.keepHistory({ scope, start, end, rows }, page.fromCache);
@@ -164,6 +176,44 @@ export class AuditLogService {
 
     this.keepHistory({ scope, start: Math.min(start, cached.start), end: nextEnd, rows }, fromCache);
     return [...rows.values()];
+  }
+
+  /**
+   * Long periods come from the Drive snapshot plus the rows changed since. The
+   * report is only built from them when Firestore confirms the same number of
+   * rows in the period; anything else falls back to the complete read.
+   */
+  private async loadHistoryFromSnapshot(start: number, end: number): Promise<Map<string, Log> | null> {
+    if (end - start < SNAPSHOT_MIN_RANGE_MS) return null;
+    const snapshot = await this.readSnapshots?.load<Log & { id: string }>('audit_logs') ?? null;
+    if (!snapshot) return null;
+
+    const path = `artifacts/${this.fb.APP_ID}/logs`;
+    const business = [collection(this.fb.db, path), where('auditClass', '==', 'BUSINESS')] as const;
+    try {
+      const changed = await getDocs(query(...business,
+        where('lastUpdated', '>', Timestamp.fromMillis(snapshot.cursorMillis - HISTORY_TAIL_OVERLAP_MS)),
+        orderBy('lastUpdated', 'asc')));
+      this.readMonitor.record('getDocs', path, changed.size, { phase: 'delta', fromCache: changed.metadata.fromCache });
+      if (changed.metadata.fromCache) return null;
+      const all = new Map<string, Log>(snapshot.items.map(log => [log.id, log]));
+      changed.forEach(row => all.set(row.id, { id: row.id, ...row.data() } as Log));
+
+      const rows = new Map<string, Log>();
+      for (const [id, log] of all) {
+        const time = timestampToMillis(log.timestamp);
+        if (time !== null && time >= start && time <= end) rows.set(id, log);
+      }
+      const expected = (await getCountFromServer(query(...business,
+        where('timestamp', '>=', new Date(start)), where('timestamp', '<=', new Date(end))))).data().count;
+      this.readMonitor.record('aggregate', path, Math.max(1, Math.ceil(expected / 1000)));
+      if (expected === rows.size) return rows;
+      console.warn(`[AuditLogService] Bản chụp có ${rows.size} dòng, Firestore có ${expected}; đọc lại đầy đủ.`);
+    } catch (error) {
+      // Includes an index that is still being built. The full read decides.
+      console.warn('[AuditLogService] Không dùng được bản chụp nhật ký:', error instanceof Error ? error.message : error);
+    }
+    return null;
   }
 
   /** Never retain rows that may be partial (offline) or belong to another session. */
@@ -233,6 +283,16 @@ export class AuditLogService {
       const related = logIdsByJobId.get(log.printJobId) || [];
       related.push(log.id);
       logIdsByJobId.set(log.printJobId, related);
+    }
+
+    if (logIdsByJobId.size >= SNAPSHOT_MIN_PRINT_JOBS) {
+      // Immutable records, so an archived copy is as good as the original.
+      const snapshot = await this.readSnapshots?.load<PrintData & { id: string }>('print_jobs') ?? null;
+      for (const { id, ...printData } of snapshot?.items ?? []) {
+        knownJobs.set(id, printData as PrintData);
+        for (const logId of logIdsByJobId.get(id) || []) resolved.set(logId, printData as PrintData);
+        logIdsByJobId.delete(id);
+      }
     }
 
     const jobIds = [...logIdsByJobId.keys()];

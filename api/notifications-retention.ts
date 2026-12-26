@@ -2,6 +2,7 @@ import type { VercelRequest, VercelResponse } from './_lib/vercel-types.js';
 import { getFirestore } from 'firebase-admin/firestore';
 import { initializeFirebaseAdminIfNeeded } from './_lib/firebase-admin.js';
 import { sendFirestoreQuotaError } from './_lib/firestore-quota.js';
+import { refreshReadSnapshots } from './_lib/read-snapshot.js';
 import {
   NOTIFICATION_CLEANUP_BATCH_SIZE,
   NOTIFICATION_CLEANUP_MAX_DOCS_PER_RUN,
@@ -61,8 +62,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (snapshot.size < Math.min(NOTIFICATION_CLEANUP_BATCH_SIZE, remaining)) break;
     }
 
+    // Shares this nightly run. A failure here must not fail the cleanup above;
+    // readers simply keep using the previous snapshot plus newer changes.
+    let readSnapshots: unknown = null;
+    try {
+      readSnapshots = await refreshReadSnapshots(db, appId);
+      console.info('[ReadSnapshot] Nightly refresh:', JSON.stringify(readSnapshots));
+    } catch (error) {
+      console.error('[ReadSnapshot] Nightly refresh failed:', error instanceof Error ? error.message : error);
+    }
+
     return res.status(200).json({
       success: true,
+      readSnapshots,
       appId,
       retentionDays: NOTIFICATION_RETENTION_DAYS,
       cutoffAt: new Date(cutoff).toISOString(),

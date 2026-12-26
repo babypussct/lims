@@ -1,0 +1,274 @@
+import '@angular/compiler';
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import { Injector, runInInjectionContext } from '@angular/core';
+import { deleteApp as deleteClientApp, initializeApp as initializeClientApp } from 'firebase/app';
+import { connectFirestoreEmulator, getFirestore as getClientFirestore, terminate } from 'firebase/firestore';
+import { deleteApp, initializeApp } from 'firebase-admin/app';
+import { Timestamp, getFirestore } from 'firebase-admin/firestore';
+import { AuditLogService } from './audit-log.service';
+import { AuthService } from './auth.service';
+import { DeltaSyncService } from './delta-sync.service';
+import { FirebaseService } from './firebase.service';
+import { FirestoreReadMonitor } from './firestore-read-monitor.service';
+import { ReadPathFlagsService } from './read-path-flags.service';
+import { ReadSnapshotService } from './read-snapshot.service';
+import { InMemoryQcArchiveBlobStore } from '../../../../api/_lib/qc-spike/storage';
+import { READ_SNAPSHOT_FLAG, handleReadSnapshot, refreshReadSnapshots, refreshSnapshot } from '../../../../api/_lib/read-snapshot';
+
+// Runs only against a loopback emulator with synthetic data.
+const host = process.env['FIRESTORE_EMULATOR_HOST'];
+assert.ok(host && /^(127\.0\.0\.1|localhost):\d+$/.test(host), 'FIRESTORE_EMULATOR_HOST must be a loopback emulator');
+const [hostname, port] = host.split(':');
+// Test files run in parallel and clearFirestore() wipes a whole project.
+const projectId = 'demo-lims-read-snapshot';
+const adminApp = initializeApp({ projectId }, 'read-snapshot');
+const db = getFirestore(adminApp);
+const clientApp = initializeClientApp({ projectId }, 'read-snapshot-client');
+const clientDb = getClientFirestore(clientApp);
+connectFirestoreEmulator(clientDb, hostname, Number(port), { mockUserToken: 'owner' });
+const realFetch = globalThis.fetch;
+after(async () => {
+  globalThis.fetch = realFetch;
+  await terminate(clientDb);
+  await Promise.all([deleteClientApp(clientApp), deleteApp(adminApp)]);
+});
+
+const HOUR = 3_600_000;
+const ago = (hours: number) => Timestamp.fromMillis(Date.now() - hours * HOUR);
+let sequence = 0;
+
+function lab() {
+  const appId = `read-snapshot-${Date.now()}-${sequence++}`;
+  const store = new InMemoryQcArchiveBlobStore();
+  const at = (path: string) => db.doc(`artifacts/${appId}/${path}`);
+  const seed = async (collection: string, rows: Record<string, Record<string, unknown>>) => {
+    const batch = db.batch();
+    for (const [id, data] of Object.entries(rows)) batch.set(at(`${collection}/${id}`), data);
+    await batch.commit();
+  };
+  const call = async (query: Record<string, string>, uid: string | null = 'manager') => {
+    const out = { status: 0, body: undefined as any };
+    const res: any = {
+      setHeader: () => res, status: (code: number) => { out.status = code; return res; },
+      json: (body: unknown) => { out.body = body; return res; }, send: (body: unknown) => { out.body = body; return res; }
+    };
+    await handleReadSnapshot({ method: 'GET', query, headers: uid ? { authorization: `Bearer ${uid}` } : {} } as any, res, {
+      db, appId, openStore: async () => store,
+      verifyIdToken: async token => { if (token === 'expired') throw new Error('expired'); return { uid: token }; }
+    });
+    return out;
+  };
+  /** The real browser services, talking to the real handler. */
+  const browser = (uid = 'manager', enabled = true) => {
+    const session = { scope: uid };
+    const reads: Record<string, number> = {};
+    const injector: Injector = Injector.create({ providers: [
+      { provide: FirebaseService, useValue: { db: clientDb, APP_ID: appId, emulatorConfig: null } },
+      { provide: AuthService, useValue: {
+        canViewReports: () => true, getRequestScope: () => session.scope, currentUserUid: () => uid, getIdToken: async () => uid
+      } },
+      { provide: FirestoreReadMonitor, useValue: { record: (_op: string, path: string, count: number) => {
+        const name = path.split('/').at(-1)!; reads[name] = (reads[name] ?? 0) + count;
+      } } },
+      { provide: ReadPathFlagsService, useFactory: () => runInInjectionContext(injector, () => new ReadPathFlagsService()) },
+      { provide: ReadSnapshotService, useFactory: () => runInInjectionContext(injector, () => new ReadSnapshotService()) }
+    ] });
+    injector.get(ReadPathFlagsService).applySystemConfig({ [READ_SNAPSHOT_FLAG]: enabled, other: 1 });
+    globalThis.fetch = (async (input: unknown, init?: any) => {
+      const url = new URL(String(input), 'http://lims.test');
+      if (url.pathname !== '/api/read-snapshot') return realFetch(input as any, init);
+      const result = await call(Object.fromEntries(url.searchParams), String(init.headers.Authorization).slice(7));
+      return new Response(Buffer.isBuffer(result.body) ? new Uint8Array(result.body) : JSON.stringify(result.body), { status: result.status });
+    }) as typeof fetch;
+    return {
+      reads, session, snapshots: injector.get(ReadSnapshotService),
+      audit: runInInjectionContext(injector, () => new AuditLogService())
+    };
+  };
+  return { appId, store, at, seed, call, browser, refresh: (dataset: any) => refreshSnapshot(db, store, appId, dataset) };
+}
+
+const standards = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, i) => [
+  `std-${i}`, { name: `Chuẩn ${i}`, status: 'AVAILABLE', lastUpdated: ago(48 + i), nested: { opened: ago(1000), list: [ago(5), null, 0] } }
+]));
+const YEAR_START = new Date(2026, 0, 1);
+const YEAR_END = new Date(2026, 11, 31);
+const logs = (count: number, extra: (i: number) => Record<string, unknown> = () => ({})) => Object.fromEntries(
+  Array.from({ length: count }, (_, i) => [`log-${i}`, {
+    auditClass: 'BUSINESS', action: 'STOCK_OUT', timestamp: Timestamp.fromDate(new Date(2026, i % 11, 5, i % 24)),
+    lastUpdated: ago(48 + i), ...extra(i)
+  }]));
+
+test('nightly refresh reads only changes, and a hard delete forces a verified rebuild', async () => {
+  const { at, seed, store, refresh } = lab();
+  await seed('reference_standards', standards(40));
+  assert.deepEqual({ ...await refresh('standards'), reads: 0 }, { dataset: 'standards', mode: 'full', reads: 0, count: 40 });
+
+  const idle = await refresh('standards');
+  assert.equal(idle.mode, 'unchanged');
+  assert.ok(idle.reads <= 3, `idle night cost ${idle.reads}`);
+
+  await at('reference_standards/std-3').update({ name: 'Đổi tên', lastUpdated: Timestamp.now() });
+  await at('reference_standards/std-new').set({ name: 'Mới', status: 'AVAILABLE', lastUpdated: Timestamp.now() });
+  const delta = await refresh('standards');
+  assert.deepEqual([delta.mode, delta.count], ['delta', 41]);
+  assert.ok(delta.reads <= 5, `delta cost ${delta.reads}`);
+
+  await at('reference_standards/std-7').delete();
+  assert.deepEqual([(await refresh('standards')).mode, (await refresh('standards')).mode], ['full', 'unchanged']);
+  assert.ok(store.files.size <= 2, 'only the current and previous files are kept');
+});
+
+test('an unreadable Drive file is rebuilt, a Firestore failure is not answered with a bigger read', async () => {
+  const { appId, seed, store, refresh } = lab();
+  await seed('reference_standards', standards(5));
+  await refresh('standards');
+  store.files.clear();
+  assert.equal((await refresh('standards')).mode, 'full');
+  store.downloadBytes = async () => { throw Object.assign(new Error('8 RESOURCE_EXHAUSTED'), { code: 8 }); };
+  await assert.rejects(refreshSnapshot(db, store, appId, 'standards'), /RESOURCE_EXHAUSTED/);
+});
+
+test('a future date from a wrong workstation clock cannot hide later changes', async () => {
+  const { at, seed, refresh } = lab();
+  await seed('reference_standards', { ...standards(3), odd: { status: 'AVAILABLE', lastUpdated: Timestamp.fromMillis(Date.now() + 500 * HOUR) } });
+  await refresh('standards');
+  assert.ok((await at('read_snapshots/standards').get()).data()!['cursorMillis'] <= Date.now());
+});
+
+test('nothing is built while the switch is off; large first builds are spread out', async () => {
+  const { appId, at, seed, store } = lab();
+  await seed('reference_standards', standards(2));
+  assert.deepEqual(await refreshReadSnapshots(db, appId, async () => store), []);
+  await at('config/system').set({ [READ_SNAPSHOT_FLAG]: true });
+  const results = await refreshReadSnapshots(db, appId, async () => store);
+  assert.deepEqual(results.map(row => [row.dataset, row.mode]), [
+    ['standards', 'full'], ['standard_requests', 'full'], ['print_jobs', 'full'], ['audit_logs', 'full']
+  ]);
+  const { appId: other, seed: seedOther, store: otherStore } = lab();
+  await seedOther('reference_standards', standards(2));
+  assert.equal((await refreshSnapshot(db, otherStore, other, 'standards', () => false)).mode, 'deferred');
+});
+
+test('access is never wider than the Firestore Rules of each collection', async () => {
+  const { at, seed, call, refresh } = lab();
+  await seed('users', {
+    manager: { role: 'manager' }, pending: { role: 'pending' }, viewer: { role: 'viewer' },
+    gone: { role: 'manager', accountAnonymizedAt: ago(1) },
+    borrower: { role: 'staff', roleId: 'r1', customPermissions: ['standard_view', 'standard_request'], permissions: ['report_view'] },
+    reporter: { role: 'staff', roleId: 'r2' }
+  });
+  await seed('roles_config', { r1: { permissions: [] }, r2: { permissions: ['report_view'] } });
+  await seed('reference_standards', standards(2));
+  await at('standard_requests/a').set({ requestedBy: 'x', lastUpdated: ago(1) });
+  for (const name of ['standards', 'standard_requests', 'audit_logs', 'print_jobs']) await refresh(name);
+
+  const status = async (uid: string | null, dataset: string) => (await call({ dataset }, uid)).status;
+  for (const dataset of ['standards', 'standard_requests', 'audit_logs', 'print_jobs']) {
+    assert.equal(await status(null, dataset), 401);
+    assert.equal(await status('expired', dataset), 401);
+    for (const uid of ['pending', 'viewer', 'gone', 'unknown']) assert.equal(await status(uid, dataset), 403, `${uid} ${dataset}`);
+    for (const uid of ['manager', 'reporter']) assert.equal(await status(uid, dataset), 200, `${uid} ${dataset}`);
+  }
+  assert.equal(await status('borrower', 'standards'), 200);
+  for (const dataset of ['standard_requests', 'audit_logs', 'print_jobs']) assert.equal(await status('borrower', dataset), 403);
+  assert.equal((await call({ dataset: '__proto__' })).status, 400);
+  assert.equal((await call({ dataset: 'standards', part: '0', generation: '99' })).status, 409);
+  assert.equal((await call({ dataset: 'standards', part: '9', generation: '1' })).status, 400);
+});
+
+test('a year-long report costs a handful of reads and equals the direct read exactly', async () => {
+  const { at, seed, refresh, browser } = lab();
+  await seed('users', { manager: { role: 'manager' } });
+  await seed('logs', logs(300, i => ({ printJobId: `job-${i}`, metadata: { at: ago(i), amount: 0 } })));
+  await seed('logs', { system: { auditClass: 'SYSTEM', timestamp: ago(500), lastUpdated: ago(500) } });
+  await seed('print_jobs', Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`job-${i}`, { items: [{ amount: i }], createdAt: ago(i) }])));
+  await refresh('audit_logs');
+  await refresh('print_jobs');
+  await at('logs/log-5').update({ action: 'SUPERSEDED', lastUpdated: Timestamp.now() });
+  await seed('logs', { 'log-new': { auditClass: 'BUSINESS', action: 'STOCK_IN', printJobId: 'job-new', timestamp: ago(400), lastUpdated: Timestamp.now() } });
+  await at('print_jobs/job-new').set({ items: [], createdAt: Timestamp.now() });
+
+  const direct = browser('manager', false);
+  const expected = await direct.audit.getLogsByDateRange(YEAR_START, YEAR_END);
+  const expectedPrint = await direct.audit.getPrintDataForLogs(expected);
+  const archived = browser();
+  const actual = await archived.audit.getLogsByDateRange(YEAR_START, YEAR_END);
+  const actualPrint = await archived.audit.getPrintDataForLogs(actual);
+
+  const byId = (rows: { id: string }[]) => [...rows].sort((a, b) => a.id.localeCompare(b.id));
+  assert.equal(actual.length, 301);
+  assert.deepEqual(byId(actual), byId(expected));
+  assert.deepEqual(new Map([...actualPrint].sort()), new Map([...expectedPrint].sort()));
+  assert.equal(direct.reads['logs'], 301);
+  assert.equal(direct.reads['print_jobs'], 301);
+  assert.ok(archived.reads['logs'] <= 4, `logs cost ${archived.reads['logs']}`);
+  assert.equal(archived.reads['print_jobs'], 1, 'only the job created after the snapshot');
+});
+
+test('a deleted log or a failing snapshot falls back to the complete read', async () => {
+  const { at, seed, refresh, store, browser } = lab();
+  await seed('users', { manager: { role: 'manager' } });
+  await seed('logs', logs(60));
+  await refresh('audit_logs');
+  await at('logs/log-9').delete();
+  const tab = browser();
+  const rows = await tab.audit.getLogsByDateRange(YEAR_START, YEAR_END);
+  assert.equal(rows.length, 59);
+  assert.equal(rows.some(row => row.id === 'log-9'), false);
+  assert.ok(tab.reads['logs'] >= 59);
+
+  await refresh('audit_logs');
+  store.files.clear();
+  assert.equal((await browser().audit.getLogsByDateRange(YEAR_START, YEAR_END)).length, 59);
+});
+
+test('rows requested by one session are never delivered to the next one', async () => {
+  const { seed, refresh, browser } = lab();
+  await seed('users', { manager: { role: 'manager' } });
+  await seed('reference_standards', standards(2));
+  await refresh('standards');
+  const tab = browser();
+  const pending = tab.snapshots.load('standards');
+  tab.session.scope = 'someone-else';
+  assert.equal(await pending, null);
+  assert.equal(await browser('manager', false).snapshots.load('standards'), null, 'switched off');
+});
+
+test('the standards list opens from the snapshot, applies later changes and falls back when it is missing', async () => {
+  const { appId, at, seed, refresh, browser } = lab();
+  await seed('users', { manager: { role: 'manager' } });
+  await seed('reference_standards', standards(50));
+  await refresh('standards');
+  await at('reference_standards/std-1').update({ name: 'Mới nhất', lastUpdated: Timestamp.now() });
+  await at('reference_standards/std-2').update({ status: 'DELETED', _isDeleted: true, lastUpdated: Timestamp.now() });
+
+  const open = async (loadSeed: () => Promise<any>) => {
+    let reads = 0;
+    const sync = Object.create(DeltaSyncService.prototype) as any;
+    Object.assign(sync, {
+      fb: clientDb, coverage: new WeakMap(), _singletons: new Map(), _diagnostics: [], _persistenceDisabledKeys: new Set(),
+      _volatileCursors: new Map(), _resourceLimitPauses: new Map(), canPersist: () => false,
+      _idbStorage: { isAvailable: () => false, remove: async () => {} },
+      readMonitor: { record: (_op: string, _path: string, count: number) => { reads += count; } }
+    });
+    let rows: any[] = [];
+    const stop = sync.startSingletonListener({
+      cacheKey: 'k', cursorKey: 'c', collectionPath: `artifacts/${appId}/reference_standards`, maxCacheSize: 1000,
+      orderByField: 'lastUpdated', listenerQueryConstraints: [], loadSeed,
+      isDeletedFn: (row: any) => row._isDeleted === true
+    }, (next: any[]) => { rows = next; });
+    assert.equal(await sync.waitForSingletonReady('k', 8000), true);
+    stop();
+    return { rows, reads };
+  };
+  const { snapshots } = browser();
+  const seeded = await open(() => snapshots.load('standards'));
+  const direct = await open(async () => null);
+  const view = (rows: any[]) => rows.map(row => `${row.id}:${row.name}`).sort();
+  assert.equal(seeded.rows.length, 49);
+  assert.deepEqual(view(seeded.rows), view(direct.rows));
+  assert.ok(seeded.reads <= 3, `opened with ${seeded.reads} reads`);
+  assert.ok(direct.reads >= 50);
+});

@@ -12,6 +12,7 @@ export const READ_PATH_FLAGS = {
   standardsExport: 'readPathStandardsExport',
   driveCache: 'readPathDriveCache',
   reportVersion: 'readPathReportVersion',
+  driveSnapshot: 'readPathDriveSnapshot',
 } as const;
 
 export type ReadPath = keyof typeof READ_PATH_FLAGS;
@@ -28,6 +29,8 @@ export function resolveReadPathFlags(config: Record<string, unknown> | null | un
 export class ReadPathFlagsService {
   private readonly auth = inject(AuthService);
   private readonly configured = signal(resolveReadPathFlags(null));
+  private loaded = false;
+  private readonly waiting = new Set<() => void>();
 
   constructor() {
     // Drive cannot inject this service: AuthService already depends on Drive.
@@ -36,6 +39,23 @@ export class ReadPathFlagsService {
 
   applySystemConfig(config: Record<string, unknown> | null | undefined): void {
     this.configured.set(resolveReadPathFlags(config));
+    // Signing out applies an empty configuration; that is not an answer.
+    this.loaded = !!config && Object.keys(config).length > 0;
+    if (this.loaded) [...this.waiting].forEach(done => done());
+  }
+
+  /** Resolves true once config/system was read, false if that takes too long. */
+  whenConfigured(timeoutMs: number): Promise<boolean> {
+    if (this.loaded) return Promise.resolve(true);
+    return new Promise(resolve => {
+      const done = () => {
+        clearTimeout(timer);
+        this.waiting.delete(done);
+        resolve(this.loaded);
+      };
+      const timer = setTimeout(done, timeoutMs);
+      this.waiting.add(done);
+    });
   }
 
   isEnabled(path: ReadPath): boolean {

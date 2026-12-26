@@ -1,5 +1,23 @@
 [
   {
+    "version": "v26.12.26-b01",
+    "date": "26/12/2026",
+    "title": "Giảm lượt đọc dữ liệu khi mở lại màn hình chuẩn",
+    "highlights": [
+      "Trên máy dùng chung, rời màn hình chuẩn rồi quay lại trong vòng 4 giờ chỉ tải phần vừa thay đổi, không tải lại toàn bộ kho chuẩn."
+    ],
+    "features": [
+      "Có thể lưu bản chụp dữ liệu cũ trên Google Drive riêng để danh sách chuẩn, yêu cầu chuẩn và báo cáo dài ngày bớt đọc từ Firestore. Chức năng này đang tắt."
+    ],
+    "improvements": [
+      "Dữ liệu giữ lại chỉ nằm trong thẻ đang mở, được xóa khi đăng xuất hoặc đổi quyền."
+    ],
+    "fixes": [
+      "Chuẩn bị xóa trong lúc màn hình đang đóng sẽ biến mất khỏi danh sách khi mở lại."
+    ],
+    "releaseOrder": 26122600001
+  },
+  {
     "version": "v26.12.25-b02",
     "date": "25/12/2026",
     "title": "Báo cáo quản trị đọc ít dữ liệu hơn",
