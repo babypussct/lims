@@ -9,11 +9,11 @@
     "!/api/**"
   ],
   "appData": {
-    "version": "v26.12.26-b04",
-    "title": "Lịch sử phiếu trong báo cáo dài ngày dùng bản chụp trên Drive",
+    "version": "v26.12.26-b05",
+    "title": "Báo cáo dài ngày không bỏ bản chụp khi mạng chậm",
     "features": [
-      "Báo cáo từ 45 ngày trở lên lấy danh sách phiếu cũ từ bản chụp trên Google Drive riêng, chỉ đọc thêm phiếu vừa thay đổi từ Firestore.",
-      "Nếu bản chụp thiếu, lỗi hoặc không khớp số phiếu, báo cáo tự đọc đầy đủ từ Firestore như trước."
+      "Khi mạng chậm, app chờ bản chụp trên Google Drive tải xong nếu dữ liệu vẫn đang về, không còn bỏ cuộc sau 20 giây rồi đọc lại toàn bộ từ Firestore.",
+      "Nếu đường truyền đứng hẳn 25 giây, app mới chuyển sang đọc trực tiếp từ Firestore."
     ]
   },
   "assetGroups": [

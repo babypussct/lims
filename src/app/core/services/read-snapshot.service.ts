@@ -13,7 +13,9 @@ export interface ReadSnapshot<T> {
   cursorMillis: number;
 }
 
-const REQUEST_TIMEOUT_MS = 20_000;
+/** Give up when nothing arrives for this long, not when a slow line needs longer. */
+const STALL_TIMEOUT_MS = 25_000;
+const TOTAL_TIMEOUT_MS = 120_000;
 const CONFIG_WAIT_MS = 5_000;
 const MAX_CLOCK_SKEW_MS = 5 * 60_000;
 /** After a failure, stop asking for a while instead of delaying every screen. */
@@ -66,30 +68,71 @@ export class ReadSnapshotService {
   private async download(dataset: SnapshotDataset): Promise<ReadSnapshot<unknown>> {
     const token = await this.auth.getIdToken();
     if (!token) throw new Error('NO_SESSION');
-    const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-    const request = async (query: string) => {
+    const controller = new AbortController();
+    const total = setTimeout(() => controller.abort(new Error('TIMEOUT')), TOTAL_TIMEOUT_MS);
+    let stall: ReturnType<typeof setTimeout> | undefined;
+    // Shared by all parts: they compete for one line, so any byte is progress.
+    const progress = () => {
+      clearTimeout(stall);
+      stall = setTimeout(() => controller.abort(new Error('STALLED')), STALL_TIMEOUT_MS);
+    };
+    const request = async (query: string): Promise<Uint8Array> => {
       const response = await fetch(`/api/read-snapshot?dataset=${dataset}${query}`, {
-        headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal
+        headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal: controller.signal
       });
+      progress();
       if (!response.ok) throw new Error(`HTTP_${response.status}`);
-      return response;
+      return this.readBody(response, progress);
     };
 
-    const info = await (await request('')).json() as {
+    progress();
+    try {
+      return await this.assemble(request);
+    } catch (error) {
+      // Stops the parts still downloading once one of them has failed.
+      controller.abort();
+      throw error;
+    } finally {
+      clearTimeout(total);
+      clearTimeout(stall);
+    }
+  }
+
+  private async readBody(response: Response, progress: () => void): Promise<Uint8Array> {
+    const reader = response.body?.getReader();
+    if (!reader) return new Uint8Array(await response.arrayBuffer());
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      size += value.byteLength;
+      progress();
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return bytes;
+  }
+
+  private async assemble(request: (query: string) => Promise<Uint8Array>): Promise<ReadSnapshot<unknown>> {
+    const info = JSON.parse(new TextDecoder().decode(await request(''))) as {
       generation: number; cursorMillis: number; count: number; parts: number;
     };
     if (!(info.cursorMillis > 0) || info.cursorMillis > Date.now() + MAX_CLOCK_SKEW_MS) throw new Error('BAD_CURSOR');
-    const parts = await Promise.all(Array.from({ length: info.parts }, async (_, part) => {
-      const response = await request(`&generation=${info.generation}&part=${part}`);
-      return this.unpack(await response.arrayBuffer());
-    }));
+    const parts = await Promise.all(Array.from({ length: info.parts }, async (_, part) =>
+      this.unpack(await request(`&generation=${info.generation}&part=${part}`))));
     const items = parts.flat().map(([id, data]) => ({ ...reviveSnapshotValue(data) as Record<string, unknown>, id }));
     if (items.length !== info.count) throw new Error('INCOMPLETE');
     return { items, cursorMillis: info.cursorMillis };
   }
 
-  private async unpack(bytes: ArrayBuffer): Promise<[string, unknown][]> {
+  private async unpack(bytes: Uint8Array): Promise<[string, unknown][]> {
     const { gunzipSync, strFromU8 } = await import('fflate');
-    return JSON.parse(strFromU8(gunzipSync(new Uint8Array(bytes)))) as [string, unknown][];
+    return JSON.parse(strFromU8(gunzipSync(bytes))) as [string, unknown][];
   }
 }
