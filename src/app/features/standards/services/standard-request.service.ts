@@ -1,4 +1,5 @@
 import { readExportHistory } from '../../../core/services/export-history';
+import { ReadSnapshotService } from '../../../core/services/read-snapshot.service';
 import { Injectable, inject, effect } from '@angular/core';
 import { FirebaseService } from '../../../core/services/firebase.service';
 import { AuthService } from '../../../core/services/auth.service';
@@ -51,6 +52,7 @@ export class StandardRequestService {
   private crud = inject(StandardCrudService);
   private cache = inject(StandardCacheService);
   private deltaSync = inject(DeltaSyncService);
+  private readSnapshots = inject(ReadSnapshotService, { optional: true });
   private notificationCenter = inject(NotificationCenterService);
   private readMonitor = inject(FirestoreReadMonitor);
   private tagCatalog = inject(StandardTagCatalogService);
@@ -156,7 +158,9 @@ export class StandardRequestService {
       maxCacheSize: 1000,
       orderByField: 'createdAt',
       orderDirection: 'desc',
-      queryConstraints: (!isApprover && uid) ? [where('requestedBy', '==', uid)] : []
+      queryConstraints: (!isApprover && uid) ? [where('requestedBy', '==', uid)] : [],
+      // Only the all-requests view: a borrower reads just their own few rows.
+      ...(isApprover ? { loadSeed: async () => await this.readSnapshots?.load<StandardRequest>('standard_requests') ?? null } : {})
     }, data => {
       if (scope !== this.auth.getRequestScope()) return;
       const normalized = data

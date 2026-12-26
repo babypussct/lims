@@ -43,6 +43,11 @@ export interface DeltaSyncConfig {
   onError?: (diagnostic: DeltaSyncDiagnostic) => void;
   onReady?: () => void;
   /**
+   * Optional bulk copy used instead of the first full read. It must contain
+   * every row up to `cursorMillis`; null means "read Firestore as usual".
+   */
+  loadSeed?: () => Promise<{ items: any[]; cursorMillis: number } | null>;
+  /**
    * Hàm kiểm tra doc đã bị xóa hay chưa.
    * Mặc định: (doc) => doc._isDeleted === true
    */
@@ -467,6 +472,20 @@ interface SingletonEntry<T = any> {
   lastError?: DeltaSyncDiagnostic;
 }
 
+/** A confirmed snapshot left behind by the last screen that used it. */
+interface ParkedSnapshot {
+  items: unknown[];
+  cursorMillis: number;
+  coverage: DeltaCoverage;
+  parkedAt: number;
+}
+
+/**
+ * Deltas cannot reveal a document that was hard-deleted, so a parked snapshot
+ * is only trusted for part of a working day before it is read again in full.
+ */
+const PARKED_SNAPSHOT_MAX_AGE_MS = 4 * 60 * 60_000;
+
 @Injectable({ providedIn: 'root' })
 export class DeltaSyncService {
   private readonly coverage = new WeakMap<DeltaSyncConfig, DeltaCoverage>();
@@ -488,6 +507,7 @@ export class DeltaSyncService {
   private _diagnostics: DeltaSyncDiagnostic[] = [];
   private _persistenceDisabledKeys = new Set<string>();
   private _volatileCursors = new Map<string, number>();
+  private _parkedSnapshots?: Map<string, ParkedSnapshot>;
   private _resourceLimitPauses = new Map<string, DeltaSyncResourceLimitState>();
   private readonly _idbStorage = DeltaIndexedDbStorage.getInstance();
   private get idb(): DeltaIndexedDbStorage { return this._idbStorage || DeltaIndexedDbStorage.getInstance(); }
@@ -547,21 +567,22 @@ export class DeltaSyncService {
       return () => {
         const current = this._singletons.get(key);
         if (current !== existing || !current.callbacks.delete(onData)) return;
-        if (current.callbacks.size === 0) {
-          this.destroySingleton(key);
-        }
+        if (current.callbacks.size === 0) this._releaseSingleton(current);
       };
     }
 
     if (this.canPersist()) this._registerStorageKeys(config.cacheKey, config.cursorKey, this._syncAtKey(config.cursorKey));
     const isDeleted = config.isDeletedFn || ((document: any) => document._isDeleted === true);
+    const parked = this._takeParkedSnapshot(config);
     const cachedCursor = this._loadCursor(config.cursorKey, config);
-    const resetStaleCache = shouldResetStaleDeltaCache(
+    const resetStaleCache = !parked && shouldResetStaleDeltaCache(
       cachedCursor,
       this._loadSyncAt(config.cursorKey),
       config.maxCatchUpAgeMs
     );
-    const cachedItems = (resetStaleCache ? [] : this._loadFromCache<T>(config.cacheKey, config))
+    const cachedItems = (parked
+      ? parked.items as T[]
+      : resetStaleCache ? [] : this._loadFromCache<T>(config.cacheKey, config))
       .filter(document => !isDeleted(document));
     if (resetStaleCache) this._clearPersistentData(config);
     const memCache = shouldUseDeltaCache(cachedItems.length, cachedCursor) ? cachedItems : [];
@@ -570,7 +591,7 @@ export class DeltaSyncService {
     }
     const pauseState = this._resourceLimitPauses?.get(key);
     const idbEnabled = this.idb.isAvailable();
-    const hasUsableCache = idbEnabled
+    const hasUsableCache = parked ? true : idbEnabled
       ? false
       : this._hasConfirmedUsableCache(memCache.length, cachedCursor, resetStaleCache);
     const entry: SingletonEntry<T> = {
@@ -607,9 +628,7 @@ export class DeltaSyncService {
     return () => {
       const current = this._singletons.get(key);
       if (current !== entry || !current.callbacks.delete(onData as any)) return;
-      if (current.callbacks.size === 0) {
-        this.destroySingleton(key);
-      }
+      if (current.callbacks.size === 0) this._releaseSingleton(current);
     };
   }
 
@@ -821,7 +840,39 @@ export class DeltaSyncService {
     };
   }
 
+  /**
+   * The last screen using a collection has closed. Stop the listener, but keep
+   * the confirmed rows and their cursor in this tab's memory: coming back then
+   * reads only what changed instead of the whole collection again. Personal
+   * devices already resume from IndexedDB, so this serves shared devices, where
+   * nothing may be written to disk. Every explicit teardown (logout, account or
+   * permission change, forced refresh) goes through destroySingleton/clearCache
+   * and drops the parked rows.
+   */
+  private _releaseSingleton(entry: SingletonEntry): void {
+    const cursorMillis = sanitizeDeltaCursorMillis(this._loadCursor(entry.config.cursorKey, entry.config));
+    const resumable = entry.hasHydratedCache && !entry.needsServerSeed && cursorMillis > 0
+      && !(this.canPersist() && this.idb.isAvailable());
+    const parked: ParkedSnapshot | null = resumable
+      ? { items: [...entry.memCache], cursorMillis, coverage: this.getCoverage(entry.key), parkedAt: Date.now() }
+      : null;
+    this.destroySingleton(entry.key);
+    if (parked) (this._parkedSnapshots ??= new Map()).set(entry.key, parked);
+  }
+
+  private _takeParkedSnapshot(config: DeltaSyncConfig): ParkedSnapshot | null {
+    const parked = this._parkedSnapshots?.get(config.cacheKey);
+    if (!parked) return null;
+    this._parkedSnapshots!.delete(config.cacheKey);
+    const age = Date.now() - parked.parkedAt;
+    if (age < 0 || age > PARKED_SNAPSHOT_MAX_AGE_MS) return null;
+    this._volatileCursors.set(config.cursorKey, parked.cursorMillis);
+    this.coverage?.set(config, parked.coverage);
+    return parked;
+  }
+
   public destroySingleton(cacheKey: string): void {
+    this._parkedSnapshots?.delete(cacheKey);
     const entry = this._singletons.get(cacheKey);
     if (!entry) return;
     entry.destroyed = true;
@@ -839,6 +890,7 @@ export class DeltaSyncService {
 
   public destroyAll(clearPersistentCaches = false): void {
     [...this._singletons.keys()].forEach(key => this.destroySingleton(key));
+    this._parkedSnapshots?.clear();
     this._pauses().clear();
     if (clearPersistentCaches) this.clearAllPersistentCaches();
   }
@@ -858,6 +910,7 @@ export class DeltaSyncService {
     } catch {}
     this._persistenceDisabledKeys.delete(cacheKey);
     this._volatileCursors.delete(cursorKey);
+    this._parkedSnapshots?.delete(cacheKey);
     this._pauses().delete(cacheKey);
     void this.idb.remove(cacheKey);
   }
@@ -877,6 +930,7 @@ export class DeltaSyncService {
     } catch {}
     this._persistenceDisabledKeys.clear();
     this._volatileCursors.clear();
+    this._parkedSnapshots?.clear();
     this._pauses().clear();
     void this.idb.clear();
   }
@@ -1119,6 +1173,22 @@ export class DeltaSyncService {
             this._emitEntry(entry);
           } else if (persisted) {
             this._clearPersistentData(entry.config);
+          }
+        }
+        if (!entry.hasHydratedCache && !entry.needsServerSeed && entry.config.loadSeed) {
+          const seed = await entry.config.loadSeed().catch(() => null);
+          if (!this._entryIsActive(entry, capturedGeneration) || this.isResourceLimitPaused(entry.key)) return;
+          const cursorMillis = sanitizeDeltaCursorMillis(seed?.cursorMillis);
+          if (seed && cursorMillis > 0) {
+            const items = seed.items as T[];
+            items.forEach(item => this._normalizeTimestamps(item, entry.config.orderByField || 'timestamp'));
+            replaceDeltaArrayContents(entry.memCache, items.filter(document => !isDeleted(document)));
+            this.coverage?.set(entry.config, seedCoverage(entry.memCache.length, entry.config.maxCacheSize ?? 1000, false));
+            // From here on this is an ordinary resume: the listener below adds
+            // what changed since the snapshot was taken.
+            this._updateCacheAndCursor(entry.memCache, entry.config, cursorMillis);
+            entry.hasHydratedCache = true;
+            this._emitEntry(entry);
           }
         }
         if (!entry.hasHydratedCache) {

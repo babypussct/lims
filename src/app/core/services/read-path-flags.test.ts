@@ -39,3 +39,17 @@ test('a canary account can try the paths while everyone else keeps the old reade
   signedOut.applySystemConfig({ readPathDriveCache: true });
   assert.equal(signedOut.isEnabled('driveCache'), false);
 });
+
+test('a reader that starts before config/system arrives waits for it, but not forever', async () => {
+  const flags = service('a');
+  const answer = flags.whenConfigured(5_000);
+  flags.applySystemConfig({});
+  flags.applySystemConfig({ readPathDriveSnapshot: true });
+  assert.equal(await answer, true);
+  assert.equal(flags.isEnabled('driveSnapshot'), true);
+  assert.equal(await flags.whenConfigured(5_000), true);
+
+  assert.equal(await service('b').whenConfigured(20), false, 'no configuration within the time allowed');
+  flags.applySystemConfig(null);
+  assert.equal(await flags.whenConfigured(20), false, 'signing out clears the earlier answer');
+});

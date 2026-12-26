@@ -9,6 +9,7 @@ import {
 } from 'firebase/firestore';
 import { ReferenceStandard, StandardRequest, UsageLog } from '../../../core/models/standard.model';
 import { readExportHistory } from '../../../core/services/export-history';
+import { ReadSnapshotService } from '../../../core/services/read-snapshot.service';
 import {
   buildScopedDeltaKey,
   DeltaSyncDiagnostic,
@@ -118,6 +119,7 @@ export class StandardCacheService {
   private fb = inject(FirebaseService);
   private auth = inject(AuthService);
   private readMonitor = inject(FirestoreReadMonitor);
+  private readSnapshots = inject(ReadSnapshotService, { optional: true });
   deltaSync = inject(DeltaSyncService);
 
   /** @deprecated Không dùng trực tiếp, chỉ để tương thích ngược */
@@ -209,7 +211,12 @@ export class StandardCacheService {
       orderByField: 'lastUpdated',
       orderDirection: 'desc' as const,
       initialCollectionScan: false,
-      isDeletedFn: (doc: any) => doc._isDeleted === true || doc.status === 'DELETED',
+      // Deltas must see every status: with the seed filter above, a standard
+      // deleted while the list was closed would never leave the resumed cache.
+      listenerQueryConstraints: [],
+      isDeletedFn: (doc: any) => doc._isDeleted === true
+        || (doc.status !== undefined && !isActiveStandardStatus(doc.status)),
+      loadSeed: async () => await this.readSnapshots?.load<ReferenceStandard>('standards') ?? null,
       onError: (diagnostic: DeltaSyncDiagnostic) => this._handleDeltaSyncError(diagnostic),
       onReady: () => this._handleDeltaSyncReady(),
     };

@@ -7,6 +7,9 @@
   "functions": {
     "api/backup.ts": {
       "includeFiles": "gas/**"
+    },
+    "api/notifications-retention.ts": {
+      "maxDuration": 60
     }
   },
   "crons": [
