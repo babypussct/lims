@@ -27,8 +27,9 @@ import { ReadSnapshotService } from './read-snapshot.service';
 const AUDIT_LISTENER_LIMIT = 200;
 /** Re-read a little before the newest known row so late commits are not missed. */
 const HISTORY_TAIL_OVERLAP_MS = 5 * 60_000;
-/** Shorter periods are cheap to read directly. */
+/** Longer periods always try the snapshot; shorter ones only when they hold many rows. */
 const SNAPSHOT_MIN_RANGE_MS = 45 * 24 * 60 * 60_000;
+const SNAPSHOT_MIN_ROWS = 100;
 const SNAPSHOT_MIN_PRINT_JOBS = 90;
 
 /** One contiguous, fully loaded stretch of the BUSINESS audit history. */
@@ -190,18 +191,26 @@ export class AuditLogService {
   }
 
   /**
-   * Long periods come from the Drive snapshot plus the rows changed since. The
+   * Long or busy periods come from the Drive snapshot plus the rows changed since. The
    * report is only built from them when Firestore confirms the same number of
    * rows in the period; anything else falls back to the complete read.
    */
   private async loadHistoryFromSnapshot(start: number, end: number): Promise<Map<string, Log> | null> {
-    if (end - start < SNAPSHOT_MIN_RANGE_MS) return null;
-    const snapshot = await this.readSnapshots?.load<Log & { id: string }>('audit_logs') ?? null;
-    if (!snapshot) return null;
-
+    if (!this.readSnapshots) return null;
     const path = `artifacts/${this.fb.APP_ID}/logs`;
     const business = [collection(this.fb.db, path), where('auditClass', '==', 'BUSINESS')] as const;
+    const countPeriod = async () => {
+      const total = (await getCountFromServer(this.businessHistory(new Date(start), new Date(end)))).data().count;
+      this.readMonitor.record('aggregate', path, Math.max(1, Math.ceil(total / 1000)));
+      return total;
+    };
     try {
+      if (end - start < SNAPSHOT_MIN_RANGE_MS) {
+        // Offline, the direct read still answers from the local cache at once.
+        if (globalThis.navigator?.onLine === false || await countPeriod() < SNAPSHOT_MIN_ROWS) return null;
+      }
+      const snapshot = await this.readSnapshots.load<Log & { id: string }>('audit_logs');
+      if (!snapshot) return null;
       const changed = await getDocs(query(...business,
         where('lastUpdated', '>', Timestamp.fromMillis(snapshot.cursorMillis - HISTORY_TAIL_OVERLAP_MS)),
         orderBy('lastUpdated', 'asc')));
@@ -215,8 +224,7 @@ export class AuditLogService {
         const time = timestampToMillis(log.timestamp);
         if (time !== null && time >= start && time <= end) rows.set(id, log);
       }
-      const expected = (await getCountFromServer(this.businessHistory(new Date(start), new Date(end)))).data().count;
-      this.readMonitor.record('aggregate', path, Math.max(1, Math.ceil(expected / 1000)));
+      const expected = await countPeriod();
       if (expected === rows.size) return rows;
       console.warn(`[AuditLogService] Bản chụp có ${rows.size} dòng, Firestore có ${expected}; đọc lại đầy đủ.`);
     } catch (error) {

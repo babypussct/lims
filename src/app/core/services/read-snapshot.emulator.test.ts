@@ -282,7 +282,7 @@ test('a year of requests comes from the snapshot with the same rows as the direc
   assert.ok(direct.reads > 200);
   assert.ok(archived.reads <= 6, `a year cost ${archived.reads} reads`);
 
-  // A quarter is filtered from the same copy; one month is read directly.
+  // A quarter is filtered from the same copy; a month with few requests is read directly.
   assert.deepEqual((await load('manager', true, '2026-04-01', '2026-06-30')).items, (await load('manager', false, '2026-04-01', '2026-06-30')).items);
   assert.ok((await load('manager', true, '2026-03-01', '2026-03-31')).reads > 15);
 
@@ -292,6 +292,51 @@ test('a year of requests comes from the snapshot with the same rows as the direc
   const afterDelete = await load('manager', true);
   assert.equal(afterDelete.items.some(row => row.id === 'r5'), false);
   assert.equal(afterDelete.items.length, direct.items.length - 1);
+});
+
+test('a busy month comes from the snapshot, a quiet one is read directly', async () => {
+  const { appId, at, seed, refresh, browser } = lab();
+  const on = (month: number, i: number) => Timestamp.fromDate(new Date(2026, month, 1 + i % 28, i % 24));
+  await seed('users', { manager: { role: 'manager' } });
+  const rows = (month: number, count: number) => Object.fromEntries(Array.from({ length: count }, (_, i) => [`m${month}-${i}`, i]));
+  for (const [month, count] of [[10, 150], [9, 40]] as const) {
+    await seed('logs', Object.fromEntries(Object.entries(rows(month, count)).map(([id, i]) => [id, {
+      auditClass: 'BUSINESS', action: 'STOCK_OUT', timestamp: on(month, i), lastUpdated: ago(48 + i)
+    }])));
+    await seed('requests', Object.fromEntries(Object.entries(rows(month, count)).map(([id, i]) => [id, {
+      status: 'approved', analysisDate: `2026-${month + 1}-${String(1 + i % 28).padStart(2, '0')}`,
+      approvedAt: on(month, i), timestamp: on(month, i), lastUpdated: ago(48 + i)
+    }])));
+  }
+  await refresh('audit_logs');
+  await refresh('requests');
+  await at('logs/m10-3').update({ action: 'SUPERSEDED', lastUpdated: Timestamp.now() });
+  await seed('logs', { added: { auditClass: 'BUSINESS', action: 'STOCK_IN', timestamp: on(10, 2), lastUpdated: Timestamp.now() } });
+  await at('requests/m10-4').update({ analysisDate: '2026-10-31', lastUpdated: Timestamp.now() });
+
+  const byId = <T extends { id: string }>(list: T[]) => [...list].sort((a, b) => a.id.localeCompare(b.id));
+  const open = async (month: number, enabled: boolean) => {
+    const tab = browser('manager', enabled);
+    const range = { start: new Date(2026, month, 1), end: new Date(2026, month + 1, 0, 23, 59, 59, 999) };
+    const logRows = byId(await tab.audit.getLogsByDateRange(range.start, range.end));
+    const result = await loadRequestsInDateRange({
+      source: clientCollection(clientDb, `artifacts/${appId}/requests`),
+      startDate: `2026-${month + 1}-01`, endDate: `2026-${month + 1}-${range.end.getDate()}`, pageSize: 100, maxPages: 1000,
+      isCurrent: () => true, onRead: () => undefined, loadSnapshot: () => tab.snapshots.load<Request>('requests')
+    });
+    return { logs: logRows, logReads: tab.reads['logs'], requests: byId(filterReportRequests(result.items, range, 'all', '')), requestReads: result.reads };
+  };
+
+  const [busy, busyDirect] = [await open(10, true), await open(10, false)];
+  assert.deepEqual([busy.logs, busy.requests], [busyDirect.logs, busyDirect.requests]);
+  assert.deepEqual([busy.logs.length, busy.requests.length], [151, 149]);
+  // Two counts, the changed rows and the two rows inside the overlap at the cursor.
+  assert.deepEqual([busy.logReads, busy.requestReads], [6, 5]);
+  assert.ok(busyDirect.logReads >= 151 && busyDirect.requestReads >= 149);
+
+  const [quiet, quietDirect] = [await open(9, true), await open(9, false)];
+  assert.deepEqual([quiet.logs, quiet.requests], [quietDirect.logs, quietDirect.requests]);
+  assert.ok(quiet.logReads >= 40 && quiet.logReads <= 42, 'only the count is added');
 });
 
 test('a deleted log or a failing snapshot falls back to the complete read', async () => {
