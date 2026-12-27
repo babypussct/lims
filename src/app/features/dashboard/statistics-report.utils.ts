@@ -275,17 +275,39 @@ export function findUnresolvedLegacyNxtApprovalLogs(
 
 /** Name the approvals that block N-X-T so they can be found and corrected. */
 export function describeUnresolvedNxtApprovals(logs: readonly Log[], maxListed = 5): string {
-  const listed = logs.slice(0, maxListed).map(log => {
-    const date = timestampToDate(log.timestamp);
-    const day = date ? toLocalDateKey(date).split('-').reverse().join('/') : '';
-    const sopName = log.sopBasicInfo?.name || (log as Log & { targetName?: string }).targetName || '';
-    const context = [day && `duyệt ${day}`, sopName].filter(Boolean).join(', ');
-    const code = log.requestId ? `phiếu ${log.requestId}` : `nhật ký ${log.id}`;
-    return context ? `${code} (${context})` : code;
-  });
+  const listed = logs.slice(0, maxListed).map(describeNxtApproval);
   const hidden = logs.length - listed.length;
   return `Thiếu số liệu trừ kho của ${logs.length} lượt duyệt nên chưa tính được nhập - xuất - tồn: `
     + `${listed.join('; ')}${hidden > 0 ? `; và ${hidden} lượt khác` : ''}.`;
+}
+
+/**
+ * Approvals the lab agreed to count by their final amounts because one of their
+ * edits was saved without old/new amounts. The first and only one was approved
+ * on 23/07/2026. Every other approval without an auditable history still blocks
+ * N-X-T; add an id here only after the lab has accepted that approval as well.
+ */
+export const NXT_FINAL_AMOUNT_REQUEST_IDS: ReadonlySet<string> = new Set(['O5ClorsxKkUn1Sdf0EpF']);
+
+function describeNxtApproval(log: Log): string {
+  const date = timestampToDate(log.timestamp);
+  const day = date ? toLocalDateKey(date).split('-').reverse().join('/') : '';
+  const sopName = log.sopBasicInfo?.name || (log as Log & { targetName?: string }).targetName || '';
+  const context = [day && `duyệt ${day}`, sopName].filter(Boolean).join(', ');
+  const code = log.requestId ? `phiếu ${log.requestId}` : `nhật ký ${log.id}`;
+  return context ? `${code} (${context})` : code;
+}
+
+/** Say which approvals of a finished N-X-T were counted by their final amounts. */
+export function describeFinalAmountNxtApprovals(
+  unresolvedLogs: readonly Log[],
+  finalAmountRequestIds: ReadonlySet<string> = NXT_FINAL_AMOUNT_REQUEST_IDS
+): string {
+  const listed = unresolvedLogs
+    .filter(log => !!log.requestId && finalAmountRequestIds.has(log.requestId))
+    .map(describeNxtApproval);
+  return listed.length === 0 ? '' : `Tính theo số lượng cuối cùng: ${listed.join('; ')}. `
+    + 'Phiếu có lần sửa không lưu số cũ và số mới, nên không tách được từng lần tăng giảm.';
 }
 
 /**
@@ -294,12 +316,14 @@ export function describeUnresolvedNxtApprovals(logs: readonly Log[], maxListed =
  * summaries, so the first inventory-changing edit restores the original
  * approval amounts and each edit restores its own stock delta. If an edit does
  * not have an auditable diff, the approval remains unresolved and N-X-T fails
- * closed instead of guessing from the mutable current request projection.
+ * closed instead of guessing from the mutable current request projection. The
+ * only exception is an approval listed in `finalAmountRequestIds`.
  */
 export function recoverLegacyNxtApprovalLogsFromRequests(
   logs: readonly Log[],
   printDataByLog: ReadonlyMap<string, PrintData>,
-  requestsById: ReadonlyMap<string, Request>
+  requestsById: ReadonlyMap<string, Request>,
+  finalAmountRequestIds: ReadonlySet<string> = NXT_FINAL_AMOUNT_REQUEST_IDS
 ): Log[] {
   interface LegacyEditRecovery {
     logId: string;
@@ -307,6 +331,8 @@ export function recoverLegacyNxtApprovalLogsFromRequests(
     valid: boolean;
     oldAmounts?: Record<string, number>;
     deltas?: Record<string, number>;
+    /** What this edit's own row will contribute to N-X-T. */
+    stockEffect: Record<string, number>;
   }
 
   const parseInventorySummary = (value: unknown): Record<string, number> | null => {
@@ -321,7 +347,7 @@ export function recoverLegacyNxtApprovalLogsFromRequests(
     return amounts;
   };
 
-  const buildEditRecovery = (log: Log): LegacyEditRecovery => {
+  const parseEdit = (log: Log): Omit<LegacyEditRecovery, 'stockEffect'> => {
     if (!Array.isArray(log.diff)) return { logId: log.id, time: timestampToMillis(log.timestamp), valid: false };
     const inventoryDiff = log.diff.find(entry => entry.field === 'inventoryItems');
     if (!inventoryDiff) return { logId: log.id, time: timestampToMillis(log.timestamp), valid: true };
@@ -344,7 +370,12 @@ export function recoverLegacyNxtApprovalLogsFromRequests(
   const recoveredEditDeltas = new Map<string, Record<string, number>>();
   for (const log of logs) {
     if (log.action !== 'EDIT_REQUEST' || !log.requestId) continue;
-    const recovery = buildEditRecovery(log);
+    const parsed = parseEdit(log);
+    const canonical = normalizedInventoryDeltas(log.inventoryDeltas);
+    const recovery: LegacyEditRecovery = {
+      ...parsed,
+      stockEffect: Object.keys(canonical).length > 0 ? canonical : parsed.deltas ?? {}
+    };
     const edits = editsByRequest.get(log.requestId) || [];
     edits.push(recovery);
     editsByRequest.set(log.requestId, edits);
@@ -373,9 +404,10 @@ export function recoverLegacyNxtApprovalLogsFromRequests(
     const laterEdits = (editsByRequest.get(log.requestId) || [])
       .filter(edit => edit.time === null || edit.time > approvalTime)
       .sort((a, b) => (a.time ?? Number.POSITIVE_INFINITY) - (b.time ?? Number.POSITIVE_INFINITY));
-    if (laterEdits.some(edit => !edit.valid || edit.time === null)) return log;
+    const useFinalAmounts = laterEdits.some(edit => !edit.valid || edit.time === null);
+    if (useFinalAmounts && !finalAmountRequestIds.has(log.requestId)) return log;
 
-    const firstInventoryEdit = laterEdits.find(edit => edit.oldAmounts);
+    const firstInventoryEdit = useFinalAmounts ? undefined : laterEdits.find(edit => edit.oldAmounts);
     const approvalAmounts: Record<string, number> = {};
     if (firstInventoryEdit?.oldAmounts) {
       Object.assign(approvalAmounts, firstInventoryEdit.oldAmounts);
@@ -393,6 +425,16 @@ export function recoverLegacyNxtApprovalLogsFromRequests(
           return log;
         }
         approvalAmounts[item.name] = (approvalAmounts[item.name] || 0) + item.amount;
+      }
+    }
+
+    if (useFinalAmounts) {
+      // Edits that did record their stock effect are counted on their own rows.
+      // Take them out here so that approval and edits add up to the final amounts.
+      for (const edit of laterEdits) {
+        for (const [id, delta] of Object.entries(edit.stockEffect)) {
+          approvalAmounts[id] = (approvalAmounts[id] || 0) + delta;
+        }
       }
     }
 

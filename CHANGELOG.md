@@ -2,7 +2,26 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.26-b06
+## Phiên bản hiện tại: v26.12.27-b01
+
+### v26.12.27-b01
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Báo cáo nhập - xuất - tồn cả năm không còn bị chặn bởi phiếu duyệt ngày 23/07/2026: phiếu này được tính theo số lượng cuối cùng và báo cáo ghi chú rõ điều đó.
+- Báo cáo của tháng có nhiều hoạt động lấy dữ liệu từ bản chụp trên Google Drive thay vì đọc lại toàn bộ từ Firestore.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Bảng nhập - xuất - tồn và file Excel ghi chú phiếu nào được tính theo số lượng cuối cùng.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Báo cáo nhập - xuất - tồn chạy được khi khoảng thời gian có phiếu 23/07/2026; dữ liệu gốc của phiếu giữ nguyên.
 
 ### v26.12.26-b06
 

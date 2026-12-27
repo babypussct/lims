@@ -20,8 +20,12 @@ const LAST_ANALYSIS_DATE = '2099-12-31';
 const MAX_REREAD_PER_WINDOW = 20;
 const MIN_WINDOW_MS = 24 * 60 * 60_000;
 const COUNTED_ENTRIES_PER_READ = 1000;
-/** Shorter periods are cheap to read directly; a download would only slow them down. */
+/**
+ * Longer periods always try the snapshot. A shorter one does so only when it holds
+ * many requests; otherwise a download would only slow it down.
+ */
 const SNAPSHOT_MIN_RANGE_MS = 45 * 24 * 60 * 60_000;
+const SNAPSHOT_MIN_REQUESTS = 100;
 /** `lastUpdated` and commit order can differ slightly; re-read a small overlap. */
 const SNAPSHOT_OVERLAP_MS = 5 * 60_000;
 
@@ -145,8 +149,13 @@ export async function loadRequestsInDateRange(options: ApprovedRequestRangeOptio
    * since. Used only when Firestore confirms the total number of requests.
    */
   const readFromSnapshot = async (): Promise<Request[] | null> => {
-    if (!options.loadSnapshot || range.until - range.from < SNAPSHOT_MIN_RANGE_MS) return null;
+    if (!options.loadSnapshot) return null;
     try {
+      if (range.until - range.from < SNAPSHOT_MIN_RANGE_MS) {
+        if (globalThis.navigator?.onLine === false) return null;
+        const dated = await count(query(source, where('analysisDate', '>=', startDate), where('analysisDate', '<=', endDate)));
+        if (dated < SNAPSHOT_MIN_REQUESTS || !isCurrent()) return null;
+      }
       const snapshot = await options.loadSnapshot();
       if (!snapshot || !isCurrent()) return null;
       const changed = await getDocs(query(source,

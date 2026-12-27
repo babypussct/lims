@@ -40,6 +40,7 @@ import {
   matchesReportSop,
   needsLegacyNxtPrintData,
   needsPrintDataForSopIdentity,
+  describeFinalAmountNxtApprovals,
   recoverLegacyNxtApprovalLogsFromRequests,
   resolveStatisticsDateRange,
   type ReportSopOption
@@ -162,6 +163,8 @@ export class StatisticsComponent {
   isLoading = signal(false);
   hasGenerated = signal(false);
   nxtData = signal<NxtReportItem[]>([]);
+  /** Names the approvals that this N-X-T counted by their final amounts. */
+  nxtNote = signal('');
   private statsIdentity = '';
   statsData = signal<Record<string, MonthlyStatsDoc>>({});
   reportLogs = signal<Log[]>([]);
@@ -386,8 +389,12 @@ export class StatisticsComponent {
           // reconstruction. Complete this work before creating the workbook so
           // a missing historical snapshot can never yield a plausible partial
           // Excel file.
+          let exportNxtNote = '';
           const nxtLoad = exportInventory
-              ? this.generateNxtReport(true, { range: activeRange, sopId })
+              ? this.generateNxtReport(true, { range: activeRange, sopId }).then(rows => {
+                  exportNxtNote = this.nxtNote();
+                  return rows;
+              })
               : Promise.resolve<NxtReportItem[]>([]);
           // Trang bìa luôn hiển thị KPI sức khỏe chuẩn, nên đây là dependency
           // bắt buộc của mọi export, không phụ thuộc checkbox sheet Standards.
@@ -464,6 +471,8 @@ export class StatisticsComponent {
               await new Promise(r => setTimeout(r, 50));
               
               const nxtRows = exportNxtRows;
+              // Takes the place of the blank line, so the table keeps its position.
+              const nxtInfo = [...exportInfo.slice(0, -1), exportNxtNote ? [`Ghi chú: ${exportNxtNote}`] : []];
               
               if (sopId === 'all') {
                   const data = nxtRows.map((row: any, index: number) => ({
@@ -471,7 +480,7 @@ export class StatisticsComponent {
                     'Tồn đầu kỳ': row.startStock, 'Nhập trong kỳ': row.importQty, 'Xuất trong kỳ': row.exportQty, 'Tồn cuối kỳ': row.endStock
                   }));
                   const ws = XLSX.utils.json_to_sheet([]);
-                  XLSX.utils.sheet_add_aoa(ws, [...exportInfo, ["BÁO CÁO NHẬP - XUẤT - TỒN (KHO)"]], { origin: "A1" });
+                  XLSX.utils.sheet_add_aoa(ws, [...nxtInfo, ["BÁO CÁO NHẬP - XUẤT - TỒN (KHO)"]], { origin: "A1" });
                   XLSX.utils.sheet_add_json(ws, data, { origin: "A8", skipHeader: false });
                   this.formatSheet(ws, XLSX, 8, data.length, [6, 35, 10, 18, 14, 14, 14, 14]);
                   XLSX.utils.book_append_sheet(wb, ws, "NXT");
@@ -482,7 +491,7 @@ export class StatisticsComponent {
                     'Tổng lượng xuất': row.exportQty
                   }));
                   const ws = XLSX.utils.json_to_sheet([]);
-                  XLSX.utils.sheet_add_aoa(ws, [...exportInfo, [`CHI TIẾT XUẤT KHO - ${selectedSopName}`]], { origin: "A1" });
+                  XLSX.utils.sheet_add_aoa(ws, [...nxtInfo, [`CHI TIẾT XUẤT KHO - ${selectedSopName}`]], { origin: "A1" });
                   XLSX.utils.sheet_add_json(ws, data, { origin: "A8", skipHeader: false });
                   this.formatSheet(ws, XLSX, 8, data.length, [6, 35, 10, 16]);
                   XLSX.utils.book_append_sheet(wb, ws, "Xuất SOP");
@@ -1300,6 +1309,7 @@ export class StatisticsComponent {
       this.isLoading.set(false);
       this.hasGenerated.set(false);
       this.nxtData.set([]);
+      this.nxtNote.set('');
   }
 
   private toLocalDateStr(d: Date): string {
@@ -1334,6 +1344,7 @@ export class StatisticsComponent {
       const fallbackKey = this.getToday();
       this.isLoading.set(true);
       this.nxtData.set([]);
+      this.nxtNote.set('');
       
       try {
           if (!reportContext && !filterStart && !filterEnd) await this.ensureAllTimeStatsLoaded();
@@ -1390,6 +1401,7 @@ export class StatisticsComponent {
           if (unresolvedLegacyApprovals.length > 0) {
               throw new Error(describeUnresolvedNxtApprovals(unresolvedLegacyApprovals));
           }
+          this.nxtNote.set(describeFinalAmountNxtApprovals(unresolvedBeforeRequestFallback));
           const movements = aggregateNxtMovements(recoverableLogs, legacyPrintData, startTime, endTime, sopId);
           
           if (sopId === 'all') {

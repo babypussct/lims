@@ -1,5 +1,22 @@
 [
   {
+    "version": "v26.12.27-b01",
+    "date": "27/12/2026",
+    "title": "Nhập - xuất - tồn cả năm tính được, báo cáo tháng bớt đọc dữ liệu",
+    "highlights": [
+      "Báo cáo nhập - xuất - tồn cả năm không còn bị chặn bởi phiếu duyệt ngày 23/07/2026: phiếu này được tính theo số lượng cuối cùng và báo cáo ghi chú rõ điều đó.",
+      "Báo cáo của tháng có nhiều hoạt động lấy dữ liệu từ bản chụp trên Google Drive thay vì đọc lại toàn bộ từ Firestore."
+    ],
+    "features": [],
+    "improvements": [
+      "Bảng nhập - xuất - tồn và file Excel ghi chú phiếu nào được tính theo số lượng cuối cùng."
+    ],
+    "fixes": [
+      "Báo cáo nhập - xuất - tồn chạy được khi khoảng thời gian có phiếu 23/07/2026; dữ liệu gốc của phiếu giữ nguyên."
+    ],
+    "releaseOrder": 26122700001
+  },
+  {
     "version": "v26.12.26-b06",
     "date": "26/12/2026",
     "title": "Nhật ký trong báo cáo cả năm dùng được bản chụp trên Drive",
