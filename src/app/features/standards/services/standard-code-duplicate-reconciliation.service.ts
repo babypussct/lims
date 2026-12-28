@@ -1,11 +1,12 @@
 import { Injectable, inject } from '@angular/core';
-import { collection, getDocsFromServer } from 'firebase/firestore';
 import { AuthService } from '../../../core/services/auth.service';
 import { FirebaseService } from '../../../core/services/firebase.service';
 import { FirestoreReadMonitor } from '../../../core/services/firestore-read-monitor.service';
+import { ReadSnapshotService } from '../../../core/services/read-snapshot.service';
 import { ReferenceStandard, StandardCodeRegistry, StandardCodeReleaseResult, StandardRequest } from '../../../core/models/standard.model';
 import { isActiveStandardRequestStatus } from '../../../shared/utils/standard-workflow';
 import { StandardCodeRegistryService } from './standard-code-registry.service';
+import { readStandardRows, type StandardRowSource } from './standard-snapshot-rows';
 import { HiddenDuplicateCodeCase, listHiddenDuplicateCodeCases } from './standard-code-duplicate-reconciliation.utils';
 
 export interface HiddenDuplicateScanReport {
@@ -21,24 +22,26 @@ export class StandardCodeDuplicateReconciliationService {
   private auth = inject(AuthService);
   private registry = inject(StandardCodeRegistryService);
   private readMonitor = inject(FirestoreReadMonitor);
+  private readSnapshots = inject(ReadSnapshotService, { optional: true });
 
   async scan(): Promise<HiddenDuplicateScanReport> {
     if (!this.auth.currentUser() || !this.auth.canEditStandards()) {
       throw new Error('Bạn không có quyền quét và đối soát mã chất chuẩn.');
     }
-    const path = `artifacts/${this.fb.APP_ID}`;
-    const [standardDocs, registryDocs, requestDocs] = await Promise.all([
-      getDocsFromServer(collection(this.fb.db, `${path}/reference_standards`)),
-      getDocsFromServer(collection(this.fb.db, `${path}/standard_code_registry`)),
-      getDocsFromServer(collection(this.fb.db, `${path}/standard_requests`)),
+    // Only finds candidates: reconcile() checks each pair again in a transaction.
+    const source: StandardRowSource = {
+      db: this.fb.db, base: `artifacts/${this.fb.APP_ID}`, snapshots: this.readSnapshots,
+      record: (path, reads) => this.readMonitor?.record?.('getDocs', path, reads, { phase: 'batch' }),
+    };
+    const [standardRows, registryRows, requestRows] = await Promise.all([
+      readStandardRows(source, 'reference_standards'),
+      readStandardRows(source, 'standard_code_registry'),
+      readStandardRows(source, 'standard_requests'),
     ]);
-    this.readMonitor?.record?.('getDocs', `${path}/reference_standards`, standardDocs.size, { phase: 'batch' });
-    this.readMonitor?.record?.('getDocs', `${path}/standard_code_registry`, registryDocs.size, { phase: 'batch' });
-    this.readMonitor?.record?.('getDocs', `${path}/standard_requests`, requestDocs.size, { phase: 'batch' });
-    const standards = standardDocs.docs.map(item => ({ id: item.id, ...item.data() } as ReferenceStandard));
-    const registries = registryDocs.docs.map(item => ({ ...item.data(), id: item.id } as StandardCodeRegistry));
-    const openRequests = new Set(requestDocs.docs
-      .map(item => item.data() as StandardRequest)
+    const standards = standardRows.rows.map(item => ({ id: item.id, ...item.data } as ReferenceStandard));
+    const registries = registryRows.rows.map(item => ({ ...item.data, id: item.id } as StandardCodeRegistry));
+    const openRequests = new Set(requestRows.rows
+      .map(item => item.data as StandardRequest)
       .filter(item => (item as StandardRequest & { _isDeleted?: boolean })._isDeleted !== true &&
         isActiveStandardRequestStatus(item.status))
       .map(item => item.standardId).filter(Boolean));

@@ -9,14 +9,14 @@
     "!/api/**"
   ],
   "appData": {
-    "version": "v26.12.28-b01",
-    "title": "Nhập - xuất - tồn khớp với thẻ kho",
+    "version": "v26.12.28-b02",
+    "title": "Kho chuẩn đọc ít Firestore hơn",
     "features": [
-      "Báo cáo nhập - xuất - tồn tính đúng cả các lần thu hồi và sửa phiếu cũ, nên tồn đầu kỳ và tồn cuối kỳ khớp với thẻ kho từ ngày 01/03/2026.",
-      "Báo cáo tự đối chiếu với số tồn đã ghi trong nhật ký và nêu tên vật tư nếu có chênh lệch.",
-      "Bảng nhập - xuất - tồn tự kiểm tra với các lần nhập, xuất kho đã ghi và báo vật tư nào cần xem lại thẻ kho.",
-      "Nhập - xuất - tồn tính từ 01/03/2026, ngày kho được theo dõi chính thức; khoảng thời gian trước đó có ghi chú rõ.",
-      "Mỗi lần lập báo cáo đều lấy tồn kho mới nhất."
+      "Các công cụ mã chất chuẩn và Nhật ký dùng chuẩn lấy dữ liệu cũ từ bản chụp trên Google Drive riêng, chỉ đọc thêm phần vừa thay đổi từ Firestore.",
+      "Nhật ký dùng chuẩn hiện đủ các lần dùng từ tháng 4 và đầu tháng 5/2026 mà trước đây màn hình bỏ sót.",
+      "Đồng bộ mã nội bộ, đối soát mã trùng, thu hồi mã và sổ mã dùng bản chụp khi xem trước; trước khi ghi, hệ thống vẫn kiểm tra trực tiếp trên Firestore.",
+      "Lịch sử đồng bộ mã chỉ tải các đợt gần nhất được hiển thị.",
+      "Nếu bản chụp thiếu, lỗi hoặc không khớp số dòng, màn hình tự đọc đầy đủ từ Firestore như trước."
     ]
   },
   "assetGroups": [

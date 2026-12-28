@@ -17,6 +17,11 @@ import { FirestoreReadMonitor } from './firestore-read-monitor.service';
 import { ReadPathFlagsService } from './read-path-flags.service';
 import { ReadSnapshotService } from './read-snapshot.service';
 import { StandardCacheService } from '../../features/standards/services/standard-cache.service';
+import { StandardCodeDuplicateReconciliationService } from '../../features/standards/services/standard-code-duplicate-reconciliation.service';
+import { StandardCodeRegistryService } from '../../features/standards/services/standard-code-registry.service';
+import { StandardInternalIdSyncService } from '../../features/standards/services/standard-internal-id-sync.service';
+import { StandardRequestService } from '../../features/standards/services/standard-request.service';
+import { StandardUsageService } from '../../features/standards/services/standard-usage.service';
 import { InMemoryQcArchiveBlobStore } from '../../../../api/_lib/qc-spike/storage';
 import { READ_SNAPSHOT_FLAG, handleReadSnapshot, refreshReadSnapshots, refreshSnapshot } from '../../../../api/_lib/read-snapshot';
 
@@ -148,7 +153,8 @@ test('nothing is built while the switch is off; large first builds are spread ou
   await at('config/system').set({ [READ_SNAPSHOT_FLAG]: true });
   const results = await refreshReadSnapshots(db, appId, async () => store);
   assert.deepEqual(results.map(row => [row.dataset, row.mode]), [
-    ['standards', 'full'], ['standard_requests', 'full'], ['print_jobs', 'full'], ['audit_logs', 'full'], ['requests', 'full']
+    ['standards', 'full'], ['standard_requests', 'full'], ['print_jobs', 'full'], ['audit_logs', 'full'], ['requests', 'full'],
+    ['standard_usages', 'full'], ['standard_code_registry', 'full'], ['standard_logs', 'full']
   ]);
   const { appId: other, seed: seedOther, store: otherStore } = lab();
   await seedOther('reference_standards', standards(2));
@@ -177,6 +183,21 @@ test('access is never wider than the Firestore Rules of each collection', async 
   }
   assert.equal(await status('borrower', 'standards'), 200);
   for (const dataset of ['standard_requests', 'audit_logs', 'print_jobs', 'requests']) assert.equal(await status('borrower', dataset), 403);
+  await at('roles_config/r3').set({ permissions: [] });
+  for (const permission of ['standard_view', 'standard_edit', 'standard_approve', 'standard_log_view', 'standard_request', 'report_view']) {
+    await at(`users/${permission}`).set({ role: 'staff', roleId: 'r3', customPermissions: [permission] });
+  }
+  const allowed: Record<string, string[]> = {
+    standard_usages: ['standard_edit', 'standard_approve', 'standard_log_view'],
+    standard_code_registry: ['standard_view', 'standard_edit'],
+    standard_logs: ['standard_view'],
+  };
+  for (const [dataset, permissions] of Object.entries(allowed)) {
+    await refresh(dataset);
+    for (const uid of ['standard_view', 'standard_edit', 'standard_approve', 'standard_log_view', 'standard_request', 'report_view']) {
+      assert.equal(await status(uid, dataset), permissions.includes(uid) ? 200 : 403, `${uid} ${dataset}`);
+    }
+  }
   assert.equal((await call({ dataset: '__proto__' })).status, 400);
   assert.equal((await call({ dataset: 'standards', part: '0', generation: '99' })).status, 409);
   assert.equal((await call({ dataset: 'standards', part: '9', generation: '1' })).status, 400);
@@ -445,4 +466,189 @@ test('statistics and export take the whole catalogue from the snapshot, or read 
 
   await seed('reference_standards', { undated: { name: 'Không có ngày', status: 'AVAILABLE' }, undated2: { name: 'Không có ngày', status: 'AVAILABLE' } });
   assert.ok((await same()).active.includes('undated:Không có ngày:AVAILABLE'));
+});
+
+/** Standards with a code, its registry entry, a request, and the same usage log in both places. */
+async function codeLab(count = 30) {
+  const kit = lab();
+  const code = (i: number) => `A${String(i).padStart(3, '0')}`;
+  const rows = (prefix: string, make: (i: number) => Record<string, unknown>) =>
+    Object.fromEntries(Array.from({ length: count }, (_, i) => [`${prefix}${i}`, make(i)]));
+  const old = (i: number) => ago(2000 + i);
+  await kit.seed('users', { manager: { role: 'manager' } });
+  await kit.seed('reference_standards', rows('s', i => ({
+    name: `Chuẩn ${i}`, internal_id: code(i), status: 'AVAILABLE', lifecycle_status: 'ACTIVE', lastUpdated: ago(100 + i)
+  })));
+  await kit.seed('standard_code_registry', Object.fromEntries(Array.from({ length: count }, (_, i) => [code(i), {
+    id: code(i), internal_id: code(i), status: 'ASSIGNED', currentStandardId: `s${i}`, assignmentCount: 1, lastUpdated: old(i)
+  }])));
+  await kit.seed('standard_requests', rows('q', i => ({ standardId: `s${i}`, internalId: code(i), status: 'COMPLETED', lastUpdated: old(i) })));
+  // Old logs carry no change date, in either collection.
+  await kit.seed('standard_usages', rows('u', i => ({ standardId: `s${i}`, internalId: code(i), timestamp: 1000 + i, amount_used: 0 })));
+  for (let i = 0; i < count; i += 2) await kit.at(`reference_standards/s${i}/logs/u${i}`).set({ standardId: `s${i}`, internalId: code(i), timestamp: 1000 + i });
+  // Shares the collection name with the logs above, but is the main audit trail.
+  await kit.seed('logs', logs(5));
+  const refreshAll = async () => {
+    for (const name of ['standards', 'standard_requests', 'standard_usages', 'standard_code_registry', 'standard_logs']) await kit.refresh(name);
+  };
+  const open = (enabled = true) => {
+    const tab = kit.browser('manager', enabled);
+    const reads = { total: 0 };
+    const saved: boolean[] = [];
+    const injector = Injector.create({ providers: [
+      { provide: FirebaseService, useValue: { db: clientDb, APP_ID: kit.appId } },
+      { provide: AuthService, useValue: {
+        canEditStandards: () => true, currentUser: () => ({ uid: 'manager' }), getRequestScope: () => 'manager'
+      } },
+      { provide: FirestoreReadMonitor, useValue: { record: (_op: string, _path: string, size: number) => { reads.total += size; } } },
+      { provide: ReadSnapshotService, useValue: tab.snapshots },
+      { provide: StandardCodeRegistryService, useFactory: () => runInInjectionContext(injector, () => new StandardCodeRegistryService()) }
+    ] });
+    const sync = runInInjectionContext(injector, () => new StandardInternalIdSyncService());
+    const save = sync.saveNormalizationCertification.bind(sync);
+    sync.saveNormalizationCertification = async (verified, stats) => { saved.push(verified); await save(verified, stats); };
+    return {
+      reads, saved, sync, registry: injector.get(StandardCodeRegistryService),
+      duplicates: runInInjectionContext(injector, () => new StandardCodeDuplicateReconciliationService())
+    };
+  };
+  return { ...kit, code, refreshAll, open };
+}
+const comparable = ({ scanId, generatedAt, ...report }: any) => report;
+
+test('logs under each standard are copied apart from the main log and follow every kind of change', async () => {
+  const { at, refresh } = await codeLab(10);
+  assert.deepEqual({ ...await refresh('standard_logs'), reads: 0 }, { dataset: 'standard_logs', mode: 'full', reads: 0, count: 5 });
+  const idle = await refresh('standard_logs');
+  assert.equal(idle.mode, 'unchanged');
+  assert.ok(idle.reads <= 3, `idle night cost ${idle.reads}`);
+
+  // New log: only the standard is dated.
+  await at('reference_standards/s1/logs/new').set({ standardId: 's1', timestamp: 5 });
+  await at('reference_standards/s1').update({ lastUpdated: Timestamp.now() });
+  assert.deepEqual([(await refresh('standard_logs')).mode, (await refresh('standard_logs')).count], ['delta', 6]);
+  // Withdrawn log: only its journal entry is dated.
+  await at('reference_standards/s2/logs/u2').update({ _isDeleted: true });
+  await at('standard_usages/u2').update({ _isDeleted: true, lastUpdated: Timestamp.now() });
+  assert.equal((await refresh('standard_logs')).mode, 'delta');
+  // An untraced removal shows in the count and rebuilds the copy.
+  await at('reference_standards/s4/logs/u4').delete();
+  assert.deepEqual([(await refresh('standard_logs')).mode, (await refresh('standard_logs')).count], ['full', 5]);
+});
+
+test('a code scan from the copies equals the direct scan and costs a few reads', async () => {
+  const { at, code, refreshAll, open } = await codeLab(30);
+  // Findings of every sort, some of them older than the copy.
+  await at('standard_requests/q3').update({ internalId: 'B999' });
+  await at(`standard_code_registry/${code(5)}`).update({ currentStandardId: 's6' });
+  await at('standard_code_registry/legacy one').set({ id: 'A005', internal_id: 'a005', status: 'AVAILABLE', lastUpdated: ago(900) });
+  await at('reference_standards/s8/logs/u8').update({ internalId: 'C111' });
+  await refreshAll();
+  // And some made after it, one per way a nested log can change.
+  await at('reference_standards/s7').update({ internal_id: ' a007', lastUpdated: Timestamp.now() });
+  await at('standard_usages/u9').update({ internalId: 'B111', lastUpdated: Timestamp.now() });
+  await at('reference_standards/s9/logs/late').set({ standardId: 's9', internalId: 'B111', timestamp: 9 });
+  await at('reference_standards/s10/logs/u10').update({ internalId: 'B222' });
+  await at('standard_code_sync_batches/b1').set({
+    createdAt: Timestamp.now(), changes: [{ collection: 'reference_standard_logs', documentId: 's10::u10', field: 'internalId' }]
+  });
+
+  const direct = open(false);
+  const expected = comparable(await direct.sync.scan());
+  const preview = open();
+  const actual = comparable(await preview.sync.scan());
+  assert.ok(expected.issues.length >= 6, `only ${expected.issues.length} findings`);
+  assert.deepEqual(actual, expected);
+  assert.deepEqual([preview.saved, direct.saved], [[false], [false]]);
+  assert.ok(direct.reads.total >= 135, `direct cost ${direct.reads.total}`);
+  assert.ok(preview.reads.total <= 25, `preview cost ${preview.reads.total}`);
+
+  // Before writing, every row is read again whatever the copies say.
+  const fresh = open();
+  assert.deepEqual(comparable(await fresh.sync.scan({ fresh: true })), expected);
+  assert.equal(fresh.reads.total, direct.reads.total);
+
+  const cases = ({ cases: rows }: any) => rows;
+  assert.deepEqual(cases(await open().duplicates.scan()), cases(await open(false).duplicates.scan()));
+  const listed = open();
+  assert.deepEqual(await listed.registry.listRegistryEntries(), await open(false).registry.listRegistryEntries());
+  assert.ok(listed.reads.total <= 3, `registry cost ${listed.reads.total}`);
+});
+
+test('only a direct scan may certify the codes; a copy may only withdraw the certificate', async () => {
+  const { at, refreshAll, open } = await codeLab(6);
+  await refreshAll();
+  const first = open();
+  assert.equal((await first.sync.scan()).summary!.totalIssues, 0);
+  assert.deepEqual(first.saved, [true]);
+  assert.ok(first.reads.total >= 30, 'a clean preview is confirmed by a direct scan once');
+
+  const again = open();
+  await again.sync.scan();
+  assert.deepEqual(again.saved, [], 'an existing certificate is left as it is');
+  assert.ok(again.reads.total <= 15, `second preview cost ${again.reads.total}`);
+
+  await at('reference_standards/s1').update({ internal_id: 'a001 ', lastUpdated: Timestamp.now() });
+  const broken = open();
+  await broken.sync.scan();
+  assert.deepEqual(broken.saved, [false]);
+});
+
+test('a copy that misses a row is refused, and the sync history reads only what it shows', async () => {
+  const { at, seed, refreshAll, open } = await codeLab(8);
+  await refreshAll();
+  await at('standard_code_registry/A003').delete();
+  const tab = open();
+  const rows = await tab.registry.listRegistryEntries();
+  assert.deepEqual(rows.map(row => row.id), ['A000', 'A001', 'A002', 'A004', 'A005', 'A006', 'A007']);
+  assert.ok(tab.reads.total >= 7);
+
+  await seed('standard_code_sync_batches', Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`b${i}`, { createdAt: ago(i), changes: [] }])));
+  const history = open();
+  assert.deepEqual((await history.sync.getRecentBatches(20)).map(row => row.id), Array.from({ length: 20 }, (_, i) => `b${i}`));
+  assert.equal(history.reads.total, 20);
+});
+
+test('the usage journal opens newest first from the copy, and its export equals the direct read', async () => {
+  const { appId, at, refreshAll, browser } = await codeLab(40);
+  await refreshAll();
+  await at('standard_usages/u4').update({ _isDeleted: true, lastUpdated: Timestamp.now() });
+  await at('standard_usages/fresh').set({ standardId: 's1', timestamp: 9_999, lastUpdated: Timestamp.now() });
+
+  const open = async (enabled: boolean) => {
+    const reads = { list: 0, export: 0 };
+    let phase: keyof typeof reads = 'list';
+    const readMonitor = { record: (_op: string, _path: string, size: number) => { reads[phase] += size; } };
+    const sync = Object.create(DeltaSyncService.prototype) as any;
+    Object.assign(sync, {
+      fb: clientDb, coverage: new WeakMap(), _singletons: new Map(), _diagnostics: [], _persistenceDisabledKeys: new Set(),
+      _volatileCursors: new Map(), _resourceLimitPauses: new Map(), canPersist: () => false,
+      _idbStorage: { isAvailable: () => false, remove: async () => {} }, readMonitor
+    });
+    const usage = Object.create(StandardUsageService.prototype) as any;
+    Object.assign(usage, {
+      fb: { db: clientDb, APP_ID: appId }, deltaSync: sync, readMonitor, historyPages: new Map(), readSnapshots: browser('manager', enabled).snapshots,
+      auth: { currentUser: () => ({ uid: 'manager' }), getDeltaCacheScope: () => 'manager', getRequestScope: () => 'manager' }
+    });
+    let list: any[] = [];
+    const stop = usage.listenToGlobalUsageLogs((next: any[]) => { list = next; });
+    assert.equal(await sync.waitForSingletonReady(usage.usageCacheKey, 8000), true);
+    // A use recorded while closing a request shows in the open journal at once.
+    const opened = list;
+    const requests = Object.create(StandardRequestService.prototype) as any;
+    Object.assign(requests, { fb: usage.fb, auth: usage.auth, deltaSync: sync, cache: { invalidateExpiryAlertCache() {} } });
+    requests.publishUsageChanges([{ id: 'closing', standardId: 's2', timestamp: 10_000 }]);
+    assert.equal(list[0].id, 'closing');
+    list = opened;
+    stop();
+    phase = 'export';
+    const exported = await usage.getUsageLogsForExport();
+    return { reads, list: list.map(row => row.id), exported };
+  };
+  const [copied, direct] = [await open(true), await open(false)];
+  assert.deepEqual(copied.list, direct.list);
+  assert.deepEqual([copied.list[0], copied.list.length, copied.list.includes('u4')], ['fresh', 40, false]);
+  assert.deepEqual(copied.exported, direct.exported);
+  assert.ok(copied.reads.list <= 4 && copied.reads.export <= 4, JSON.stringify(copied.reads));
+  assert.ok(direct.reads.list >= 41 && direct.reads.export >= 41, JSON.stringify(direct.reads));
 });

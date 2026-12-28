@@ -13,6 +13,8 @@ import {
 import { FirebaseService } from '../../../core/services/firebase.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { FirestoreReadMonitor } from '../../../core/services/firestore-read-monitor.service';
+import { ReadSnapshotService } from '../../../core/services/read-snapshot.service';
+import { readStandardRows, type StandardRowSource } from './standard-snapshot-rows';
 import { isDeltaResourceExhaustedError } from '../../../core/services/delta-sync.service';
 import {
   ReferenceStandard,
@@ -226,12 +228,12 @@ export class StandardCodeRecallService {
   private auth = inject(AuthService);
   private registry = inject(StandardCodeRegistryService);
   private readMonitor = inject(FirestoreReadMonitor);
+  private readSnapshots = inject(ReadSnapshotService, { optional: true });
 
   async scanHiddenStandardCodes(options: { fullAuditScan?: boolean } = {}): Promise<StandardCodeRecallReport> {
     if (!this.auth.canEditStandards()) throw new Error('Bạn không có quyền thu hồi mã của chuẩn đã ẩn.');
     const base = `artifacts/${this.fb.APP_ID}`;
     const standardsCollection = collection(this.fb.db, `${base}/reference_standards`);
-    const registryCollection = collection(this.fb.db, `${base}/standard_code_registry`);
     const requestsCollection = collection(this.fb.db, `${base}/standard_requests`);
 
     const isCertified = await this.registry.isNormalizationCertified();
@@ -291,14 +293,17 @@ export class StandardCodeRecallService {
       standards = [...relatedStandardsMap.values()];
 
     } else {
-      const [standardsSnapshot,registriesSnapshot] = await Promise.all([
-        readStandardPages(standardsCollection),readStandardPages(registryCollection)
+      // Only finds candidates: each recall checks ownership again in a transaction.
+      const source: StandardRowSource = {
+        db: this.fb.db, base, snapshots: this.readSnapshots,
+        record: (path, reads) => this.readMonitor?.record?.('getDocs', path, reads, { phase: 'batch' }),
+      };
+      const [standardRows, registryRows] = await Promise.all([
+        readStandardRows(source, 'reference_standards'), readStandardRows(source, 'standard_code_registry'),
       ]);
-      this.readMonitor?.record?.('getDocs', base+'/reference_standards', standardsSnapshot.size, {phase:'batch'});
-      this.readMonitor?.record?.('getDocs', base+'/standard_code_registry', registriesSnapshot.size, {phase:'batch'});
-      standards = standardsSnapshot.docs.map(row => ({...row.data(),id:row.id} as ReferenceStandard));
+      standards = standardRows.rows.map(row => ({...row.data,id:row.id} as ReferenceStandard));
       hidden = standards.filter(row => row._isDeleted === true || row.status === 'DELETED');
-      registries = registriesSnapshot.docs.map(row=>({...row.data(),id:row.id} as StandardCodeRegistry));
+      registries = registryRows.rows.map(row=>({...row.data,id:row.id} as StandardCodeRegistry));
     }
     const related = await relatedRequests(requestsCollection,hidden.map(row=>row.id));
     this.readMonitor?.record?.('getDocs',base+'/standard_requests',related.docs.length,{phase:'batch'});
