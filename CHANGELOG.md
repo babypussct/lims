@@ -2,7 +2,25 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.28-b02
+## Phiên bản hiện tại: v26.12.28-b03
+
+### v26.12.28-b03
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Tab Sổ mã & Sự kiện chỉ còn hiện sổ mã, không còn kèm phần lịch sử đồng bộ ở phía trên.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Khi không tải được sổ mã hoặc lịch sử đồng bộ, màn hình báo lỗi tải thay vì báo không có dữ liệu.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Tab Sổ mã & Sự kiện không còn báo nhầm “Chưa có đợt đồng bộ mã nào được thực hiện” khi thực tế đã có.
 
 ### v26.12.28-b02
 

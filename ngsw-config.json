@@ -9,14 +9,12 @@
     "!/api/**"
   ],
   "appData": {
-    "version": "v26.12.28-b02",
-    "title": "Kho chuẩn đọc ít Firestore hơn",
+    "version": "v26.12.28-b03",
+    "title": "Sổ mã chất chuẩn hiển thị gọn và đúng",
     "features": [
-      "Các công cụ mã chất chuẩn và Nhật ký dùng chuẩn lấy dữ liệu cũ từ bản chụp trên Google Drive riêng, chỉ đọc thêm phần vừa thay đổi từ Firestore.",
-      "Nhật ký dùng chuẩn hiện đủ các lần dùng từ tháng 4 và đầu tháng 5/2026 mà trước đây màn hình bỏ sót.",
-      "Đồng bộ mã nội bộ, đối soát mã trùng, thu hồi mã và sổ mã dùng bản chụp khi xem trước; trước khi ghi, hệ thống vẫn kiểm tra trực tiếp trên Firestore.",
-      "Lịch sử đồng bộ mã chỉ tải các đợt gần nhất được hiển thị.",
-      "Nếu bản chụp thiếu, lỗi hoặc không khớp số dòng, màn hình tự đọc đầy đủ từ Firestore như trước."
+      "Tab Sổ mã & Sự kiện chỉ còn hiện sổ mã, không còn kèm phần lịch sử đồng bộ ở phía trên.",
+      "Khi không tải được sổ mã hoặc lịch sử đồng bộ, màn hình báo lỗi tải thay vì báo không có dữ liệu.",
+      "Tab Sổ mã & Sự kiện không còn báo nhầm “Chưa có đợt đồng bộ mã nào được thực hiện” khi thực tế đã có."
     ]
   },
   "assetGroups": [

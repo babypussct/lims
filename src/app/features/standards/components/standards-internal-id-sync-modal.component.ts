@@ -419,7 +419,7 @@ export type { CorrectionValidationResult };
                 <div class="py-20 text-center text-slate-400"><i class="fa-solid fa-spinner fa-spin text-3xl mb-3" aria-hidden="true"></i><p class="text-sm font-bold">Đang đọc danh sách mã và các bản sao lịch sử...</p></div>
               }
             </main>
-          } @else {
+          } @else if (activeView() === 'history') {
             <main class="flex-1 overflow-y-auto custom-scrollbar bg-slate-50/60 dark:bg-slate-950/30 p-4 sm:p-6 space-y-4">
               @if (errorMessage()) {
                 <div class="rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/20 text-red-700 dark:text-red-300 px-4 py-3 text-xs font-bold">{{errorMessage()}}</div>
@@ -441,10 +441,12 @@ export type { CorrectionValidationResult };
                   <p class="text-xs font-bold">Đang tải lịch sử các đợt đồng bộ...</p>
                 </div>
               } @else if (historyBatches().length === 0) {
-                <div class="py-16 text-center text-slate-400">
-                  <i class="fa-solid fa-clock-rotate-left text-3xl mb-2 opacity-50" aria-hidden="true"></i>
-                  <p class="text-xs font-bold">Chưa có đợt đồng bộ mã nào được thực hiện.</p>
-                </div>
+                @if (!errorMessage()) {
+                  <div class="py-16 text-center text-slate-400">
+                    <i class="fa-solid fa-clock-rotate-left text-3xl mb-2 opacity-50" aria-hidden="true"></i>
+                    <p class="text-xs font-bold">Chưa có đợt đồng bộ mã nào được thực hiện.</p>
+                  </div>
+                }
               } @else {
                 <div class="space-y-3">
                   @for (batch of historyBatches(); track batch.id) {
@@ -625,16 +627,21 @@ export type { CorrectionValidationResult };
             </section>
 
             <main class="flex-1 overflow-y-auto custom-scrollbar bg-slate-50/60 dark:bg-slate-950/30 p-4 sm:p-6 space-y-4">
+              @if (errorMessage()) {
+                <div class="rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/20 text-red-700 dark:text-red-300 px-4 py-3 text-xs font-bold">{{errorMessage()}}</div>
+              }
               @if (isLoadingRegistry()) {
                 <div class="py-16 text-center text-slate-400">
                   <i class="fa-solid fa-spinner fa-spin text-3xl mb-3 text-indigo-500" aria-hidden="true"></i>
                   <p class="text-xs font-bold">Đang tải dữ liệu sổ mã và lịch sử sở hữu...</p>
                 </div>
               } @else if (filteredRegistryEntries().length === 0) {
-                <div class="py-16 text-center text-slate-400">
-                  <i class="fa-solid fa-book-bookmark text-3xl mb-3 opacity-40" aria-hidden="true"></i>
-                  <p class="text-xs font-bold">Không tìm thấy mã quản lý nào phù hợp với bộ lọc hiện tại.</p>
-                </div>
+                @if (!errorMessage()) {
+                  <div class="py-16 text-center text-slate-400">
+                    <i class="fa-solid fa-book-bookmark text-3xl mb-3 opacity-40" aria-hidden="true"></i>
+                    <p class="text-xs font-bold">Không tìm thấy mã quản lý nào phù hợp với bộ lọc hiện tại.</p>
+                  </div>
+                }
               } @else {
                 <div class="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
                   <table class="w-full text-left text-xs">
