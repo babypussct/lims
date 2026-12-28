@@ -4,7 +4,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule, ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { StateService } from '../../core/services/state.service';
-import { INVENTORY_STOCK_CHANGED, InventoryService } from './inventory.service';
+import { INVENTORY_ITEM_EXISTS, INVENTORY_STOCK_CHANGED, InventoryService } from './inventory.service';
 import { InventoryItem } from '../../core/models/inventory.model';
 import { Sop } from '../../core/models/sop.model';
 import { Recipe } from '../../core/models/recipe.model'; // Import Recipe
@@ -438,6 +438,8 @@ export class InventoryComponent implements OnInit, OnDestroy {
       } catch (e: any) {
           if (e.code === 'resource-exhausted') {
              this.toast.show('Lỗi: Hết dung lượng lưu trữ (Quota).', 'error');
+          } else if (e?.message === INVENTORY_ITEM_EXISTS) {
+             this.toast.show('Mã này đã có trong kho hoặc trong Thùng rác. Hãy nhập thêm kho hoặc khôi phục vật tư đó thay vì tạo mới.', 'warning');
           } else if (e?.message === INVENTORY_STOCK_CHANGED) {
              this.toast.show('Tồn kho vừa thay đổi trong lúc bạn sửa. Đóng và mở lại form để lấy số mới rồi lưu lại.', 'warning');
           } else {
