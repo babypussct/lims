@@ -10,19 +10,16 @@ import {
   buildReportSopOptions,
   describeUnresolvedNxtApprovals,
   enrichReportLogsWithPrintData,
-  findUnresolvedLegacyNxtApprovalLogs,
   filterReportRequests,
   getReportRequestDate,
   getMonthKeysForStatisticsRange,
   matchesReportSop,
   needsLegacyNxtPrintData,
   needsPrintDataForSopIdentity,
-  describeFinalAmountNxtApprovals,
-  NXT_FINAL_AMOUNT_REQUEST_IDS,
-  recoverLegacyNxtApprovalLogsFromRequests,
   resolveNxtInventoryDeltas,
   resolveStatisticsDateRange
 } from './statistics-report.utils';
+import { buildNxtLedger } from './nxt-ledger';
 
 function day(samples: number, batches: number, qcs = 0): MonthlyStatsDoc[string] {
   return {
@@ -317,156 +314,6 @@ test('N-X-T approval logs recover legacy printData when canonical deltas are abs
   });
 });
 
-test('N-X-T fails completeness for every legacy approval that has no recoverable snapshot', () => {
-  const embedded = log({
-    id: 'embedded',
-    action: 'APPROVE_REQUEST',
-    printData: printData([{ name: 'chem-a', stockNeed: 1 }])
-  });
-  const splitStorage = log({ id: 'split', action: 'APPROVE_REQUEST', printJobId: 'job-1' });
-  const preSplitStorage = log({ id: 'pre-split', action: 'DIRECT_APPROVE' });
-  const canonical = log({
-    id: 'canonical',
-    action: 'APPROVE_REQUEST',
-    inventoryDeltas: { 'chem-a': -2 }
-  });
-
-  assert.deepEqual(
-    findUnresolvedLegacyNxtApprovalLogs(
-      [embedded, splitStorage, preSplitStorage, canonical],
-      new Map([['split', printData([{ name: 'chem-b', stockNeed: 2 }])]])
-    ).map(item => item.id),
-    ['pre-split']
-  );
-
-  assert.deepEqual(
-    findUnresolvedLegacyNxtApprovalLogs([splitStorage, preSplitStorage], new Map()).map(item => item.id),
-    ['split', 'pre-split']
-  );
-});
-
-test('N-X-T recovers a missing legacy approval snapshot from unchanged request items', () => {
-  const approval = log({
-    id: 'approval-1',
-    action: 'DIRECT_APPROVE_PLAN',
-    requestId: 'request-1',
-    printJobId: 'deleted-job'
-  });
-  const recovered = recoverLegacyNxtApprovalLogsFromRequests(
-    [approval],
-    new Map(),
-    new Map([['request-1', request({
-      id: 'request-1',
-      items: [
-        { name: 'chem-a', amount: 1.25, displayAmount: 1.25, unit: 'g', stockUnit: 'g' },
-        { name: 'chem-a', amount: 0.75, displayAmount: 0.75, unit: 'g', stockUnit: 'g' },
-        { name: 'chem-b', amount: 2, displayAmount: 2, unit: 'mL', stockUnit: 'mL' }
-      ]
-    })]])
-  );
-
-  assert.deepEqual(recovered[0].inventoryDeltas, { 'chem-a': -2, 'chem-b': -2 });
-  assert.deepEqual(findUnresolvedLegacyNxtApprovalLogs(recovered, new Map()), []);
-});
-
-test('N-X-T recovers approval and edit deltas from the legacy inventory diff chain', () => {
-  const approval = log({
-    id: 'approval-1',
-    action: 'APPROVE_REQUEST',
-    requestId: 'request-1',
-    timestamp: new Date('2026-08-10T10:00:00+07:00')
-  });
-  const edit = log({
-    id: 'edit-1',
-    action: 'EDIT_REQUEST',
-    requestId: 'request-1',
-    timestamp: new Date('2026-08-11T10:00:00+07:00'),
-    diff: [{
-      field: 'inventoryItems',
-      oldValue: { 'chem-a': { amount: 3, unit: 'g' }, 'chem-b': { amount: 1, unit: 'mL' } },
-      newValue: { 'chem-a': { amount: 2, unit: 'g' }, 'chem-b': { amount: 2, unit: 'mL' } }
-    }]
-  });
-  const recovered = recoverLegacyNxtApprovalLogsFromRequests(
-    [approval, edit],
-    new Map(),
-    new Map([['request-1', request({
-      id: 'request-1',
-      items: [{ name: 'chem-a', amount: 1, displayAmount: 1, unit: 'g', stockUnit: 'g' }]
-    })]])
-  );
-
-  assert.deepEqual(recovered[0].inventoryDeltas, { 'chem-a': -3, 'chem-b': -1 });
-  assert.deepEqual(recovered[1].inventoryDeltas, { 'chem-a': 1, 'chem-b': -1 });
-  assert.deepEqual(findUnresolvedLegacyNxtApprovalLogs(recovered, new Map()), []);
-});
-
-test('N-X-T refuses request fallback when a later legacy edit has no auditable diff', () => {
-  const approval = log({ id: 'approval-1', action: 'APPROVE_REQUEST', requestId: 'request-1' });
-  const unknownEdit = log({
-    id: 'edit-1',
-    action: 'EDIT_REQUEST',
-    requestId: 'request-1',
-    timestamp: new Date('2026-08-11T10:00:00+07:00')
-  });
-  const recovered = recoverLegacyNxtApprovalLogsFromRequests(
-    [approval, unknownEdit],
-    new Map(),
-    new Map([['request-1', request({
-      id: 'request-1',
-      items: [{ name: 'chem-a', amount: 1, displayAmount: 1, unit: 'g', stockUnit: 'g' }]
-    })]])
-  );
-
-  assert.equal(recovered[0], approval);
-  assert.deepEqual(findUnresolvedLegacyNxtApprovalLogs(recovered, new Map()).map(item => item.id), ['approval-1']);
-});
-
-test('N-X-T counts an accepted approval by its final amounts, and only that one', () => {
-  assert.deepEqual([...NXT_FINAL_AMOUNT_REQUEST_IDS], ['O5ClorsxKkUn1Sdf0EpF']);
-  const day = (time: string) => new Date(`2026-07-23T${time}:00+07:00`);
-  const rows = (requestId: string) => [
-    log({ id: `${requestId}-approval`, action: 'DIRECT_APPROVE_PLAN', requestId, printJobId: 'deleted-job', timestamp: day('10:57') }),
-    log({ id: `${requestId}-unknown`, action: 'EDIT_REQUEST', requestId, timestamp: day('15:25') }),
-    log({ id: `${requestId}-no-stock`, action: 'EDIT_REQUEST', requestId, timestamp: day('16:01'), diff: [
-      { field: 'sampleTargetMap', oldValue: {}, newValue: { a: 1 } }
-    ] })
-  ];
-  const items = [
-    { name: 'chem-a', amount: 6.5, displayAmount: 6.5, unit: 'g', stockUnit: 'g' },
-    { name: 'chem-b', amount: 2, displayAmount: 2, unit: 'mL', stockUnit: 'mL' }
-  ];
-  const accepted = rows('O5ClorsxKkUn1Sdf0EpF');
-  const other = rows('another-request');
-  const requests = new Map(['O5ClorsxKkUn1Sdf0EpF', 'another-request'].map(id => [id, request({ id, items })]));
-  const recovered = recoverLegacyNxtApprovalLogsFromRequests([...accepted, ...other], new Map(), requests);
-
-  assert.deepEqual(recovered[0].inventoryDeltas, { 'chem-a': -6.5, 'chem-b': -2 });
-  assert.equal(accepted[0].inventoryDeltas, undefined, 'the stored row is left as it is');
-  assert.deepEqual(findUnresolvedLegacyNxtApprovalLogs(recovered, new Map()).map(row => row.id), ['another-request-approval']);
-  const note = describeFinalAmountNxtApprovals([accepted[0], other[0]]);
-  assert.match(note, /O5ClorsxKkUn1Sdf0EpF \(duyệt 23\/07\/2026/);
-  assert.doesNotMatch(note, /another-request/);
-  assert.equal(describeFinalAmountNxtApprovals([other[0]]), '');
-
-  // Without the request there is nothing to count by, so it still blocks.
-  assert.equal(recoverLegacyNxtApprovalLogsFromRequests(accepted, new Map(), new Map())[0], accepted[0]);
-
-  // An edit that did record its stock effect must not be counted twice.
-  const laterEdits = [
-    log({ id: 'recorded', action: 'EDIT_REQUEST', requestId: accepted[0].requestId, timestamp: day('17:00'), inventoryDeltas: { 'chem-a': -1.5 } }),
-    log({ id: 'with-diff', action: 'EDIT_REQUEST', requestId: accepted[0].requestId, timestamp: day('18:00'), diff: [{
-      field: 'inventoryItems', oldValue: { 'chem-b': { amount: 3 } }, newValue: { 'chem-b': { amount: 2 } }
-    }] })
-  ];
-  const total = aggregateNxtMovements(
-    recoverLegacyNxtApprovalLogsFromRequests([...accepted, ...laterEdits], new Map(), requests),
-    new Map(), day('00:00').getTime(), day('23:59').getTime()
-  );
-  const net = (id: string) => total.get(id)!.inPeriodImport - total.get(id)!.inPeriodExport;
-  assert.deepEqual([net('chem-a'), net('chem-b')], [-6.5, -2]);
-});
-
 test('N-X-T all-SOP aggregation separates imports, exports and future net change', () => {
   const start = new Date('2026-08-01T00:00:00+07:00').getTime();
   const end = new Date('2026-08-10T23:59:59.999+07:00').getTime();
@@ -504,7 +351,7 @@ test('an approval that recorded no stock movement does not block N-X-T', () => {
   const approval = log({ id: 'no-stock', action: 'APPROVE_REQUEST', inventoryDeltas: {} });
 
   assert.equal(needsLegacyNxtPrintData(approval), false);
-  assert.deepEqual(findUnresolvedLegacyNxtApprovalLogs([approval], new Map()), []);
+  assert.deepEqual(buildNxtLedger([approval], new Map()).unresolved, []);
   assert.deepEqual(resolveNxtInventoryDeltas(approval, printData([{ name: 'chem-a', stockNeed: 3 }])), {});
 });
 
@@ -514,7 +361,7 @@ test('an approval with unreadable deltas still blocks N-X-T', () => {
     action: 'APPROVE_REQUEST',
     inventoryDeltas: { 'chem-a': 'x' } as unknown as Record<string, number>
   });
-  assert.deepEqual(findUnresolvedLegacyNxtApprovalLogs([approval], new Map()).map(item => item.id), ['broken']);
+  assert.deepEqual(buildNxtLedger([approval], new Map()).unresolved.map(item => item.id), ['broken']);
 });
 
 test('the N-X-T error names each blocking approval and caps a long list', () => {
@@ -527,7 +374,7 @@ test('the N-X-T error names each blocking approval and caps a long list', () => 
   });
   assert.equal(
     describeUnresolvedNxtApprovals([approval, log({ id: 'log-2', timestamp: new Date(2026, 2, 6, 9) })]),
-    'Thiếu số liệu trừ kho của 2 lượt duyệt nên chưa tính được nhập - xuất - tồn: '
+    'Thiếu số liệu trừ kho của 2 lượt duyệt, sửa hoặc thu hồi phiếu nên chưa tính được nhập - xuất - tồn: '
       + 'phiếu REQ-1 (duyệt 05/03/2026, SOP A); nhật ký log-2 (duyệt 06/03/2026).'
   );
   assert.match(describeUnresolvedNxtApprovals(Array.from({ length: 7 }, () => approval)), /; và 2 lượt khác\.$/);

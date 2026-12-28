@@ -131,14 +131,13 @@ describe('dashboard shared UI primitive integration', () => {
 
     assert.ok(loaderStart >= 0);
     assert.match(loader, /enrichReportLogsWithPrintData\(logs, printDataByLog\)/);
-    assert.doesNotMatch(loader, /findUnresolvedLegacyNxtApprovalLogs/);
+    assert.doesNotMatch(loader, /loadNxtLedger|unresolved/);
 
     const nxtStart = component.indexOf('async generateNxtReport(');
     const nxtEnd = component.indexOf('filteredLogs = computed', nxtStart);
     const nxtLoader = component.slice(nxtStart, nxtEnd);
-    assert.match(nxtLoader, /getRequestsForLogs\(unresolvedBeforeRequestFallback\)/);
-    assert.match(nxtLoader, /recoverLegacyNxtApprovalLogsFromRequests/);
-    assert.match(nxtLoader, /findUnresolvedLegacyNxtApprovalLogs\(recoverableLogs, legacyPrintData\)/);
+    assert.match(nxtLoader, /loadNxtLedger\(\{/);
+    assert.match(nxtLoader, /ensureReportInventoryLoaded\(true\)/, 'stock must be as fresh as the log rows');
   });
 
   it('freezes one canonical report snapshot before building the Excel workbook', () => {

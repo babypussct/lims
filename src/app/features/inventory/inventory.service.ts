@@ -26,6 +26,7 @@ export interface InventoryPage {
 
 /** The balance changed after the edit form was opened; saving it would overwrite that change. */
 export const INVENTORY_STOCK_CHANGED = 'INVENTORY_STOCK_CHANGED';
+export const INVENTORY_ITEM_EXISTS = 'INVENTORY_ITEM_EXISTS';
 
 @Injectable({ providedIn: 'root' })
 export class InventoryService {
@@ -332,6 +333,11 @@ export class InventoryService {
     await runTransaction(this.fb.db, async (transaction) => {
         // A. Inventory Write
         if (isNew) {
+            // Creating over an existing item would replace its balance without a trace.
+            const existing = await transaction.get(invRef);
+            if (existing.exists()) {
+                throw new Error(INVENTORY_ITEM_EXISTS);
+            }
             transaction.set(invRef, { ...item, lastUpdated: serverTimestamp() }, { merge: true });
         } else {
             const snapshot = await transaction.get(invRef);

@@ -27,7 +27,7 @@ import {
 import { ActivityEventService } from '../../core/services/activity-event.service';
 import type { InventoryItem } from '../../core/models/inventory.model';
 import { buildStockCardDocument } from './inventory-print-document';
-import { INVENTORY_STOCK_CHANGED, InventoryService } from './inventory.service';
+import { INVENTORY_ITEM_EXISTS, INVENTORY_STOCK_CHANGED, InventoryService } from './inventory.service';
 
 // Expected Rules denials are part of these tests; keep them out of the output.
 setLogLevel('silent');
@@ -323,7 +323,7 @@ test('InventoryService creates and edits items with matching history', async () 
 
 test('InventoryService create cannot overwrite an existing record and stale edits with history are rejected', async () => {
   const service = inventoryService(users.technician);
-  await assertFails(service.upsertItem({ ...methanol, name: 'Chất khác', stock: 1 } as InventoryItem, true, 'Tạo mới'));
+  await assert.rejects(service.upsertItem({ ...methanol, name: 'Chất khác', stock: 1 } as InventoryItem, true, 'Tạo mới'), { message: INVENTORY_ITEM_EXISTS });
   // The form was opened at stock 80, but the server already holds 100.
   await assert.rejects(service.upsertItem({ ...methanol, stock: 90 } as InventoryItem, false, 'Sửa', 80), { message: INVENTORY_STOCK_CHANGED });
   const current = (await read(ITEM))!;

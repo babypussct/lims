@@ -9,13 +9,14 @@
     "!/api/**"
   ],
   "appData": {
-    "version": "v26.12.27-b01",
-    "title": "Nhập - xuất - tồn cả năm tính được, báo cáo tháng bớt đọc dữ liệu",
+    "version": "v26.12.28-b01",
+    "title": "Nhập - xuất - tồn khớp với thẻ kho",
     "features": [
-      "Báo cáo nhập - xuất - tồn cả năm không còn bị chặn bởi phiếu duyệt ngày 23/07/2026: phiếu này được tính theo số lượng cuối cùng và báo cáo ghi chú rõ điều đó.",
-      "Báo cáo của tháng có nhiều hoạt động lấy dữ liệu từ bản chụp trên Google Drive thay vì đọc lại toàn bộ từ Firestore.",
-      "Bảng nhập - xuất - tồn và file Excel ghi chú phiếu nào được tính theo số lượng cuối cùng.",
-      "Báo cáo nhập - xuất - tồn chạy được khi khoảng thời gian có phiếu 23/07/2026; dữ liệu gốc của phiếu giữ nguyên."
+      "Báo cáo nhập - xuất - tồn tính đúng cả các lần thu hồi và sửa phiếu cũ, nên tồn đầu kỳ và tồn cuối kỳ khớp với thẻ kho từ ngày 01/03/2026.",
+      "Báo cáo tự đối chiếu với số tồn đã ghi trong nhật ký và nêu tên vật tư nếu có chênh lệch.",
+      "Bảng nhập - xuất - tồn tự kiểm tra với các lần nhập, xuất kho đã ghi và báo vật tư nào cần xem lại thẻ kho.",
+      "Nhập - xuất - tồn tính từ 01/03/2026, ngày kho được theo dõi chính thức; khoảng thời gian trước đó có ghi chú rõ.",
+      "Mỗi lần lập báo cáo đều lấy tồn kho mới nhất."
     ]
   },
   "assetGroups": [

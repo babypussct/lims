@@ -32,19 +32,15 @@ import {
   aggregateSopFrequency,
   buildReportSopOptions,
   enrichReportLogsWithPrintData,
-  describeUnresolvedNxtApprovals,
-  findUnresolvedLegacyNxtApprovalLogs,
   filterReportRequests,
   getReportRequestDate,
   getMonthKeysForStatisticsRange,
   matchesReportSop,
-  needsLegacyNxtPrintData,
   needsPrintDataForSopIdentity,
-  describeFinalAmountNxtApprovals,
-  recoverLegacyNxtApprovalLogsFromRequests,
   resolveStatisticsDateRange,
   type ReportSopOption
 } from './statistics-report.utils';
+import { NXT_BASELINE, loadNxtLedger } from './nxt-ledger';
 
 interface NxtReportItem {
   id: string;
@@ -163,7 +159,7 @@ export class StatisticsComponent {
   isLoading = signal(false);
   hasGenerated = signal(false);
   nxtData = signal<NxtReportItem[]>([]);
-  /** Names the approvals that this N-X-T counted by their final amounts. */
+  /** What the reader must know about this N-X-T: start day, combined approvals, unexplained differences. */
   nxtNote = signal('');
   private statsIdentity = '';
   statsData = signal<Record<string, MonthlyStatsDoc>>({});
@@ -1341,6 +1337,7 @@ export class StatisticsComponent {
       const filterStart = this.startDate();
       const filterEnd = this.endDate();
       const sopId = reportContext?.sopId ?? this.selectedSopId();
+      const sopName = this.getSelectedSopName();
       const fallbackKey = this.getToday();
       this.isLoading.set(true);
       this.nxtData.set([]);
@@ -1360,50 +1357,34 @@ export class StatisticsComponent {
             !filterStart && !filterEnd ? this.statsData() : {},
             fallbackKey
           );
-          const start = new Date(range.start);
-          const end = new Date(range.end);
-          const startTime = start.getTime();
-          const endTime = end.getTime();
+          const startTime = Math.max(range.start.getTime(), NXT_BASELINE.getTime());
+          const endTime = range.end.getTime();
 
-          await this.ensureReportInventoryLoaded();
-          if (generation !== this.nxtReportGeneration) {
-              throw new Error('Bộ lọc Báo Cáo đã thay đổi trong lúc đang tính N-X-T.');
-          }
-          const inventory = this.reportInventory();
+          // Balances are worked out backwards from today's stock, so the stock
+          // must be as fresh as the log rows it is compared with.
+          const ledger = await loadNxtLedger({
+              inventory: async () => {
+                  await this.ensureReportInventoryLoaded(true);
+                  return this.reportInventory();
+              },
+              logs: (from, to) => this.audit.getLogsByDateRange(from, to),
+              printData: rows => this.audit.getPrintDataForLogs(rows),
+              requests: rows => this.audit.getRequestsForLogs(rows)
+          }, range, () => {
+              if (generation !== this.nxtReportGeneration) {
+                  throw new Error('Bộ lọc Báo Cáo đã thay đổi trong lúc đang tính N-X-T.');
+              }
+          });
+          const { inventory } = ledger;
+          this.nxtNote.set(ledger.note);
+          const movements = aggregateNxtMovements(ledger.movements, ledger.printData, startTime, endTime, sopId, sopName);
 
-          // Bug Fix: Fetch logs from 'start' up to 'today' (not just 'end') so we can
-          // correctly calculate futureNetChange (movements AFTER the period end).
-          // We need logs beyond 'end' to subtract from current stock to get end-of-period stock.
-          const maxNow = new Date(); maxNow.setHours(23,59,59,999);
-          const logs = await this.audit.getLogsByDateRange(start, maxNow);
-          if (generation !== this.nxtReportGeneration) {
-              throw new Error('Bộ lọc Báo Cáo đã thay đổi trong lúc đang tính N-X-T.');
+          if (!ledger.covered) {
+              this.hasGenerated.set(true);
+              this.setReportDatasetError('N-X-T', null);
+              return [];
           }
-          const legacyPrintData = await this.audit.getPrintDataForLogs(
-              logs.filter(needsLegacyNxtPrintData)
-          );
-          if (generation !== this.nxtReportGeneration) {
-              throw new Error('Bộ lọc Báo Cáo đã thay đổi trong lúc đang tính N-X-T.');
-          }
-          const unresolvedBeforeRequestFallback = findUnresolvedLegacyNxtApprovalLogs(logs, legacyPrintData);
-          const legacyRequests = unresolvedBeforeRequestFallback.length > 0
-              ? await this.audit.getRequestsForLogs(unresolvedBeforeRequestFallback)
-              : new Map();
-          if (generation !== this.nxtReportGeneration) {
-              throw new Error('Bộ lọc Báo Cáo đã thay đổi trong lúc đang tính N-X-T.');
-          }
-          const recoverableLogs = recoverLegacyNxtApprovalLogsFromRequests(
-              logs,
-              legacyPrintData,
-              legacyRequests
-          );
-          const unresolvedLegacyApprovals = findUnresolvedLegacyNxtApprovalLogs(recoverableLogs, legacyPrintData);
-          if (unresolvedLegacyApprovals.length > 0) {
-              throw new Error(describeUnresolvedNxtApprovals(unresolvedLegacyApprovals));
-          }
-          this.nxtNote.set(describeFinalAmountNxtApprovals(unresolvedBeforeRequestFallback));
-          const movements = aggregateNxtMovements(recoverableLogs, legacyPrintData, startTime, endTime, sopId);
-          
+
           if (sopId === 'all') {
               const report: NxtReportItem[] = [];
               const allIds = new Set([...inventory.map(i => i.id), ...movements.keys()]);
@@ -1413,8 +1394,10 @@ export class StatisticsComponent {
                   const m = movements.get(id) || { inPeriodImport: 0, inPeriodExport: 0, futureNetChange: 0 };
                   
                   const currentStock = item ? item.stock : 0;
-                  const endStock = currentStock - m.futureNetChange;
-                  const startStock = endStock - m.inPeriodImport + m.inPeriodExport;
+                  // Sums of decimals leave a residue around zero; it is not stock.
+                  const settled = (value: number) => Math.abs(value) < 5e-4 ? 0 : value;
+                  const endStock = settled(currentStock - m.futureNetChange);
+                  const startStock = settled(endStock - m.inPeriodImport + m.inPeriodExport);
 
                   if (startStock !== 0 || m.inPeriodImport !== 0 || m.inPeriodExport !== 0 || endStock !== 0 || item) {
                       report.push({

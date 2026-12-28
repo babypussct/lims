@@ -256,38 +256,13 @@ export function needsLegacyNxtPrintData(log: Log): boolean {
     && Object.keys(normalizedInventoryDeltas(log.inventoryDeltas)).length === 0;
 }
 
-/**
- * Approval events without canonical inventory deltas must have an immutable
- * print snapshot available somewhere. Treat any missing snapshot as an
- * incomplete historical dataset, including very old rows that predate the
- * split-storage printJobId field entirely.
- */
-export function findUnresolvedLegacyNxtApprovalLogs(
-  logs: readonly Log[],
-  printDataByLog: ReadonlyMap<string, PrintData>
-): Log[] {
-  return logs.filter(log =>
-    needsLegacyNxtPrintData(log)
-    && !log.printData
-    && !printDataByLog.has(log.id)
-  );
-}
-
 /** Name the approvals that block N-X-T so they can be found and corrected. */
 export function describeUnresolvedNxtApprovals(logs: readonly Log[], maxListed = 5): string {
   const listed = logs.slice(0, maxListed).map(describeNxtApproval);
   const hidden = logs.length - listed.length;
-  return `Thiếu số liệu trừ kho của ${logs.length} lượt duyệt nên chưa tính được nhập - xuất - tồn: `
+  return `Thiếu số liệu trừ kho của ${logs.length} lượt duyệt, sửa hoặc thu hồi phiếu nên chưa tính được nhập - xuất - tồn: `
     + `${listed.join('; ')}${hidden > 0 ? `; và ${hidden} lượt khác` : ''}.`;
 }
-
-/**
- * Approvals the lab agreed to count by their final amounts because one of their
- * edits was saved without old/new amounts. The first and only one was approved
- * on 23/07/2026. Every other approval without an auditable history still blocks
- * N-X-T; add an id here only after the lab has accepted that approval as well.
- */
-export const NXT_FINAL_AMOUNT_REQUEST_IDS: ReadonlySet<string> = new Set(['O5ClorsxKkUn1Sdf0EpF']);
 
 function describeNxtApproval(log: Log): string {
   const date = timestampToDate(log.timestamp);
@@ -299,162 +274,10 @@ function describeNxtApproval(log: Log): string {
 }
 
 /** Say which approvals of a finished N-X-T were counted by their final amounts. */
-export function describeFinalAmountNxtApprovals(
-  unresolvedLogs: readonly Log[],
-  finalAmountRequestIds: ReadonlySet<string> = NXT_FINAL_AMOUNT_REQUEST_IDS
-): string {
-  const listed = unresolvedLogs
-    .filter(log => !!log.requestId && finalAmountRequestIds.has(log.requestId))
-    .map(describeNxtApproval);
+export function describeFinalAmountNxtApprovals(combinedLogs: readonly Log[]): string {
+  const listed = combinedLogs.map(describeNxtApproval);
   return listed.length === 0 ? '' : `Tính theo số lượng cuối cùng: ${listed.join('; ')}. `
     + 'Phiếu có lần sửa không lưu số cũ và số mới, nên không tách được từng lần tăng giảm.';
-}
-
-/**
- * Recover old approval rows whose print_jobs document was removed before print
- * snapshots became immutable. Legacy edit logs carry old/new inventory
- * summaries, so the first inventory-changing edit restores the original
- * approval amounts and each edit restores its own stock delta. If an edit does
- * not have an auditable diff, the approval remains unresolved and N-X-T fails
- * closed instead of guessing from the mutable current request projection. The
- * only exception is an approval listed in `finalAmountRequestIds`.
- */
-export function recoverLegacyNxtApprovalLogsFromRequests(
-  logs: readonly Log[],
-  printDataByLog: ReadonlyMap<string, PrintData>,
-  requestsById: ReadonlyMap<string, Request>,
-  finalAmountRequestIds: ReadonlySet<string> = NXT_FINAL_AMOUNT_REQUEST_IDS
-): Log[] {
-  interface LegacyEditRecovery {
-    logId: string;
-    time: number | null;
-    valid: boolean;
-    oldAmounts?: Record<string, number>;
-    deltas?: Record<string, number>;
-    /** What this edit's own row will contribute to N-X-T. */
-    stockEffect: Record<string, number>;
-  }
-
-  const parseInventorySummary = (value: unknown): Record<string, number> | null => {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-    const amounts: Record<string, number> = {};
-    for (const [id, rawItem] of Object.entries(value as Record<string, unknown>)) {
-      if (!id || !rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) return null;
-      const amount = (rawItem as { amount?: unknown }).amount;
-      if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0) return null;
-      amounts[id] = amount;
-    }
-    return amounts;
-  };
-
-  const parseEdit = (log: Log): Omit<LegacyEditRecovery, 'stockEffect'> => {
-    if (!Array.isArray(log.diff)) return { logId: log.id, time: timestampToMillis(log.timestamp), valid: false };
-    const inventoryDiff = log.diff.find(entry => entry.field === 'inventoryItems');
-    if (!inventoryDiff) return { logId: log.id, time: timestampToMillis(log.timestamp), valid: true };
-
-    const oldAmounts = parseInventorySummary(inventoryDiff.oldValue);
-    const newAmounts = parseInventorySummary(inventoryDiff.newValue);
-    if (!oldAmounts || !newAmounts) {
-      return { logId: log.id, time: timestampToMillis(log.timestamp), valid: false };
-    }
-
-    const deltas: Record<string, number> = {};
-    for (const id of new Set([...Object.keys(oldAmounts), ...Object.keys(newAmounts)])) {
-      const delta = (oldAmounts[id] || 0) - (newAmounts[id] || 0);
-      if (delta !== 0) deltas[id] = delta;
-    }
-    return { logId: log.id, time: timestampToMillis(log.timestamp), valid: true, oldAmounts, deltas };
-  };
-
-  const editsByRequest = new Map<string, LegacyEditRecovery[]>();
-  const recoveredEditDeltas = new Map<string, Record<string, number>>();
-  for (const log of logs) {
-    if (log.action !== 'EDIT_REQUEST' || !log.requestId) continue;
-    const parsed = parseEdit(log);
-    const canonical = normalizedInventoryDeltas(log.inventoryDeltas);
-    const recovery: LegacyEditRecovery = {
-      ...parsed,
-      stockEffect: Object.keys(canonical).length > 0 ? canonical : parsed.deltas ?? {}
-    };
-    const edits = editsByRequest.get(log.requestId) || [];
-    edits.push(recovery);
-    editsByRequest.set(log.requestId, edits);
-    if (recovery.valid && recovery.deltas && Object.keys(recovery.deltas).length > 0) {
-      recoveredEditDeltas.set(log.id, recovery.deltas);
-    }
-  }
-
-  return logs.map(log => {
-    const recoveredEditDelta = recoveredEditDeltas.get(log.id);
-    if (recoveredEditDelta && Object.keys(normalizedInventoryDeltas(log.inventoryDeltas)).length === 0) {
-      return { ...log, inventoryDeltas: recoveredEditDelta };
-    }
-
-    if (
-      !needsLegacyNxtPrintData(log)
-      || log.printData
-      || printDataByLog.has(log.id)
-      || !log.requestId
-    ) {
-      return log;
-    }
-
-    const approvalTime = timestampToMillis(log.timestamp);
-    if (approvalTime === null) return log;
-    const laterEdits = (editsByRequest.get(log.requestId) || [])
-      .filter(edit => edit.time === null || edit.time > approvalTime)
-      .sort((a, b) => (a.time ?? Number.POSITIVE_INFINITY) - (b.time ?? Number.POSITIVE_INFINITY));
-    const useFinalAmounts = laterEdits.some(edit => !edit.valid || edit.time === null);
-    if (useFinalAmounts && !finalAmountRequestIds.has(log.requestId)) return log;
-
-    const firstInventoryEdit = useFinalAmounts ? undefined : laterEdits.find(edit => edit.oldAmounts);
-    const approvalAmounts: Record<string, number> = {};
-    if (firstInventoryEdit?.oldAmounts) {
-      Object.assign(approvalAmounts, firstInventoryEdit.oldAmounts);
-    } else {
-      const request = requestsById.get(log.requestId);
-      if (!request || !Array.isArray(request.items) || request.items.length === 0) return log;
-      for (const item of request.items) {
-        if (
-          typeof item.name !== 'string'
-          || item.name.length === 0
-          || typeof item.amount !== 'number'
-          || !Number.isFinite(item.amount)
-          || item.amount < 0
-        ) {
-          return log;
-        }
-        approvalAmounts[item.name] = (approvalAmounts[item.name] || 0) + item.amount;
-      }
-    }
-
-    if (useFinalAmounts) {
-      // Edits that did record their stock effect are counted on their own rows.
-      // Take them out here so that approval and edits add up to the final amounts.
-      for (const edit of laterEdits) {
-        for (const [id, delta] of Object.entries(edit.stockEffect)) {
-          approvalAmounts[id] = (approvalAmounts[id] || 0) + delta;
-        }
-      }
-    }
-
-    const inventoryDeltas = Object.fromEntries(
-      Object.entries(approvalAmounts)
-        .filter(([, amount]) => amount !== 0)
-        .map(([id, amount]) => [id, -amount])
-    );
-    return Object.keys(inventoryDeltas).length > 0
-      ? { ...log, inventoryDeltas }
-      : log;
-  });
-}
-
-export function resolveNxtSopId(log: Log, printData?: PrintData): string {
-  const metadataSopId = log.metadata?.['sopId'];
-  if (typeof metadataSopId === 'string' && metadataSopId) return metadataSopId;
-  const legacySopId = (log as Log & { sopId?: unknown }).sopId;
-  if (typeof legacySopId === 'string' && legacySopId) return legacySopId;
-  return printData?.sop?.id || log.printData?.sop?.id || '';
 }
 
 export function aggregateNxtMovements(
@@ -462,7 +285,8 @@ export function aggregateNxtMovements(
   printDataByLog: ReadonlyMap<string, PrintData>,
   startTime: number,
   endTime: number,
-  sopId = 'all'
+  sopId = 'all',
+  sopName = ''
 ): Map<string, NxtMovementTotals> {
   const movements = new Map<string, NxtMovementTotals>();
 
@@ -472,7 +296,7 @@ export function aggregateNxtMovements(
 
     const printData = printDataByLog.get(log.id) || log.printData;
     if (sopId !== 'all') {
-      if (logTime > endTime || resolveNxtSopId(log, printData) !== sopId) continue;
+      if (logTime > endTime || !matchesReportSop(log, sopId, sopName, printData)) continue;
     }
 
     const deltas = resolveNxtInventoryDeltas(log, printData);
