@@ -1,4 +1,5 @@
 import { readExportHistory } from '../../../core/services/export-history';
+import { standardUsageCacheKey } from './standard-usage.service';
 import { ReadSnapshotService } from '../../../core/services/read-snapshot.service';
 import { Injectable, inject, effect } from '@angular/core';
 import { FirebaseService } from '../../../core/services/firebase.service';
@@ -109,10 +110,7 @@ export class StandardRequestService {
   }
 
   private publishUsageChanges(changed: UsageLog[], deletedIds: string[] = []): void {
-    const cacheKey = buildScopedDeltaKey(
-      `lims_usage_cache_${this.fb.APP_ID}`,
-      this.auth.getDeltaCacheScope()
-    );
+    const cacheKey = standardUsageCacheKey(this.fb.APP_ID, this.auth.getDeltaCacheScope());
     if (this.deltaSync.getSingletonStatus(cacheKey)) {
       this.deltaSync.mergeSingletonCache<UsageLog>(cacheKey, changed, deletedIds);
     }

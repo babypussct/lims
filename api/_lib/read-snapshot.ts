@@ -1,6 +1,9 @@
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { getAuth } from 'firebase-admin/auth';
-import { FieldPath, Timestamp, getFirestore, type Firestore, type Query, type QuerySnapshot } from 'firebase-admin/firestore';
+import {
+  FieldPath, Timestamp, getFirestore,
+  type Firestore, type Query, type QueryDocumentSnapshot, type QuerySnapshot,
+} from 'firebase-admin/firestore';
 import { fallbackRolePermissions } from './activity-notification-dispatch.js';
 import { configuredBackupAppId } from './backup-contract.js';
 import { initializeFirebaseAdminIfNeeded } from './firebase-admin.js';
@@ -25,6 +28,8 @@ interface SnapshotDataset {
   collection: string;
   /** Only documents with this field value belong to the snapshot. */
   only?: { field: string; value: string };
+  /** The collection sits under every document of this parent; rows are keyed `parentId/id`. */
+  under?: 'reference_standards';
   /** Never broader than the Firestore Rules read condition of the collection. */
   permissions: readonly string[];
 }
@@ -45,6 +50,12 @@ export const SNAPSHOT_DATASETS = {
     permissions: ['report_view'],
   },
   requests: { collection: 'requests', permissions: ['sop_view', 'report_view'] },
+  standard_usages: {
+    collection: 'standard_usages',
+    permissions: ['standard_log_view', 'standard_log_delete', 'standard_edit', 'standard_approve'],
+  },
+  standard_code_registry: { collection: 'standard_code_registry', permissions: ['standard_view', 'standard_edit'] },
+  standard_logs: { collection: 'logs', under: 'reference_standards', permissions: ['standard_view'] },
 } as const satisfies Record<string, SnapshotDataset>;
 
 export type SnapshotDatasetName = keyof typeof SNAPSHOT_DATASETS;
@@ -129,6 +140,29 @@ export async function readSnapshotPointer(db: Firestore, appId: string, dataset:
 }
 
 /**
+ * Usage logs under each standard often carry no change date of their own. Every
+ * write that touches one also dates the standard, its entry in the shared usage
+ * journal, or an audited code-sync batch, so those name the logs to read again.
+ */
+async function standardsWithChangedLogs(db: Firestore, appId: string, since: Timestamp): Promise<{ ids: Set<string>; reads: number }> {
+  const at = (name: string) => db.collection(`artifacts/${appId}/${name}`);
+  const [standards, usages, batches] = await Promise.all([
+    at('reference_standards').where('lastUpdated', '>', since).select().get(),
+    at('standard_usages').where('lastUpdated', '>', since).select('standardId').get(),
+    at('standard_code_sync_batches').where('createdAt', '>', since).get(),
+  ]);
+  const ids = new Set(standards.docs.map(row => row.id));
+  for (const row of usages.docs) ids.add(String(row.get('standardId') ?? ''));
+  for (const row of batches.docs) {
+    for (const change of (row.get('changes') ?? []) as { collection?: string; documentId?: string }[]) {
+      if (change.collection === 'reference_standard_logs') ids.add(String(change.documentId ?? '').split('::')[0]);
+    }
+  }
+  ids.delete('');
+  return { ids, reads: standards.size + usages.size + batches.size };
+}
+
+/**
  * Brings one snapshot up to date. The usual run reads only documents changed
  * since the last one. The row count is then compared with Firestore, because a
  * hard-deleted document leaves no trace in a "changed since" query.
@@ -142,9 +176,15 @@ export async function refreshSnapshot(
 ): Promise<SnapshotRefreshResult> {
   const definition: SnapshotDataset = SNAPSHOT_DATASETS[dataset];
   const collection = db.collection(`artifacts/${appId}/${definition.collection}`);
-  const scoped: Query = definition.only
-    ? collection.where(definition.only.field, '==', definition.only.value)
-    : collection;
+  // A path range keeps the main `logs` collection, which shares the name, out of the group.
+  const scoped: Query = definition.under
+    ? db.collectionGroup(definition.collection)
+      .where(FieldPath.documentId(), '>', db.doc(`artifacts/${appId}/${definition.under}/!`))
+      .where(FieldPath.documentId(), '<', db.doc(`artifacts/${appId}/${definition.under}!/!`))
+    : definition.only
+      ? collection.where(definition.only.field, '==', definition.only.value)
+      : collection;
+  const rowId = (row: QueryDocumentSnapshot) => definition.under ? `${row.ref.parent.parent!.id}/${row.id}` : row.id;
   const startedAt = Date.now();
   const previous = await readSnapshotPointer(db, appId, dataset);
   let reads = 1;
@@ -161,16 +201,28 @@ export async function refreshSnapshot(
       for (const part of previous.parts) {
         for (const [id, data] of readPart(await store.downloadBytes(part.fileId, MAX_PART_BYTES), part)) rows.set(id, data);
       }
-      const changed = await collection
-        .where('lastUpdated', '>', Timestamp.fromMillis(previous.cursorMillis - DELTA_OVERLAP_MS)).get();
-      reads += changed.size;
+      const since = Timestamp.fromMillis(previous.cursorMillis - DELTA_OVERLAP_MS);
+      let changed: QueryDocumentSnapshot[];
       let differs = false;
-      for (const row of changed.docs) {
+      if (definition.under) {
+        const parents = await standardsWithChangedLogs(db, appId, since);
+        const logs = await Promise.all([...parents.ids].map(id =>
+          db.collection(`artifacts/${appId}/${definition.under}/${id}/${definition.collection}`).get()));
+        changed = logs.flatMap(log => log.docs);
+        reads += parents.reads + logs.reduce((sum, log) => sum + Math.max(1, log.size), 0);
+        // Publish even when no log differs: a newer cursor spares every reader these parents.
+        differs = parents.ids.size > 0;
+      } else {
+        changed = (await collection.where('lastUpdated', '>', since).get()).docs;
+        reads += changed.length;
+      }
+      for (const row of changed) {
+        const id = rowId(row);
         const data = encodeSnapshotValue(row.data()) as Record<string, unknown>;
         const belongs = !definition.only || data[definition.only.field] === definition.only.value;
-        if (belongs ? JSON.stringify(rows.get(row.id)) === JSON.stringify(data) : !rows.has(row.id)) continue;
+        if (belongs ? JSON.stringify(rows.get(id)) === JSON.stringify(data) : !rows.has(id)) continue;
         differs = true;
-        if (belongs) rows.set(row.id, data); else rows.delete(row.id);
+        if (belongs) rows.set(id, data); else rows.delete(id);
       }
       if (await countAll() === rows.size) {
         if (!differs) return { dataset, mode: 'unchanged', reads, count: rows.size };
@@ -190,21 +242,23 @@ export async function refreshSnapshot(
     const total = await countAll();
     if (!mayReadAll(total)) return { dataset, mode: 'deferred', reads, count: total };
     rows.clear();
-    let last: string | null = null;
+    let last: QueryDocumentSnapshot | null = null;
     for (;;) {
       const ordered: Query = scoped.orderBy(FieldPath.documentId()).limit(PAGE_SIZE);
       const page: QuerySnapshot = await (last === null ? ordered : ordered.startAfter(last)).get();
       reads += page.size;
-      for (const row of page.docs) rows.set(row.id, encodeSnapshotValue(row.data()) as Record<string, unknown>);
+      for (const row of page.docs) rows.set(rowId(row), encodeSnapshotValue(row.data()) as Record<string, unknown>);
       if (page.size < PAGE_SIZE) break;
-      last = page.docs[page.size - 1].id;
+      last = page.docs[page.size - 1];
     }
   }
 
   // The newest change this run has seen. A date in the future (wrong clock on a
   // workstation) is ignored: used as a cursor it would hide later changes.
-  const cursorMillis = [...rows.values()].map(updatedMillis).filter(time => time <= startedAt)
-    .reduce((newest, time) => Math.max(newest, time), Math.max(1, previous?.cursorMillis ?? 0));
+  // Rows found through their parents have no reliable date: use the start of this run.
+  const cursorMillis = definition.under ? startedAt - DELTA_OVERLAP_MS
+    : [...rows.values()].map(updatedMillis).filter(time => time <= startedAt)
+      .reduce((newest, time) => Math.max(newest, time), Math.max(1, previous?.cursorMillis ?? 0));
   const generation = (previous?.generation ?? 0) + 1;
   const namespace = { environment: process.env['VERCEL_ENV'] || 'local', appId, permissionScope: 'read-snapshots' };
   const parts: SnapshotPart[] = [];

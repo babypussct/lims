@@ -5,10 +5,13 @@ import { FirebaseService } from './firebase.service';
 import { ReadPathFlagsService } from './read-path-flags.service';
 
 /** Mirrors SNAPSHOT_DATASETS in api/_lib/read-snapshot.ts. */
-export type SnapshotDataset = 'standards' | 'standard_requests' | 'print_jobs' | 'audit_logs' | 'requests';
+export type SnapshotDataset = 'standards' | 'standard_requests' | 'print_jobs' | 'audit_logs' | 'requests'
+  | 'standard_usages' | 'standard_code_registry' | 'standard_logs';
 
 export interface ReadSnapshot<T> {
   items: T[];
+  /** The same documents exactly as stored: some old rows hold an `id` field that differs from their document ID. */
+  rows: { id: string; data: Record<string, unknown> }[];
   /** Everything changed after this moment still has to be read from Firestore. */
   cursorMillis: number;
 }
@@ -126,9 +129,9 @@ export class ReadSnapshotService {
     if (!(info.cursorMillis > 0) || info.cursorMillis > Date.now() + MAX_CLOCK_SKEW_MS) throw new Error('BAD_CURSOR');
     const parts = await Promise.all(Array.from({ length: info.parts }, async (_, part) =>
       this.unpack(await request(`&generation=${info.generation}&part=${part}`))));
-    const items = parts.flat().map(([id, data]) => ({ ...reviveSnapshotValue(data) as Record<string, unknown>, id }));
-    if (items.length !== info.count) throw new Error('INCOMPLETE');
-    return { items, cursorMillis: info.cursorMillis };
+    const rows = parts.flat().map(([id, data]) => ({ id, data: reviveSnapshotValue(data) as Record<string, unknown> }));
+    if (rows.length !== info.count) throw new Error('INCOMPLETE');
+    return { items: rows.map(({ id, data }) => ({ ...data, id })), rows, cursorMillis: info.cursorMillis };
   }
 
   private async unpack(bytes: Uint8Array): Promise<[string, unknown][]> {

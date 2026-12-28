@@ -1,4 +1,3 @@
-import { readExportHistory } from '../../../core/services/export-history';
 import { Injectable, inject } from '@angular/core';
 import { FirebaseService } from '../../../core/services/firebase.service';
 import { AuthService } from '../../../core/services/auth.service';
@@ -16,11 +15,18 @@ import { isValidInternalId } from '../../../shared/utils/standard-internal-id';
 import { buildScopedDeltaKey, DeltaSyncService } from '../../../core/services/delta-sync.service';
 import { FirestoreReadMonitor } from '../../../core/services/firestore-read-monitor.service';
 import { ActivityEventService } from '../../../core/services/activity-event.service';
+import { ReadSnapshotService } from '../../../core/services/read-snapshot.service';
+import { readStandardRows } from './standard-snapshot-rows';
 import { StandardCrudService } from './standard-crud.service';
 import { StandardCacheService } from './standard-cache.service';
 import { buildStandardBackfillRecords } from '../../../shared/utils/standard-backfill';
 
 const STANDARD_USAGE_HISTORY_PAGE_SIZE = 100;
+
+/** v2: lists stored by earlier versions lack the logs that have no `lastUpdated`. */
+export function standardUsageCacheKey(appId: string, scope: string): string {
+  return buildScopedDeltaKey(`lims_usage_cache_v2_${appId}`, scope);
+}
 
 /**
  * StandardUsageService — Quản lý toàn bộ vòng đời nhật ký sử dụng chuẩn.
@@ -38,17 +44,15 @@ export class StandardUsageService {
   private notificationCenter = inject(NotificationCenterService);
   private readMonitor = inject(FirestoreReadMonitor);
   private activityEvents = inject(ActivityEventService);
+  private readSnapshots = inject(ReadSnapshotService, { optional: true });
 
   private get usageCacheKey(): string {
-    return buildScopedDeltaKey(
-      'lims_usage_cache_' + this.fb.APP_ID,
-      this.auth.getDeltaCacheScope()
-    );
+    return standardUsageCacheKey(this.fb.APP_ID, this.auth.getDeltaCacheScope());
   }
 
   private get usageCursorKey(): string {
     return buildScopedDeltaKey(
-      'lims_usage_sync_seconds_' + this.fb.APP_ID,
+      'lims_usage_sync_seconds_v2_' + this.fb.APP_ID,
       this.auth.getDeltaCacheScope()
     );
   }
@@ -69,7 +73,10 @@ export class StandardUsageService {
       collectionPath: `artifacts/${this.fb.APP_ID}/standard_usages`,
       maxCacheSize: 1000,
       orderByField: 'timestamp',
-      orderDirection: 'desc'
+      orderDirection: 'desc',
+      // Logs from before May 2026 have no lastUpdated and would be left out of the default order.
+      initialOrderByField: 'timestamp',
+      loadSeed: async () => await this.readSnapshots?.load<UsageLog>('standard_usages') ?? null
     }, logs => {
       this.invalidateUsageHistory();
       callback(logs.filter(log => !log._isDeleted));
@@ -79,11 +86,12 @@ export class StandardUsageService {
   async getUsageLogsForExport(): Promise<UsageLog[]> {
     const uid = this.auth.currentUser()?.uid;
     if (!uid) throw new Error('Phiên đăng nhập không còn hợp lệ.');
-    const path = `artifacts/${this.fb.APP_ID}/standard_usages`;
-    const logs = await readExportHistory<UsageLog>(this.fb.db, path, [],
-      size => this.readMonitor.record('getDocs', path, size));
+    const { rows } = await readStandardRows({
+      db: this.fb.db, base: `artifacts/${this.fb.APP_ID}`, snapshots: this.readSnapshots,
+      record: (path, reads) => this.readMonitor.record('getDocs', path, reads),
+    }, 'standard_usages');
     if (this.auth.currentUser()?.uid !== uid) throw new Error('Phiên đăng nhập đã thay đổi.');
-    return logs.filter(log => !log._isDeleted);
+    return rows.map(row => ({ ...row.data, id: row.id } as UsageLog)).filter(log => !log._isDeleted);
   }
 
   // ─── Paginated Queries ────────────────────────────────────────────────────────

@@ -22,6 +22,8 @@ import {
 import { FirebaseService } from '../../../core/services/firebase.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { FirestoreReadMonitor } from '../../../core/services/firestore-read-monitor.service';
+import { ReadSnapshotService } from '../../../core/services/read-snapshot.service';
+import { readStandardRows } from './standard-snapshot-rows';
 import {
   ReferenceStandard,
   StandardCodeEvent,
@@ -123,6 +125,7 @@ export class StandardCodeRegistryService {
   private auth = inject(AuthService);
   private readMonitor = inject(FirestoreReadMonitor);
 
+  private readSnapshots = inject(ReadSnapshotService, { optional: true });
   private testCertifiedOverride: boolean | null = null;
   private cachedCertification: { verified: boolean; checkedAt: number } | null = null;
   private readonly CERTIFICATION_CACHE_TTL_MS = 60_000;
@@ -184,11 +187,12 @@ export class StandardCodeRegistryService {
   }
 
   async listRegistryEntries(): Promise<StandardCodeRegistry[]> {
-    const colRef = collection(this.fb.db, `artifacts/${this.fb.APP_ID}/standard_code_registry`);
-    const snap = await getDocs(colRef);
-    this.readMonitor?.record?.('getDocs', `artifacts/${this.fb.APP_ID}/standard_code_registry`, snap.docs.length, { phase: 'single' });
-    return snap.docs
-      .map(docSnap => ({ id: docSnap.id, ...docSnap.data() } as StandardCodeRegistry))
+    const { rows } = await readStandardRows({
+      db: this.fb.db, base: `artifacts/${this.fb.APP_ID}`, snapshots: this.readSnapshots,
+      record: (path, reads) => this.readMonitor?.record?.('getDocs', path, reads, { phase: 'single' }),
+    }, 'standard_code_registry');
+    return rows
+      .map(row => ({ id: row.id, ...row.data } as StandardCodeRegistry))
       .sort((a, b) => a.internal_id.localeCompare(b.internal_id, 'vi', { numeric: true }));
   }
 

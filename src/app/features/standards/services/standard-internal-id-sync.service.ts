@@ -1,18 +1,23 @@
 import { readStandardPages } from './standard-pages';
+import { readCopiedStandardLogs, readStandardRows, type StandardRowSource, type StoredRow } from './standard-snapshot-rows';
 import { Injectable, inject } from '@angular/core';
 import {
   collection,
   deleteField,
   doc,
   getDocs,
-
   getDoc,
+  limit,
+  orderBy,
+  query,
   serverTimestamp,
   setDoc,
   writeBatch,
 } from 'firebase/firestore';
 import { FirebaseService } from '../../../core/services/firebase.service';
 import { AuthService } from '../../../core/services/auth.service';
+import { FirestoreReadMonitor } from '../../../core/services/firestore-read-monitor.service';
+import { ReadSnapshotService } from '../../../core/services/read-snapshot.service';
 import {
   ReferenceStandard,
   StandardCodeMigrationConfig,
@@ -62,6 +67,8 @@ interface RegistryInspectionResult {
 export class StandardInternalIdSyncService {
   private fb = inject(FirebaseService);
   private auth = inject(AuthService);
+  private readMonitor = inject(FirestoreReadMonitor, { optional: true });
+  private readSnapshots = inject(ReadSnapshotService, { optional: true });
 
   /** 249 is only the logical change ceiling; rule-access cost is capped separately. */
   private readonly MAX_APPLY_CHANGES = INTERNAL_ID_SYNC_MAX_CHANGES_PER_BATCH;
@@ -96,28 +103,39 @@ export class StandardInternalIdSyncService {
     await setDoc(configRef, payload, { merge: true });
   }
 
-  async scan(): Promise<StandardInternalIdSyncReport> {
+  /**
+   * A preview takes unchanged rows from the Drive copy. `fresh` reads every row
+   * from Firestore; writing and certifying always rely on such a scan.
+   */
+  async scan(options: { fresh?: boolean } = {}): Promise<StandardInternalIdSyncReport> {
     if (!this.auth.canEditStandards()) {
       throw new Error('Bạn không có quyền quét và đồng bộ Mã quản lý nội bộ.');
     }
 
     const base = `artifacts/${this.fb.APP_ID}`;
-    const [standardSnapshot, requestSnapshot, purchaseRequestSnapshot, usageSnapshot, registrySnapshot] = await Promise.all([
-      readStandardPages(collection(this.fb.db, `${base}/reference_standards`)),
-      readStandardPages(collection(this.fb.db, `${base}/standard_requests`)),
+    const fresh = options.fresh === true;
+    const source: StandardRowSource = {
+      db: this.fb.db, base, snapshots: this.readSnapshots,
+      record: (path, reads) => this.readMonitor?.record('getDocs', path, reads, { phase: 'batch' }),
+    };
+    const [standardRows, requestRows, purchaseRequestSnapshot, usageRows, registryRows, copiedLogs] = await Promise.all([
+      readStandardRows(source, 'reference_standards', fresh),
+      readStandardRows(source, 'standard_requests', fresh),
       readStandardPages(collection(this.fb.db, `${base}/purchase_requests`)),
-      readStandardPages(collection(this.fb.db, `${base}/standard_usages`)),
-      readStandardPages(collection(this.fb.db, `${base}/standard_code_registry`)),
+      readStandardRows(source, 'standard_usages', fresh),
+      readStandardRows(source, 'standard_code_registry', fresh),
+      fresh ? null : readCopiedStandardLogs(source),
     ]);
+    const usesCopy = copiedLogs !== null || [standardRows, requestRows, usageRows, registryRows].some(result => result.fromCopy);
 
-    const standards = standardSnapshot.docs.map(snapshot => ({ id: snapshot.id, ...snapshot.data() } as ReferenceStandard));
-    const requests = requestSnapshot.docs.map(snapshot => ({ id: snapshot.id, ...snapshot.data() } as StandardRequest));
+    const standards = standardRows.rows.map(row => ({ id: row.id, ...row.data } as ReferenceStandard));
+    const requests = requestRows.rows.map(row => ({ id: row.id, ...row.data } as StandardRequest));
     const purchaseRequests = purchaseRequestSnapshot.docs.map(snapshot => ({ id: snapshot.id, ...snapshot.data() } as PurchaseRequest));
-    const globalUsages = usageSnapshot.docs.map(snapshot => ({ id: snapshot.id, ...snapshot.data() } as UsageLog));
-    const registryEntries: RegistryEntry[] = registrySnapshot.docs.map(snapshot => ({
-      rawDocumentId: snapshot.id,
-      canonicalCode: normalizeInternalId(snapshot.id),
-      registry: { id: snapshot.id, ...snapshot.data() } as StandardCodeRegistry,
+    const globalUsages = usageRows.rows.map(row => ({ id: row.id, ...row.data } as UsageLog));
+    const registryEntries: RegistryEntry[] = registryRows.rows.map(row => ({
+      rawDocumentId: row.id,
+      canonicalCode: normalizeInternalId(row.id),
+      registry: { id: row.id, ...row.data } as StandardCodeRegistry,
     }));
     const byId = new Map(standards.map(standard => [standard.id, standard]));
     const byCode = new Map<string, ReferenceStandard[]>();
@@ -351,21 +369,25 @@ export class StandardInternalIdSyncService {
     // admin scan also checks each physical standard's nested log collection.
     // Read several parents at once to avoid serial latency, but keep a hard
     // concurrency ceiling so a large inventory does not burst Firestore.
-    const nestedLogSnapshots = await this.mapWithConcurrency(
+    const nestedLogs = await this.mapWithConcurrency(
       standards,
       this.NESTED_LOG_READ_CONCURRENCY,
-      async standard => ({
-        standard,
-        logsSnapshot: await readStandardPages(collection(this.fb.db, `${base}/reference_standards/${standard.id}/logs`)),
-      }),
+      async (standard): Promise<{ standard: ReferenceStandard; logs: StoredRow[] }> => {
+        if (copiedLogs && !copiedLogs.changed.has(standard.id!)) {
+          return { standard, logs: copiedLogs.logs.get(standard.id!) ?? [] };
+        }
+        const path = `${base}/reference_standards/${standard.id}/logs`;
+        const pages = await readStandardPages(collection(this.fb.db, path));
+        source.record?.(path, Math.max(1, pages.size));
+        return { standard, logs: pages.docs.map(row => ({ id: row.id, data: row.data() })) };
+      },
     );
-    for (const { standard, logsSnapshot } of nestedLogSnapshots) {
-      nestedUsageCount += logsSnapshot.size;
-      for (const logSnapshot of logsSnapshot.docs) {
-        const rawLogData = logSnapshot.data() as AnyRecord;
-        const log = { id: logSnapshot.id, ...rawLogData };
+    for (const { standard, logs } of nestedLogs) {
+      nestedUsageCount += logs.length;
+      for (const row of logs) {
+        const log = { id: row.id, ...row.data };
         this.inspectReferenceSnapshot(
-          'reference_standard_logs', `${standard.id}::${logSnapshot.id}`, log, byId, byCode, addIssue, addChange, 'internalId', standard.id
+          'reference_standard_logs', `${standard.id}::${row.id}`, log, byId, byCode, addIssue, addChange, 'internalId', standard.id
         );
       }
     }
@@ -405,23 +427,36 @@ export class StandardInternalIdSyncService {
       blockingIssues,
       summary,
     };
+    if (usesCopy && this.assessScan(report, standards).verified) {
+      // A copy may withdraw the certificate, never grant it.
+      if ((await this.getNormalizationCertification())?.normalizedInvariantsVerified) return report;
+      return this.scan({ fresh: true });
+    }
     await this.certifyScan(report, standards);
     return report;
   }
 
   protected async certifyScan(report: StandardInternalIdSyncReport, standards: ReferenceStandard[]): Promise<void> {
+    const { verified, stats } = this.assessScan(report, standards);
+    await this.saveNormalizationCertification(verified, stats);
+  }
+
+  private assessScan(report: StandardInternalIdSyncReport, standards: ReferenceStandard[]) {
     const unnormalizedCount = standards.filter(standard =>
       !isValidInternalId(standard.internal_id) || standard.internal_id !== normalizeInternalId(standard.internal_id)
     ).length;
     const conflictsCount = (report.blockingIssues?.length ?? report.conflicts.length) + report.safeChanges.filter(change =>
       change.collection === 'standard_code_registry'
     ).length;
-    await this.saveNormalizationCertification(unnormalizedCount === 0 && conflictsCount === 0, {
-      totalScanned: standards.length,
-      activeAssigned: standards.filter(hasUnreleasedCodeLifecycle).length,
-      conflictsCount,
-      unnormalizedCount,
-    });
+    return {
+      verified: unnormalizedCount === 0 && conflictsCount === 0,
+      stats: {
+        totalScanned: standards.length,
+        activeAssigned: standards.filter(hasUnreleasedCodeLifecycle).length,
+        conflictsCount,
+        unnormalizedCount,
+      },
+    };
   }
 
   async apply(
@@ -475,7 +510,7 @@ export class StandardInternalIdSyncService {
     // Re-scan immediately before writing so a stale preview cannot overwrite a
     // newly assigned code or a newly created request.
     const freshReport = await this.withTimeout(
-      this.scan(),
+      this.scan({ fresh: true }),
       this.PRE_APPLY_SCAN_TIMEOUT_MS,
       'Quét tươi dữ liệu trước khi đồng bộ mất quá lâu. Chưa có thay đổi nào được ghi; hãy kiểm tra kết nối rồi thử lại.',
     );
@@ -490,6 +525,7 @@ export class StandardInternalIdSyncService {
       totalScanned: freshReport.standardsCount, activeAssigned: 0,
       conflictsCount: freshReport.blockingIssues?.length ?? freshReport.conflicts.length, unnormalizedCount: 0,
     });
+    let currentStandards: ReferenceStandard[] | null = null;
     for (const [standardId, rawCode] of Object.entries(corrections)) {
       const targetCode = normalizeInternalId(rawCode);
       if (!isValidInternalId(targetCode)) {
@@ -510,11 +546,12 @@ export class StandardInternalIdSyncService {
 
       // The correction path repairs legacy values, so an equality query on
       // the canonical code could miss a lower-case/whitespace owner. This is
-      // intentionally a full read only for an explicit manual correction.
+      // intentionally a full read only for an explicit manual correction, shared
+      // by all corrections of this run (their own targets are already distinct).
       if (!isSpecialInternalId(targetCode)) {
-        const duplicateSnapshot = await readStandardPages(standardsCollection);
-        const duplicateCurrent = duplicateSnapshot.docs
-          .map(snapshot => ({ id: snapshot.id, ...snapshot.data() } as ReferenceStandard))
+        currentStandards ??= (await readStandardPages(standardsCollection)).docs
+          .map(snapshot => ({ id: snapshot.id, ...snapshot.data() } as ReferenceStandard));
+        const duplicateCurrent = currentStandards
           .filter(candidate => candidate.id !== standardId && hasUnreleasedCodeLifecycle(candidate))
           .filter(candidate => normalizeInternalId(candidate.internal_id) === targetCode);
         if (duplicateCurrent.length > 0) {
@@ -719,7 +756,7 @@ export class StandardInternalIdSyncService {
     });
 
     // Certify only the post-write server state, never the proposed changes.
-    await this.scan();
+    await this.scan({ fresh: true });
     return batchIds;
   }
 
@@ -762,11 +799,12 @@ export class StandardInternalIdSyncService {
 
   async getRecentBatches(limitCount = 20): Promise<StandardInternalIdSyncBatch[]> {
     if (!this.auth.canEditStandards()) throw new Error('Bạn không có quyền xem lịch sử đồng bộ mã.');
-    const snapshot = await getDocs(collection(this.fb.db, `artifacts/${this.fb.APP_ID}/standard_code_sync_batches`));
-    return snapshot.docs
-      .map(item => ({ id: item.id, ...item.data() } as StandardInternalIdSyncBatch))
-      .sort((a, b) => this.timestampValue(b.createdAt || b.generatedAt) - this.timestampValue(a.createdAt || a.generatedAt))
-      .slice(0, Math.min(Math.max(limitCount, 1), 50));
+    // Rules require createdAt on every batch, so ordering by it leaves none out.
+    const path = `artifacts/${this.fb.APP_ID}/standard_code_sync_batches`;
+    const snapshot = await getDocs(query(collection(this.fb.db, path),
+      orderBy('createdAt', 'desc'), limit(Math.min(Math.max(limitCount, 1), 50))));
+    this.readMonitor?.record('getDocs', path, snapshot.size);
+    return snapshot.docs.map(item => ({ id: item.id, ...item.data() } as StandardInternalIdSyncBatch));
   }
 
   private inspectReferenceSnapshot(
@@ -1435,13 +1473,5 @@ export class StandardInternalIdSyncService {
       });
     }
     return [...merged.values()];
-  }
-
-  private timestampValue(value: unknown): number {
-    if (typeof value === 'number') return value;
-    if (value && typeof value === 'object' && 'toMillis' in value && typeof (value as any).toMillis === 'function') {
-      return Number((value as any).toMillis()) || 0;
-    }
-    return Number(value || 0) || 0;
   }
 }

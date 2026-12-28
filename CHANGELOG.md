@@ -2,7 +2,28 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.28-b01
+## Phiên bản hiện tại: v26.12.28-b02
+
+### v26.12.28-b02
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Các công cụ mã chất chuẩn và Nhật ký dùng chuẩn lấy dữ liệu cũ từ bản chụp trên Google Drive riêng, chỉ đọc thêm phần vừa thay đổi từ Firestore.
+- Nhật ký dùng chuẩn hiện đủ các lần dùng từ tháng 4 và đầu tháng 5/2026 mà trước đây màn hình bỏ sót.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Đồng bộ mã nội bộ, đối soát mã trùng, thu hồi mã và sổ mã dùng bản chụp khi xem trước; trước khi ghi, hệ thống vẫn kiểm tra trực tiếp trên Firestore.
+- Lịch sử đồng bộ mã chỉ tải các đợt gần nhất được hiển thị.
+- Nếu bản chụp thiếu, lỗi hoặc không khớp số dòng, màn hình tự đọc đầy đủ từ Firestore như trước.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Các lần dùng chuẩn cũ không có ngày cập nhật không còn bị ẩn khỏi Nhật ký dùng chuẩn.
 
 ### v26.12.28-b01
 
