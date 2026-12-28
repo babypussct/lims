@@ -136,6 +136,9 @@ test('sync modal exposes inline validation, duplicate target detection, apply su
   assert.match(source, /aria-live="polite"/);
   assert.match(source, /manual-input-/);
   assert.match(source, /activeView = signal/);
+  // The history list belongs to its own tab: a bare @else also showed it above the registry.
+  assert.match(source, /@else if \(activeView\(\) === 'history'\) \{\s*<main[\s\S]*?historyBatches\(\)/);
+  assert.doesNotMatch(source, /@else \{\s*<main/);
   assert.match(source, /historyBatches = signal/);
   assert.match(source, /exportJson\(\)/);
   assert.match(source, /exportCsv\(\)/);

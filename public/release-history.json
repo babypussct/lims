@@ -1,5 +1,21 @@
 [
   {
+    "version": "v26.12.28-b03",
+    "date": "28/12/2026",
+    "title": "Sổ mã chất chuẩn hiển thị gọn và đúng",
+    "highlights": [
+      "Tab Sổ mã & Sự kiện chỉ còn hiện sổ mã, không còn kèm phần lịch sử đồng bộ ở phía trên."
+    ],
+    "features": [],
+    "improvements": [
+      "Khi không tải được sổ mã hoặc lịch sử đồng bộ, màn hình báo lỗi tải thay vì báo không có dữ liệu."
+    ],
+    "fixes": [
+      "Tab Sổ mã & Sự kiện không còn báo nhầm “Chưa có đợt đồng bộ mã nào được thực hiện” khi thực tế đã có."
+    ],
+    "releaseOrder": 26122800003
+  },
+  {
     "version": "v26.12.28-b02",
     "date": "28/12/2026",
     "title": "Kho chuẩn đọc ít Firestore hơn",
