@@ -1,13 +1,14 @@
 {
-  "title": "Sổ mã chất chuẩn hiển thị gọn và đúng",
+  "title": "QC Spike tự đồng bộ mỗi đêm",
   "highlights": [
-    "Tab Sổ mã & Sự kiện chỉ còn hiện sổ mã, không còn kèm phần lịch sử đồng bộ ở phía trên."
+    "Kho lịch sử QC Spike tự đồng bộ khoảng 02:00–03:00 mỗi đêm, quản lý không cần bấm nút Đồng bộ hằng ngày."
   ],
-  "features": [],
+  "features": [
+    "Mỗi đêm hệ thống đồng bộ tối đa 150 thay đổi QC Spike; phần còn lại chuyển sang đêm sau. Nút Đồng bộ vẫn dùng được khi cần số liệu ngay."
+  ],
   "improvements": [
-    "Khi không tải được sổ mã hoặc lịch sử đồng bộ, màn hình báo lỗi tải thay vì báo không có dữ liệu."
+    "Mỗi lần đồng bộ QC Spike chạy nhanh hơn nhờ kiểm tra các thay đổi theo nhóm.",
+    "Kho QC Spike tự gộp các tệp nhỏ để thiết bị mới mở kho không phải tải quá nhiều tệp."
   ],
-  "fixes": [
-    "Tab Sổ mã & Sự kiện không còn báo nhầm “Chưa có đợt đồng bộ mã nào được thực hiện” khi thực tế đã có."
-  ]
+  "fixes": []
 }

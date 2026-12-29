@@ -1,5 +1,22 @@
 [
   {
+    "version": "v26.12.29-b01",
+    "date": "29/12/2026",
+    "title": "QC Spike tự đồng bộ mỗi đêm",
+    "highlights": [
+      "Kho lịch sử QC Spike tự đồng bộ khoảng 02:00–03:00 mỗi đêm, quản lý không cần bấm nút Đồng bộ hằng ngày."
+    ],
+    "features": [
+      "Mỗi đêm hệ thống đồng bộ tối đa 150 thay đổi QC Spike; phần còn lại chuyển sang đêm sau. Nút Đồng bộ vẫn dùng được khi cần số liệu ngay."
+    ],
+    "improvements": [
+      "Mỗi lần đồng bộ QC Spike chạy nhanh hơn nhờ kiểm tra các thay đổi theo nhóm.",
+      "Kho QC Spike tự gộp các tệp nhỏ để thiết bị mới mở kho không phải tải quá nhiều tệp."
+    ],
+    "fixes": [],
+    "releaseOrder": 26122900001
+  },
+  {
     "version": "v26.12.28-b03",
     "date": "28/12/2026",
     "title": "Sổ mã chất chuẩn hiển thị gọn và đúng",

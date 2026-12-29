@@ -84,7 +84,7 @@ import type { RevisionEntry } from './archive/qc-spike-manifest';
             </div>
           </div>
           @if (archiveSync.lastSyncedAt(); as syncedAt) {
-            <p class="text-xs opacity-80">Đồng bộ gần nhất: {{ syncedAt }}</p>
+            <p class="text-xs opacity-80">Đồng bộ gần nhất: {{ syncedAt }} · Hệ thống tự đồng bộ mỗi đêm</p>
           }
           @if (archiveSync.errorMessage()) {
             <p role="alert" class="text-xs text-amber-700 dark:text-amber-300">{{ archiveSync.errorMessage() }}</p>

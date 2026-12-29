@@ -74,12 +74,13 @@ function timingSafeMatch(a: string, b: string): boolean {
 export async function authorizeQcSpikeRequest(
   req: VercelRequest,
   res: VercelResponse,
-  options: { requireAdmin?: boolean; allowCron?: boolean } = {},
+  options: { requireAdmin?: boolean; allowCron?: boolean; cronOnly?: boolean } = {},
   deps?: {
     verifyIdToken?: (token: string) => Promise<{ uid: string; email?: string }>;
     getDb?: () => Firestore;
     appId?: string;
     cronSecret?: string;
+    vercelCronSecret?: string;
   },
 ): Promise<QcSpikeAuthSession | null> {
   const appId = deps?.appId ?? configuredBackupAppId();
@@ -94,7 +95,15 @@ export async function authorizeQcSpikeRequest(
   const cronHeader = typeof req.headers?.['x-qc-spike-cron-secret'] === 'string'
     ? req.headers['x-qc-spike-cron-secret'].trim()
     : '';
-  if (options.allowCron && cronSecret && cronHeader && timingSafeMatch(cronHeader, cronSecret)) {
+  // Vercel Cron signs its own calls with CRON_SECRET; only the scheduled endpoint accepts it.
+  const vercelSecret = deps?.vercelCronSecret ?? process.env['CRON_SECRET']?.trim() ?? '';
+  const scheduled = options.cronOnly === true && !!vercelSecret
+    && timingSafeMatch(req.headers?.authorization || '', `Bearer ${vercelSecret}`);
+  if (options.cronOnly && !scheduled) {
+    res.status(401).json({ error: 'Unauthorized' });
+    return null;
+  }
+  if (scheduled || (options.allowCron && cronSecret && cronHeader && timingSafeMatch(cronHeader, cronSecret))) {
     if (!deps?.getDb) initializeFirebaseAdminIfNeeded();
     return {
       uid: 'system-cron',

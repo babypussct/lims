@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   SOP_FIELDS_BY_CONFIG,
@@ -254,6 +255,36 @@ test('SPK-16 / ST13 authorization and HTTP router reject unauthorized roles, cro
   const rSync = mockRes();
   await router({ method: 'POST', headers: {}, query: { operation: 'sync' } }, rSync.res);
   assert.equal(rSync.status, 403);
+});
+
+test('the scheduled sync accepts only the Vercel cron signature, and that signature opens nothing else', async () => {
+  const deps = {
+    appId: 'app-a', vercelCronSecret: 'cron-secret', getDb: () => ({}) as any,
+    verifyIdToken: async () => { throw new Error('not an ID token'); },
+  };
+  const attempt = async (authorization: string | undefined, options: Parameters<typeof authorizeQcSpikeRequest>[2], extra = {}) => {
+    const out = mockRes();
+    const session = await authorizeQcSpikeRequest({ method: 'GET', headers: authorization ? { authorization } : {}, query: {} } as any, out.res, options, { ...deps, ...extra });
+    return session?.uid ?? out.status;
+  };
+  const nightly = { requireAdmin: true, cronOnly: true };
+  assert.equal(await attempt('Bearer cron-secret', nightly), 'system-cron');
+  assert.equal(await attempt('Bearer wrong-secret', nightly), 401);
+  assert.equal(await attempt(undefined, nightly), 401);
+  assert.equal(await attempt('Bearer ', nightly, { vercelCronSecret: '' }), 401);
+  assert.equal(await attempt('Bearer cron-secret', { requireAdmin: true, allowCron: true }), 401);
+  assert.equal(await attempt('Bearer cron-secret', {}), 401);
+
+  const seen: unknown[] = [];
+  const router = createQcSpikeRouter({ authorize: async (_req, res, options) => { seen.push(options); res.status(401).json({}); return null; } });
+  const wrongMethod = mockRes();
+  await router({ method: 'POST', headers: {}, query: { operation: 'nightly' } } as any, wrongMethod.res);
+  assert.equal(wrongMethod.status, 405);
+  await router({ method: 'GET', headers: {}, query: { operation: 'nightly' } } as any, mockRes().res);
+  assert.deepEqual(seen, [nightly]);
+
+  const { crons } = JSON.parse(readFileSync('vercel.json', 'utf8')) as { crons: { path: string }[] };
+  assert.ok(crons.some(cron => cron.path === '/api/qc-spike?operation=nightly'));
 });
 
 test('SPK-25 / ST14 independent archive restore and safe orphan cleanup preserve referenced blobs', async () => {
