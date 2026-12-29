@@ -110,6 +110,30 @@ export const STORAGE_ADMIN_ARTICLE_BODIES: Readonly<Record<string, readonly Help
         'Để xem lịch sử sử dụng, vào Lưu trữ → Nhật ký dùng chuẩn. Mục này cần quyền xem nhật ký riêng.',
       ],
     },
+    {
+      type: 'heading',
+      id: 'duyet-nhan-tra-nhieu-lo',
+      text: 'Duyệt và nhận trả nhiều lọ',
+      level: 2,
+    },
+    {
+      type: 'paragraph',
+      text: 'Khi có từ hai yêu cầu đang chờ, trang Yêu Cầu Chất Chuẩn hiện nút Duyệt nhiều lọ hoặc Nhận trả nhiều lọ. Chọn các lọ, sửa lượng nếu cần rồi xác nhận một lần. Lọ nào chưa xử lý được sẽ hiện lý do ở dòng của lọ đó.',
+    },
+    {
+      type: 'heading',
+      id: 'kiem-ke-chuan',
+      text: 'Kiểm kê chất chuẩn',
+      level: 2,
+    },
+    {
+      type: 'steps',
+      items: [
+        'Vào Lưu trữ → Chất Chuẩn Đối Chiếu, bấm Kiểm kê. Đặt tên phiên và chọn vị trí cần kiểm.',
+        'Quét mã trên lọ hoặc tìm trong danh sách, rồi nhập lượng thực tế. Nhiều người có thể đếm cùng một phiên.',
+        'Người có quyền Duyệt chất chuẩn xem các lọ lệch và duyệt. Hệ thống đổi tồn theo số thực tế và lưu biên bản để in hoặc xuất Excel.',
+      ],
+    },
   ],
 
   'DOC-001': [

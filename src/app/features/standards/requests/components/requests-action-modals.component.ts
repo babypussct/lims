@@ -6,6 +6,8 @@ import { StandardRequest, ReferenceStandard } from '../../../../core/models/stan
 import { AppButtonComponent } from '../../../../shared/components/ui/button/button.component';
 import { AppModalShellComponent } from '../../../../shared/components/ui/modal-shell/modal-shell.component';
 import { formatNum } from '../../../../shared/utils/utils';
+import { isStandardExpired } from '../../../../shared/utils/standard-fefo';
+import { formatIsoToDisplay } from '../../../../shared/utils/date-only';
 import { StandardTagCatalogService } from '../../services/standard-tag-catalog.service';
 import { MAX_RETURN_TAGS, formatMethodOptionLabel, sanitizeLegacyTagKeys } from '../../services/standard-tag.utils';
 
@@ -227,6 +229,13 @@ export type ActionModalMode = 'approve' | 'reject' | 'return' | 'logUsage' | 'ad
         (closed)="onClose()"
       >
         <div modalBody class="space-y-6">
+                  @if (isLotExpired()) {
+                      <div role="alert" data-testid="expired-usage-warning" class="p-4 rounded-2xl border border-rose-200 dark:border-rose-800/40 bg-rose-50 dark:bg-rose-900/20 text-sm text-rose-800 dark:text-rose-200 space-y-3">
+                          <p class="font-bold"><i class="fa-solid fa-triangle-exclamation mr-1" aria-hidden="true"></i> Lọ này đã hết hạn ngày {{displayDate(lotExpiryDate())}}.</p>
+                          <p>Hãy trả lọ và mượn lô còn hạn. Nếu lượng này đã dùng rồi, bạn vẫn lưu được để tồn kho đúng.</p>
+                          <app-button variant="secondary" size="sm" [disabled]="isProcessing" (click)="!isProcessing && returnInstead.emit()">Trả lọ này</app-button>
+                      </div>
+                  }
                   <div>
                       <label class="block text-sm font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-2">Khối lượng đợt này <span class="text-red-500">*</span></label>
                       <div class="relative">
@@ -349,6 +358,8 @@ export class RequestsActionModalsComponent implements OnChanges {
   @Output() approveAction = new EventEmitter<{ expectedAmount: number | null, purpose: string }>();
   @Output() rejectAction = new EventEmitter<{ reason: string }>();
   @Output() logUsageAction = new EventEmitter<{ amount: number, purpose: string }>();
+  /** The holder chose to return an expired lot instead of logging more usage. */
+  @Output() returnInstead = new EventEmitter<void>();
   @Output() returnAction = new EventEmitter<{ amount: number, isDepleted: boolean, sopTags: string[] }>();
   @Output() adminReceiveAction = new EventEmitter<{ amount: number, isDepleted: boolean, disposalReason: string, finalSopTags: string[] }>();
 
@@ -508,6 +519,16 @@ export class RequestsActionModalsComponent implements OnChanges {
   }
 
   formatNum = formatNum;
+
+  readonly displayDate = formatIsoToDisplay;
+
+  lotExpiryDate(): string {
+    return this.standard?.expiry_date || this.request?.standardDetails?.expiry_date || '';
+  }
+
+  isLotExpired(): boolean {
+    return isStandardExpired(this.lotExpiryDate());
+  }
 
   minimumLoggedAmount(): number {
     return Math.max(0, Number(this.request?.totalAmountUsed || 0));
