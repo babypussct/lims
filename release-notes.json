@@ -6,7 +6,8 @@
   "features": [
     "Xem được tệp Word ngay trong LIMS bằng trình xem của Google.",
     "Có nút đổi giữa trình xem của LIMS và của Google; nếu LIMS không đọc được tệp, tệp tự mở bằng Google.",
-    "Lối tắt trong Google Drive mở đúng thư mục hoặc tệp mà nó trỏ tới."
+    "Lối tắt trong Google Drive mở đúng thư mục hoặc tệp mà nó trỏ tới.",
+    "Nhận dạng chữ tiếng Việt trong PDF scan ngay trong trình xem, miễn phí và không gửi tệp ra ngoài; cần đối chiếu mã và số với ảnh."
   ],
   "improvements": [
     "Mở PDF nhẹ hơn vì không còn tải kèm bộ xem Excel.",

@@ -20,7 +20,22 @@ export function selectedPdfText(
   return pages.join('\n');
 }
 
+/** Returns all the text of one PDF page. */
+export function pdfPageText(layer: HTMLElement, rotation: number): string {
+  const range = document.createRange();
+  range.selectNodeContents(layer);
+  const pieces: PdfTextPiece[] = [];
+  collectPieces(range, layer, rotation, pieces);
+  return joinPdfText(pieces);
+}
+
+/** Text recognised on a sideways scan reads upright only when the view is turned the same way. */
+function readingRotation(layer: HTMLElement, rotation: number): number {
+  return rotation - Number(layer.dataset['textRotation'] || 0);
+}
+
 function collectPieces(range: Range, layer: HTMLElement, rotation: number, pieces: PdfTextPiece[]): void {
+  const turn = readingRotation(layer, rotation);
   const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
     if (!range.intersectsNode(node)) continue;
@@ -30,7 +45,13 @@ function collectPieces(range: Range, layer: HTMLElement, rotation: number, piece
     const part = document.createRange();
     part.setStart(node, start);
     part.setEnd(node, end);
-    pieces.push({ text: node.data.slice(start, end), ...uprightBox(part.getBoundingClientRect(), rotation) });
+    const { ocr, row, col } = node.parentElement?.dataset ?? {};
+    pieces.push({
+      text: node.data.slice(start, end),
+      ...uprightBox(part.getBoundingClientRect(), turn),
+      ...(ocr ? { horizontal: true } : {}),
+      ...(row && col ? { row: Number(row), col: Number(col) } : {}),
+    });
   }
 }
 
@@ -137,7 +158,7 @@ export class PdfSelectionGuard {
   }
 
   private nearestText(layer: HTMLElement, point: { x: number; y: number }): TextPoint | undefined {
-    const rotation = this.rotation();
+    const rotation = readingRotation(layer, this.rotation());
     const { left: x, top: y } = uprightBox({ left: point.x, right: point.x, top: point.y, bottom: point.y }, rotation);
     let best: { node: Text; box: ReturnType<typeof uprightBox> } | undefined;
     let bestDistance = Infinity;

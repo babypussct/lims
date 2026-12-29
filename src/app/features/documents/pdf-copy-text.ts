@@ -5,9 +5,14 @@ export interface PdfTextPiece {
   right: number;
   top: number;
   bottom: number;
+  /** Table row and column, when known (recognised scans). */
+  row?: number;
+  col?: number;
+  /** Recognised words are always horizontal, however short and tall their box is. */
+  horizontal?: boolean;
 }
 
-type Box = Omit<PdfTextPiece, 'text'>;
+type Box = Pick<PdfTextPiece, 'left' | 'right' | 'top' | 'bottom'>;
 
 /** Maps an on-screen box back to the upright page, so a rotated view copies the same text. */
 export function uprightBox({ left, right, top, bottom }: Box, rotation: number): Box {
@@ -30,6 +35,7 @@ export function joinPdfText(pieces: readonly PdfTextPiece[]): string {
   let cell: Box | null = null;
   let last: PdfTextPiece | null = null;
   let spaced = false;
+  const firstColumn = Math.min(...pieces.map(piece => piece.col ?? Infinity));
 
   for (const piece of pieces) {
     const text = piece.text.replace(/\0/g, '').replace(/\s+/g, ' ');
@@ -40,8 +46,16 @@ export function joinPdfText(pieces: readonly PdfTextPiece[]): string {
 
     const vertical = isVertical(piece);
     const size = vertical ? piece.right - piece.left : piece.bottom - piece.top;
+    const inTable = piece.row !== undefined && piece.col !== undefined;
     let separator = '';
-    if (last && row && cell) {
+    if (inTable && last?.row === piece.row) {
+      const columns = piece.col! - last!.col!;
+      separator = columns > 0 ? '\t'.repeat(columns) : ' ';
+    } else if (inTable) {
+      separator = (last ? '\n' : '') + '\t'.repeat(piece.col! - firstColumn);
+    } else if (last?.row !== undefined) {
+      separator = '\n';
+    } else if (last && row && cell) {
       const lastSize = isVertical(last) ? last.right - last.left : last.bottom - last.top;
       const em = Math.max(1, Math.min(size, lastSize));
       // Scanned words vary in height, so judge gaps by the taller neighbour.
@@ -62,15 +76,16 @@ export function joinPdfText(pieces: readonly PdfTextPiece[]): string {
     }
 
     if (separator === ' ' && (output.endsWith(' ') || text.startsWith(' '))) separator = '';
-    output = separator === '\t' || separator === '\n'
+    const breaks = /[\t\n]/.test(separator);
+    output = breaks
       ? output.trimEnd() + separator + text.trimStart()
       : output + separator + text;
-    row = !row || separator === '\n' ? { ...piece } : union(row, piece);
-    cell = !cell || separator === '\n' || separator === '\t' ? { ...piece } : union(cell, piece);
+    row = !row || separator.startsWith('\n') ? { ...piece } : union(row, piece);
+    cell = !cell || breaks ? { ...piece } : union(cell, piece);
     last = piece;
     spaced = false;
   }
-  return output.trim().normalize('NFC');
+  return output.replace(/^ +|\s+$/g, '').normalize('NFC');
 }
 
 function middle(box: Box): number {
@@ -78,7 +93,7 @@ function middle(box: Box): number {
 }
 
 function isVertical(piece: PdfTextPiece): boolean {
-  return piece.text.trim().length > 1 && piece.bottom - piece.top > (piece.right - piece.left) * 1.3;
+  return !piece.horizontal && piece.text.trim().length > 1 && piece.bottom - piece.top > (piece.right - piece.left) * 1.3;
 }
 
 function union(a: Box, b: Box): Box {
