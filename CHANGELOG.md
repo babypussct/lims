@@ -21,10 +21,12 @@ Lịch sử phiên bản đầy đủ được hiển thị tại mục [/change
 - Mở PDF nhẹ hơn vì không còn tải kèm bộ xem Excel.
 - Mở lại thư mục hoặc tệp vừa xem gần như tức thì; tệp lớn hiện phần trăm đang tải.
 - Tải thư mục thành ZIP nhanh hơn nhờ tải bốn tệp cùng lúc.
+- Chép chữ từ PDF giữ đúng dòng và tách cột của bảng, thay vì mỗi từ một dòng.
 
 #### 🐛 Sửa Lỗi Hệ Thống
 
 - Các tệp trên 4,5 MB trong Phiếu giao nhận mẫu không còn bị giới hạn của máy chủ chặn khi xem.
+- Bôi đen chữ trong PDF không còn nhảy sang chỗ khác khi kéo chuột qua khoảng trắng, và vẫn đúng khi xoay trang.
 
 ### v26.12.29-b01
 

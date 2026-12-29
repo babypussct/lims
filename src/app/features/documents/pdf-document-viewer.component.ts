@@ -19,6 +19,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import type { PDFDocumentProxy, RenderTask, TextLayer as PdfTextLayer } from 'pdfjs-dist';
 import { removeDiacritics } from './document-viewer.utils';
+import { PdfSelectionGuard, selectedPdfText } from './pdf-text-selection';
 
 type PdfFitMode = 'width' | 'page' | 'custom';
 
@@ -166,9 +167,9 @@ interface KeyedCollectionPrototype {
       <div class="h-7 shrink-0 px-3 flex items-center justify-between gap-2 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-700 text-[10px] font-semibold text-slate-400">
         <span class="truncate">
           @if (hasSelectableText()) {
-            <i class="fa-regular fa-copy mr-1"></i>Chọn chữ và Ctrl/⌘ C để sao chép
+            <i class="fa-regular fa-copy mr-1"></i>Chọn chữ và Ctrl/⌘ C để sao chép. Ô trống trong bảng không được chép, nên cột có thể lệch.
           } @else {
-            Chỉ đọc
+            Chỉ đọc, không có chữ để chép
           }
         </span>
         <span class="tabular-nums shrink-0">Trang {{ pageNumber() }} / {{ pageCount() || '—' }}</span>
@@ -235,6 +236,9 @@ interface KeyedCollectionPrototype {
       --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
       --min-font-size-inv: calc(1 / var(--min-font-size));
     }
+    .pdf-text-layer[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
+    .pdf-text-layer[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
+    .pdf-text-layer[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
     :host ::ng-deep .pdf-text-layer :is(span, br) {
       color: transparent;
       position: absolute;
@@ -257,6 +261,15 @@ interface KeyedCollectionPrototype {
       background: rgba(37, 99, 235, .38);
       color: transparent;
     }
+    :host ::ng-deep .pdf-text-layer br::selection { background: transparent; }
+    :host ::ng-deep .pdf-text-layer .pdf-selection-blocker {
+      position: absolute;
+      inset: 100% 0 0;
+      z-index: 0;
+      cursor: default;
+      user-select: none;
+    }
+    :host ::ng-deep .pdf-text-layer.selecting .pdf-selection-blocker { top: 0; }
     :host ::ng-deep .pdf-text-layer .pdf-search-match {
       background: rgba(250, 204, 21, .45);
       border-radius: 2px;
@@ -314,6 +327,7 @@ export class PdfDocumentViewerComponent implements AfterViewInit, OnChanges, OnD
   private resizeTimer?: ReturnType<typeof setTimeout>;
   private scrollFrame = 0;
   private readyEmitted = false;
+  private readonly selectionGuard = new PdfSelectionGuard(() => this.rotation());
 
   ngAfterViewInit(): void {
     this.viewReady = true;
@@ -329,6 +343,7 @@ export class PdfDocumentViewerComponent implements AfterViewInit, OnChanges, OnD
   ngOnDestroy(): void {
     this.loadToken++;
     this.cancelRendering();
+    this.selectionGuard.destroy();
     this.pageObserver?.disconnect();
     void this.pdfDocument?.loadingTask.destroy();
     if (this.resizeTimer) clearTimeout(this.resizeTimer);
@@ -340,6 +355,17 @@ export class PdfDocumentViewerComponent implements AfterViewInit, OnChanges, OnD
     if (this.fitMode() === 'custom') return;
     if (this.resizeTimer) clearTimeout(this.resizeTimer);
     this.resizeTimer = setTimeout(() => this.refreshLayout(), 120);
+  }
+
+  @HostListener('document:copy', ['$event'])
+  onCopy(event: ClipboardEvent): void {
+    const target = event.target as HTMLElement | null;
+    if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA') return;
+    const layers = this.pdfTextLayers?.map(layer => layer.nativeElement) || [];
+    const text = selectedPdfText(document.getSelection(), layers, this.rotation());
+    if (!text || !event.clipboardData) return;
+    event.clipboardData.setData('text/plain', text);
+    event.preventDefault();
   }
 
   @HostListener('document:keydown', ['$event'])
@@ -627,11 +653,14 @@ export class PdfDocumentViewerComponent implements AfterViewInit, OnChanges, OnD
           });
           this.textLayers.set(pageNumber, textLayer);
           await textLayer.render();
-          textContainer.style.width = `${Math.floor(viewport.width)}px`;
-          textContainer.style.height = `${Math.floor(viewport.height)}px`;
+          // The layer keeps the upright page size; CSS turns it with data-main-rotation.
+          const sideways = viewport.rotation % 180 !== 0;
+          textContainer.style.width = `${Math.floor(sideways ? viewport.height : viewport.width)}px`;
+          textContainer.style.height = `${Math.floor(sideways ? viewport.width : viewport.height)}px`;
           if (Array.isArray(textLayer.textContentItemsStr) &&
               textLayer.textContentItemsStr.some(value => value.trim().length > 0)) {
             this.hasSelectableText.set(true);
+            this.selectionGuard.attach(textContainer);
           }
         } catch (textLayerError) {
           this.textLayers.delete(pageNumber);
@@ -730,6 +759,7 @@ export class PdfDocumentViewerComponent implements AfterViewInit, OnChanges, OnD
   private static pdfJsPolyfilled = false;
 
   private clearTextLayer(container: HTMLElement): void {
+    this.selectionGuard.detach(container);
     while (container.firstChild) container.removeChild(container.firstChild);
   }
 

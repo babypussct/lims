@@ -138,6 +138,8 @@ export const STORAGE_ADMIN_ARTICLE_BODIES: Readonly<Record<string, readonly Help
       items: [
         'PDF, Excel và ảnh mở bằng trình xem của LIMS. Word mở bằng trình xem của Google.',
         'Bấm Xem bằng Google hoặc Xem bằng LIMS để đổi trình xem. LIMS nhớ lựa chọn này cho từng loại tệp trên máy đang dùng.',
+        'Để chép nội dung, bôi đen rồi nhấn Ctrl+C. Trong PDF, bảng được chép theo cột nhưng bỏ qua ô trống, nên dấu X có thể lệch cột khi dán. Nếu có tệp Excel của phiếu, hãy chép bảng từ tệp đó.',
+        'PDF là ảnh scan không có chữ thì không chép được.',
         'Bấm Tải thư mục này để tải cả thư mục thành một tệp ZIP, tối đa 250 MB.',
       ],
     },
