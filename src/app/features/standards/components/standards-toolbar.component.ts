@@ -90,6 +90,11 @@ import { AppPageHeaderComponent } from '../../../shared/components/ui/page-heade
                 <input #bulkCoaFilesInput type="file" multiple accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp" class="hidden" (change)="onBulkCoaSelect($event, bulkCoaFilesInput)">
             </div>
          }
+         @if (canStocktake()) {
+           <app-button variant="secondary" size="sm" (click)="openStocktake.emit()" title="Đếm lọ thực tế, duyệt chênh lệch và lưu biên bản">
+               <i class="fa-solid fa-clipboard-check text-fuchsia-500" aria-hidden="true"></i> Kiểm kê
+           </app-button>
+         }
          <!-- Xuất Excel — hiển thị cho tất cả user, không cần phân quyền -->
          <app-button variant="secondary" size="sm" (click)="openExportModal.emit()" title="Xuất danh sách đang lọc ra tệp Excel">
              <i class="fa-solid fa-file-excel text-emerald-500"></i> Xuất Excel
@@ -105,6 +110,7 @@ export class StandardsToolbarComponent {
   selectedCount = input<number>(0);
   isProcessing = input<boolean>(false);
   canEditStandards = input<boolean>(true);
+  canStocktake = input<boolean>(false);
 
   deleteSelected = output<void>();
   printSelected = output<void>();
@@ -113,6 +119,7 @@ export class StandardsToolbarComponent {
   importUsageLogFile = output<any>();
   bulkCoaSelect = output<any>();
   openExportModal = output<void>();
+  openStocktake = output<void>();
   openCleanupModal = output<void>();
   openInternalIdSync = output<void>();
   openCodeRegistry = output<void>();

@@ -1,5 +1,5 @@
 export const BACKUP_FORMAT_VERSION = 1;
-export const BACKUP_SCHEMA_VERSION = 2;
+export const BACKUP_SCHEMA_VERSION = 3;
 export const BACKUP_SERIALIZER_VERSION = 1;
 export const DEFAULT_BACKUP_APP_ID = 'lims-cloud-fixed';
 
@@ -45,13 +45,19 @@ export const V1_COLLECTIONS = [
   'users',
 ] as const;
 
-// V1 is immutable. Live queues are classified here but never replayed by restore.
-export const FIRESTORE_COLLECTION_CATALOG = [
+// V1 and V2 are immutable: manifests already on Drive are checked against them.
+// Live queues are classified here but never replayed by restore.
+export const V2_COLLECTIONS = [
   ...V1_COLLECTIONS,
   'duty_ai_profiles', 'duty_swap_requests', 'public_traceability', 'maintenance_runs',
   'qc_spike_baselines', 'qc_spike_blocks', 'qc_spike_ledger',
   'qc_spike_outbox', 'qc_spike_outbox_heads', 'qc_spike_sync', 'qc_spike_sync_runs',
   'standard_code_events', 'standard_code_recall_runs', 'stats_reconciliation',
+] as const;
+
+export const FIRESTORE_COLLECTION_CATALOG = [
+  ...V2_COLLECTIONS,
+  'standard_stocktakes',
 ] as const;
 
 /**
@@ -91,7 +97,8 @@ export const FIRESTORE_SUBCOLLECTION_CATALOG = [
 
 export function backupSchema(version: number) {
   if (version === 1) return { collections: V1_COLLECTIONS, nested: V1_NESTED };
-  if (version === 2) return { collections: FIRESTORE_COLLECTION_CATALOG, nested: FIRESTORE_SUBCOLLECTION_CATALOG };
+  if (version === 2) return { collections: V2_COLLECTIONS, nested: FIRESTORE_SUBCOLLECTION_CATALOG };
+  if (version === 3) return { collections: FIRESTORE_COLLECTION_CATALOG, nested: FIRESTORE_SUBCOLLECTION_CATALOG };
   throw new Error(`Manifest schemaVersion ${version} không được hỗ trợ.`);
 }
 

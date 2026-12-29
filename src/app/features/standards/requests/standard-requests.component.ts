@@ -18,6 +18,8 @@ import { RequestsKanbanComponent } from './components/requests-kanban.component'
 import { RequestsTableComponent } from './components/requests-table.component';
 import { CreateRequestDrawerComponent } from './components/create-request-drawer.component';
 import { RequestsActionModalsComponent } from './components/requests-action-modals.component';
+import { RequestsBulkModalComponent } from './components/requests-bulk-modal.component';
+import { BulkRequestMode, findExpiredHeldRequests } from '../../../shared/utils/standard-bulk-requests';
 import { StandardsPurchaseModalComponent } from '../components/standards-purchase-modal.component';
 import { LockPermissionDirective } from '../../../shared/directives/lock-permission.directive';
 import { AppButtonComponent } from '../../../shared/components/ui/button/button.component';
@@ -38,7 +40,7 @@ type ActionModalMode = 'approve' | 'reject' | 'return' | 'logUsage' | 'adminRece
 @Component({
   selector: 'app-standard-requests',
   standalone: true,
-  imports: [CommonModule, FormsModule, ReactiveFormsModule, RequestsKanbanComponent, RequestsTableComponent, CreateRequestDrawerComponent, RequestsActionModalsComponent, StandardsPurchaseModalComponent, ExportModalComponent, LockPermissionDirective, AppButtonComponent, AppModalShellComponent, AppPageHeaderComponent, AppToolbarComponent, DateRangeFilterComponent],
+  imports: [CommonModule, FormsModule, ReactiveFormsModule, RequestsKanbanComponent, RequestsTableComponent, CreateRequestDrawerComponent, RequestsActionModalsComponent, RequestsBulkModalComponent, StandardsPurchaseModalComponent, ExportModalComponent, LockPermissionDirective, AppButtonComponent, AppModalShellComponent, AppPageHeaderComponent, AppToolbarComponent, DateRangeFilterComponent],
   providers: [DatePipe],
   templateUrl: './standard-requests.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -93,6 +95,18 @@ export class StandardRequestsComponent implements OnDestroy {
   activeModal = signal<ActionModalMode>(null);
   isForceReturn = signal(false);
   canOperateStandards = computed(() => this.auth.canAssignStandards());
+  bulkMode = signal<BulkRequestMode | null>(null);
+
+  /** Every request in the list, independent of the search box and status tab. */
+  requestsWithStandard = computed(() => {
+      const standards = new Map(this.allStandards().map(s => [s.id, s]));
+      return this.requests().map(r => ({ ...r, standardDetails: standards.get(r.standardId) }));
+  });
+  private readonly expiredHeld = computed(() => findExpiredHeldRequests(this.requestsWithStandard()));
+  myExpiredLots = computed(() => this.expiredHeld().filter(r => r.requestedBy === this.auth.currentUser()?.uid));
+  othersExpiredLots = computed(() => this.canOperateStandards()
+      ? this.expiredHeld().filter(r => r.requestedBy !== this.auth.currentUser()?.uid)
+      : []);
 
   currentStandard = computed(() => {
       const req = this.selectedRequest();
@@ -197,6 +211,7 @@ export class StandardRequestsComponent implements OnDestroy {
       this.showPurchaseRequestsAdminModal.set(false);
       this.selectedRequest.set(null);
       this.activeModal.set(null);
+      this.bulkMode.set(null);
       this.unregisterRequests?.();
       this.unregisterRequests = undefined;
       this.unregisterLiveListener?.();
@@ -665,6 +680,16 @@ export class StandardRequestsComponent implements OnDestroy {
       if (this.isProcessing()) return;
       this.selectedRequest.set(req);
       this.activeModal.set('logUsage');
+  }
+
+  openBulkModal(mode: BulkRequestMode) {
+      if (this.isProcessing() || !this.canOperateStandards()) return;
+      this.bulkMode.set(mode);
+  }
+
+  returnInsteadOfUsage() {
+      const req = this.selectedRequest();
+      if (req) this.openReturnModal(req, false);
   }
 
   async confirmLogUsage(data: { amount: number, purpose: string }) {

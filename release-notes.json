@@ -1,14 +1,17 @@
 {
-  "title": "QC Spike tự đồng bộ mỗi đêm",
+  "title": "Kiểm kê chất chuẩn, duyệt và nhận trả nhiều lọ",
   "highlights": [
-    "Kho lịch sử QC Spike tự đồng bộ khoảng 02:00–03:00 mỗi đêm, quản lý không cần bấm nút Đồng bộ hằng ngày."
+    "Kiểm kê chất chuẩn ngay trong phần mềm: quét mã, nhập lượng thực tế, duyệt chênh lệch và lưu biên bản.",
+    "Duyệt hoặc nhận trả nhiều lọ chuẩn trong một lần."
   ],
   "features": [
-    "Mỗi đêm hệ thống đồng bộ tối đa 150 thay đổi QC Spike; phần còn lại chuyển sang đêm sau. Nút Đồng bộ vẫn dùng được khi cần số liệu ngay."
+    "Nút Kiểm kê trong Kho Chất Chuẩn mở phiên kiểm kê theo vị trí. Nhiều người đếm cùng lúc được, biên bản in ra hoặc xuất Excel.",
+    "Trang Yêu Cầu Chất Chuẩn có nút Duyệt nhiều lọ và Nhận trả nhiều lọ khi có từ hai yêu cầu đang chờ. Vẫn sửa được lượng của từng lọ."
   ],
   "improvements": [
-    "Mỗi lần đồng bộ QC Spike chạy nhanh hơn nhờ kiểm tra các thay đổi theo nhóm.",
-    "Kho QC Spike tự gộp các tệp nhỏ để thiết bị mới mở kho không phải tải quá nhiều tệp."
+    "Người đang giữ lọ hết hạn được nhắc trả lọ, và thấy cảnh báo khi ghi sử dụng."
   ],
-  "fixes": []
+  "fixes": [
+    "Lọ chuẩn không còn bị báo hết hạn ngay trong ngày hết hạn ở trang Yêu Cầu Chất Chuẩn."
+  ]
 }

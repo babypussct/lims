@@ -2,7 +2,27 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.29-b01
+## Phiên bản hiện tại: v26.12.29-b02
+
+### v26.12.29-b02
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Kiểm kê chất chuẩn ngay trong phần mềm: quét mã, nhập lượng thực tế, duyệt chênh lệch và lưu biên bản.
+- Duyệt hoặc nhận trả nhiều lọ chuẩn trong một lần.
+
+#### ✨ Tính Năng Mới
+
+- Nút Kiểm kê trong Kho Chất Chuẩn mở phiên kiểm kê theo vị trí. Nhiều người đếm cùng lúc được, biên bản in ra hoặc xuất Excel.
+- Trang Yêu Cầu Chất Chuẩn có nút Duyệt nhiều lọ và Nhận trả nhiều lọ khi có từ hai yêu cầu đang chờ. Vẫn sửa được lượng của từng lọ.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Người đang giữ lọ hết hạn được nhắc trả lọ, và thấy cảnh báo khi ghi sử dụng.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Lọ chuẩn không còn bị báo hết hạn ngay trong ngày hết hạn ở trang Yêu Cầu Chất Chuẩn.
 
 ### v26.12.29-b01
 

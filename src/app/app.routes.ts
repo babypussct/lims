@@ -97,6 +97,15 @@ export const routes: Routes = [
     }
   },
   {
+    path: 'standard-stocktake',
+    loadComponent: () => import('./features/standards/stocktake/standard-stocktake.component').then(m => m.StandardStocktakeComponent),
+    canActivate: [permissionGuard],
+    data: {
+      permissionsAny: [PERMISSIONS.STANDARD_EDIT, PERMISSIONS.STANDARD_APPROVE],
+      denyStandardAuditMode: true,
+    }
+  },
+  {
     path: 'standard-usage',
     loadComponent: () => import('./features/standards/usage/standard-usage.component').then(m => m.StandardUsageComponent),
     canActivate: [permissionGuard],

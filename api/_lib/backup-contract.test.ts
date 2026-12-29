@@ -7,6 +7,7 @@ import {
   FIRESTORE_RETAINED_LEGACY_COLLECTION_CATALOG,
   FIRESTORE_ROOT_COLLECTION_CATALOG,
   FIRESTORE_SUBCOLLECTION_CATALOG,
+  V2_COLLECTIONS,
   appPath,
   pathBelongsToApp,
   safeBackupName,
@@ -16,8 +17,11 @@ import { resolveBackupStaffPermissions } from './backup-auth.js';
 
 describe('LIMS backup coverage contract', () => {
   it('keeps the audited Firestore catalog explicit and unique', () => {
-    assert.equal(FIRESTORE_COLLECTION_CATALOG.length, 48);
-    assert.equal(new Set(FIRESTORE_COLLECTION_CATALOG).size, 48);
+    assert.equal(FIRESTORE_COLLECTION_CATALOG.length, 49);
+    assert.equal(new Set(FIRESTORE_COLLECTION_CATALOG).size, 49);
+    // Backups already on Drive list exactly these collections; the set must never change.
+    assert.equal(V2_COLLECTIONS.length, 48);
+    assert.deepEqual(FIRESTORE_COLLECTION_CATALOG.filter(name => !(V2_COLLECTIONS as readonly string[]).includes(name)), ['standard_stocktakes']);
     assert.deepEqual(FIRESTORE_COLLECTION_CATALOG.filter(collection => collection.startsWith('duty_')), [
       'duty_schedules',
       'duty_staff', 'duty_ai_profiles', 'duty_swap_requests',
@@ -27,8 +31,8 @@ describe('LIMS backup coverage contract', () => {
       'public',
       'stats_aggregates',
     ]);
-    assert.equal(FIRESTORE_BACKUP_COLLECTION_CATALOG.length, 51);
-    assert.equal(new Set(FIRESTORE_BACKUP_COLLECTION_CATALOG).size, 51);
+    assert.equal(FIRESTORE_BACKUP_COLLECTION_CATALOG.length, 52);
+    assert.equal(new Set(FIRESTORE_BACKUP_COLLECTION_CATALOG).size, 52);
     assert.deepEqual(FIRESTORE_ROOT_COLLECTION_CATALOG, ['releases']);
     assert.deepEqual(FIRESTORE_SUBCOLLECTION_CATALOG, [
       { parentCollection: 'inventory', collection: 'history' },
@@ -45,13 +49,17 @@ describe('LIMS backup coverage contract', () => {
   it('protects runtime paths and prevents v1 replacement from deleting new schema data', () => {
     for (const path of ['qc_spike_sync/oauth_credentials', 'qc_spike_ledger/a', 'maintenance_runs/a',
       'qc_spike_outbox/b', 'security_rate_limits/a', 'requests/a/publication_jobs/active', 'unknown/b']) {
-      for (const version of [1, 2]) assert.equal(isRestoreablePath('artifacts/app/' + path, 'app', version), false);
+      for (const version of [1, 2, 3]) assert.equal(isRestoreablePath('artifacts/app/' + path, 'app', version), false);
     }
     for (const path of ['duty_ai_profiles/a/reviews/b', 'duty_swap_requests/a/audit/b',
       'standard_code_recall_runs/a/items/b', 'qc_spike_baselines/b']) {
       assert.equal(isRestoreablePath('artifacts/app/' + path, 'app', 1), false);
       assert.equal(isRestoreablePath('artifacts/app/' + path, 'app', 2), true);
+      assert.equal(isRestoreablePath('artifacts/app/' + path, 'app', 3), true);
     }
+    // A full restore of an older backup must leave stocktake records alone.
+    assert.equal(isRestoreablePath('artifacts/app/standard_stocktakes/a', 'app', 2), false);
+    assert.equal(isRestoreablePath('artifacts/app/standard_stocktakes/a', 'app', 3), true);
   });
 
   it('accepts only document paths in the LIMS namespace or releases', () => {

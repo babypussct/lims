@@ -8,6 +8,16 @@
              <app-button variant="secondary" size="sm" (click)="openExportModal()">
                 <i class="fa-solid fa-file-excel text-emerald-500"></i> Xuất Excel
              </app-button>
+             @if(canOperateStandards() && statusCounts().PENDING_APPROVAL > 1) {
+                <app-button variant="secondary" size="sm" (click)="openBulkModal('approve')">
+                   <i class="fa-solid fa-check-double text-emerald-500" aria-hidden="true"></i> Duyệt nhiều lọ ({{statusCounts().PENDING_APPROVAL}})
+                </app-button>
+             }
+             @if(canOperateStandards() && statusCounts().PENDING_RETURN > 1) {
+                <app-button variant="secondary" size="sm" (click)="openBulkModal('receive')">
+                   <i class="fa-solid fa-box-open text-fuchsia-500" aria-hidden="true"></i> Nhận trả nhiều lọ ({{statusCounts().PENDING_RETURN}})
+                </app-button>
+             }
              @if(canOperateStandards()) {
                   <button (click)="openAdminPurchaseRequests()" class="group relative min-h-[40px] sm:min-h-0 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl shadow-sm transition-all font-black text-sm flex items-center gap-2 active:scale-95">
                       <i class="fa-solid fa-cart-shopping" [class.animate-bounce]="pendingPurchaseRequestsCount() > 0"></i> Yêu cầu mua sắm
@@ -21,6 +31,24 @@
              </app-button>
          </div>
       </app-page-header>
+
+      @if (myExpiredLots().length || othersExpiredLots().length) {
+        <div role="alert" data-testid="expired-held-banner" class="shrink-0 rounded-2xl border border-rose-200 dark:border-rose-800/40 bg-rose-50 dark:bg-rose-900/20 px-4 py-3 text-sm text-rose-800 dark:text-rose-200 space-y-2">
+          @if (myExpiredLots().length) {
+            <p class="font-bold"><i class="fa-solid fa-triangle-exclamation mr-1" aria-hidden="true"></i> Bạn đang giữ {{myExpiredLots().length}} lọ đã hết hạn. Hãy trả lại để không dùng nhầm.</p>
+            <div class="flex flex-wrap gap-2 max-h-32 overflow-y-auto custom-scrollbar">
+              @for (req of myExpiredLots(); track req.id) {
+                <app-button variant="secondary" size="sm" [disabled]="isProcessing()" (click)="openReturnModal(req, false)">Trả {{req.standardDetails?.internal_id || req.standardName}}</app-button>
+              }
+            </div>
+          }
+          @if (othersExpiredLots().length) {
+            <p>{{othersExpiredLots().length}} lọ hết hạn đang do người khác giữ.
+              <button type="button" class="min-h-10 font-bold underline" (click)="searchTerm.set(''); statusFilter.set('IN_PROGRESS')">Xem các lọ đang dùng</button>
+            </p>
+          }
+        </div>
+      }
 
       <div class="flex flex-col flex-1 bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 md:overflow-hidden min-h-0">
           
@@ -138,10 +166,15 @@
                   (approveAction)="confirmApprove($event)"
                   (rejectAction)="confirmReject($event)"
                   (logUsageAction)="confirmLogUsage($event)"
+                  (returnInstead)="returnInsteadOfUsage()"
                   (returnAction)="confirmReturn($event)"
                   (adminReceiveAction)="confirmAdminReceive($event)">
               </app-requests-action-modals>
           }
+      }
+
+      @if (bulkMode(); as mode) {
+          <app-requests-bulk-modal [mode]="mode" [requests]="requestsWithStandard()" (closed)="bulkMode.set(null)"></app-requests-bulk-modal>
       }
 
       <!-- CREATE REQUEST DRAWER -->
