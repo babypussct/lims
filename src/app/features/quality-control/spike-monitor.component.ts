@@ -1,5 +1,6 @@
 import { AppDatePickerComponent } from '../../shared/components/ui/date-picker/date-picker.component';
 import { SpikeHistoryComponent } from './spike-history.component';
+import { DatePipe } from '@angular/common';
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { Request } from '../../core/models/request.model';
 import { RequestHistoryPageService } from '../../core/services/request-history-page.service';
@@ -11,7 +12,7 @@ import type { RevisionEntry } from './archive/qc-spike-manifest';
 
 @Component({
   standalone: true,
-  imports: [SpikeHistoryComponent, AppDatePickerComponent],
+  imports: [DatePipe, SpikeHistoryComponent, AppDatePickerComponent],
   selector: 'app-spike-monitor',
   template: `
     <section class="mx-auto max-w-5xl space-y-4 p-5 text-slate-800 dark:text-slate-100">
@@ -84,7 +85,7 @@ import type { RevisionEntry } from './archive/qc-spike-manifest';
             </div>
           </div>
           @if (archiveSync.lastSyncedAt(); as syncedAt) {
-            <p class="text-xs opacity-80">Đồng bộ gần nhất: {{ syncedAt }} · Hệ thống tự đồng bộ mỗi đêm</p>
+            <p class="text-xs opacity-80">Đồng bộ gần nhất: {{ syncedAt | date: 'HH:mm dd/MM/yyyy' : '+0700' }} · Hệ thống tự đồng bộ mỗi đêm</p>
           }
           @if (archiveSync.errorMessage()) {
             <p role="alert" class="text-xs text-amber-700 dark:text-amber-300">{{ archiveSync.errorMessage() }}</p>
@@ -180,7 +181,7 @@ import type { RevisionEntry } from './archive/qc-spike-manifest';
                         <td>{{ rev.ordinal }}</td>
                         <td>{{ rev.operation }}</td>
                         <td>{{ rev.inventory }}</td>
-                        <td>{{ rev.occurredAt }}</td>
+                        <td>{{ rev.occurredAt | date: 'HH:mm dd/MM/yyyy' : '+0700' }}</td>
                         <td class="font-mono">{{ rev.sourceRevision || '—' }}</td>
                         <td class="font-mono">{{ (rev.qcRevision || 'TOMBSTONE').slice(0, 12) }}</td>
                       </tr>

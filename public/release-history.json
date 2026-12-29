@@ -1,5 +1,19 @@
 [
   {
+    "version": "v26.12.29-b02",
+    "date": "29/12/2026",
+    "title": "Giờ Việt Nam trên màn QC Spike",
+    "highlights": [
+      "Màn Theo dõi QC Spike hiển thị thời gian theo giờ Việt Nam, dạng giờ:phút ngày/tháng/năm."
+    ],
+    "features": [],
+    "improvements": [],
+    "fixes": [
+      "Dòng Đồng bộ gần nhất và cột Thời điểm trong lịch sử phiên bản QC Spike không còn chậm 7 tiếng so với giờ Việt Nam."
+    ],
+    "releaseOrder": 26122900002
+  },
+  {
     "version": "v26.12.29-b01",
     "date": "29/12/2026",
     "title": "QC Spike tự đồng bộ mỗi đêm",

@@ -9,13 +9,11 @@
     "!/api/**"
   ],
   "appData": {
-    "version": "v26.12.29-b01",
-    "title": "QC Spike tự đồng bộ mỗi đêm",
+    "version": "v26.12.29-b02",
+    "title": "Giờ Việt Nam trên màn QC Spike",
     "features": [
-      "Kho lịch sử QC Spike tự đồng bộ khoảng 02:00–03:00 mỗi đêm, quản lý không cần bấm nút Đồng bộ hằng ngày.",
-      "Mỗi đêm hệ thống đồng bộ tối đa 150 thay đổi QC Spike; phần còn lại chuyển sang đêm sau. Nút Đồng bộ vẫn dùng được khi cần số liệu ngay.",
-      "Mỗi lần đồng bộ QC Spike chạy nhanh hơn nhờ kiểm tra các thay đổi theo nhóm.",
-      "Kho QC Spike tự gộp các tệp nhỏ để thiết bị mới mở kho không phải tải quá nhiều tệp."
+      "Màn Theo dõi QC Spike hiển thị thời gian theo giờ Việt Nam, dạng giờ:phút ngày/tháng/năm.",
+      "Dòng Đồng bộ gần nhất và cột Thời điểm trong lịch sử phiên bản QC Spike không còn chậm 7 tiếng so với giờ Việt Nam."
     ]
   },
   "assetGroups": [

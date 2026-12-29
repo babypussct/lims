@@ -2,7 +2,25 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.29-b01
+## Phiên bản hiện tại: v26.12.29-b02
+
+### v26.12.29-b02
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Màn Theo dõi QC Spike hiển thị thời gian theo giờ Việt Nam, dạng giờ:phút ngày/tháng/năm.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Không có thay đổi trong nhóm này.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Dòng Đồng bộ gần nhất và cột Thời điểm trong lịch sử phiên bản QC Spike không còn chậm 7 tiếng so với giờ Việt Nam.
 
 ### v26.12.29-b01
 
