@@ -44,6 +44,18 @@ interface Cell {
   bottom: number;
 }
 
+interface FilledCell {
+  cell: Cell;
+  words: OcrWord[];
+}
+
+/** One line of free text, or one table row, at its height on the page. */
+interface Unit {
+  top: number;
+  line?: OcrWord[];
+  row?: FilledCell[];
+}
+
 /**
  * Prepares a scan in place: stamps and pen ink (coloured pixels) and table rules are painted
  * white, because Tesseract otherwise reads them as letters. Returns the rules it removed.
@@ -112,7 +124,7 @@ export function layoutOcrWords(words: readonly OcrWord[], rules: PageRules): Ocr
   if (!kept.length) return [];
   const size = median(kept.map(word => word.bottom - word.top));
 
-  const cells: { cell: Cell; words: OcrWord[] }[] = [];
+  const cells: FilledCell[] = [];
   const free: OcrWord[] = [];
   for (const word of kept) {
     const box = findCell(word, rules);
@@ -126,7 +138,6 @@ export function layoutOcrWords(words: readonly OcrWord[], rules: PageRules): Ocr
     else cells.push({ cell: box, words: [word] });
   }
 
-  type Unit = { top: number; line?: OcrWord[]; row?: typeof cells };
   const units: Unit[] = [
     ...textLines(free, size).map(line => ({ top: median(line.map(word => word.top)), line })),
     ...groupBy(cells, item => item.cell.top, TILT).map(row => ({
@@ -143,7 +154,7 @@ export function layoutOcrWords(words: readonly OcrWord[], rules: PageRules): Ocr
       pieces.push(...toPieces(line, size));
       continue;
     }
-    const table: (typeof cells)[] = [];
+    const table: FilledCell[][] = [];
     for (; index < units.length && units[index].row; index++) table.push(units[index].row!);
     index--;
     const columns = groupBy(table.flat(), item => item.cell.left, TILT)

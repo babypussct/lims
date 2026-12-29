@@ -27,7 +27,8 @@ export class PdfOcr {
 
   async recognize(page: PDFPageProxy, rotation: number, onProgress: (progress: number) => void): Promise<OcrPage> {
     this.onProgress = onProgress;
-    const worker = await this.loadWorker();
+    const loading = this.loadWorker();
+    const worker = await loading;
 
     const natural = page.getViewport({ scale: OCR_DPI / 72, rotation });
     const shrink = Math.min(1, Math.sqrt(MAX_PIXELS / (natural.width * natural.height)));
@@ -43,6 +44,7 @@ export class PdfOcr {
       const rules = cleanScan(image);
       context.putImageData(image, 0, 0);
 
+      if (this.worker !== loading) throw new Error('Đã dừng nhận dạng.');
       const { data } = await worker.recognize(canvas, {}, { text: false, blocks: true });
       const words: OcrWord[] = (data.blocks ?? []).flatMap(block => block.paragraphs)
         .flatMap(paragraph => paragraph.lines)
