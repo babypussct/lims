@@ -15,6 +15,7 @@ import {
   readCurrentPointer,
   runArchiveCompaction,
   runBackfillStep,
+  runNightlySync,
   runOutboxSyncCycle,
   runPartitionReconcile,
 } from './worker.js';
@@ -220,6 +221,53 @@ test('SPK-13/15/17/18/20/25 worker end-to-end on Firestore Emulator: sync, crash
     });
     assert.equal(restorePrev.verified, true);
     assert.equal(restorePrev.generation, 4);
+  } finally {
+    await deleteApp(app);
+  }
+});
+
+test('the nightly run empties the queue in batches, stops when nothing moves, and merges small files', async () => {
+  const app = initializeApp({ projectId: 'demo-lims-qc-spike-worker' }, `qc-nightly-emu-${Date.now()}`);
+  const db = getFirestore(app);
+  const appId = `qc-nightly-${Date.now()}`;
+  const blobStore = new InMemoryQcArchiveBlobStore();
+  let clock = Date.parse('2026-12-28T19:30:00Z');
+  const base = { db, blobStore, appId, now: () => clock, maxBatchSize: 10 };
+  const add = async (requestId: string, mutationId: string, ordinal: number, prev: string | null = null, value = 5) => {
+    const event = makeOutboxDoc(appId, requestId, mutationId, ordinal, value, prev, clock++);
+    await db.doc(`artifacts/${appId}/qc_spike_outbox/${event.eventId}`).set(event.doc);
+    return event.record.qcRevision;
+  };
+  const pending = async () => (await db.collection(`artifacts/${appId}/qc_spike_outbox`).where('status', '==', 'PENDING').get()).size;
+  try {
+    assert.deepEqual((await runNightlySync(base)).cycles.map(cycle => cycle.status), ['IDLE']);
+
+    // Two changes of one run in the same batch, and a run that changed again in a later batch.
+    const first = await add('run-a', 'm1', 1);
+    await add('run-a', 'm2', 2, first, 6);
+    const early = await add('run-b', 'm1', 1);
+    for (let i = 0; i < 20; i++) await add(`run-${i}`, 'm1', 1);
+    await add('run-b', 'm2', 2, early, 7);
+    const night = await runNightlySync(base);
+    assert.deepEqual(night.cycles.map(cycle => cycle.applied), [10, 10, 4]);
+    assert.equal(night.compaction, 'NOT_DUE');
+    assert.equal(await pending(), 0);
+
+    // More than one night can carry: the rest stays queued for the next one.
+    for (let i = 0; i < 35; i++) await add(`late-${i}`, 'm1', 1);
+    assert.equal((await runNightlySync({ ...base, dailyCap: { reads: 5000, writes: 5000 } })).cycles.length, 3);
+    assert.equal(await pending(), 5);
+    clock += 24 * 3600_000;
+    const merged = await runNightlySync({ ...base, compactAfterSegments: 5 });
+    assert.deepEqual([merged.cycles.length, merged.compaction], [1, 'COMPACTED']);
+    const pointer = (await readCurrentPointer(db, appId))!;
+    const archive = await loadMaterializedArchive(blobStore, pointer, appId, QC_SPIKE_PERMISSION_SCOPE);
+    assert.equal(archive.manifest?.format === 'archive-v2' ? archive.manifest.deltaSegments.length : -1, 0);
+    assert.deepEqual([archive.records.size, archive.records.get('run-a')?.rawQc['kqFip'], archive.records.get('run-b')?.rawQc['kqFip']], [57, 6, 7]);
+
+    // Events that wait for a missing earlier one must not keep the run going.
+    for (let i = 0; i < 10; i++) await add(`gap-${i}`, 'm3', 3);
+    assert.deepEqual((await runNightlySync(base)).cycles.map(cycle => [cycle.processed, cycle.skippedGap]), [[10, 10]]);
   } finally {
     await deleteApp(app);
   }

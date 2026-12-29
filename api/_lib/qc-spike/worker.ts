@@ -482,6 +482,16 @@ export async function runOutboxSyncCycle(options: WorkerRuntimeOptions): Promise
       return head;
     };
 
+    // Read the ledger and heads together: one round trip each instead of two per event.
+    const ledgerRefs = pendingSnap.docs.filter(row => !alreadyInManifest.has(row.id)).map(row => ledgerDoc(db, appId, row.id));
+    const requestIds = [...new Set(pendingSnap.docs.map(row => row.get('requestId')).filter((id): id is string => typeof id === 'string' && !!id))];
+    const [ledgerSnaps, headSnaps] = await Promise.all([
+      ledgerRefs.length ? db.getAll(...ledgerRefs) : [],
+      requestIds.length ? db.getAll(...requestIds.map(id => workerHeadDoc(db, appId, id))) : [],
+    ]);
+    const ledgerStates = new Map(ledgerSnaps.map(snap => [snap.id, snap.data()?.['state'] as unknown]));
+    headSnaps.forEach((snap, index) => runHeads.set(requestIds[index], snap.exists ? (snap.data() as OutboxHead) : null));
+
     for (const docSnap of pendingSnap.docs) {
       const data = docSnap.data();
       const eventId = docSnap.id;
@@ -491,13 +501,10 @@ export async function runOutboxSyncCycle(options: WorkerRuntimeOptions): Promise
         toAckRecovered.push(eventId);
         continue;
       }
-      const ledgerSnap = await ledgerDoc(db, appId, eventId).get();
-      if (ledgerSnap.exists) {
-        const ledgerState = ledgerSnap.data()?.['state'];
-        if (ledgerState === 'PUBLISHED' || ledgerState === 'ACKED') {
-          toAckRecovered.push(eventId);
-          continue;
-        }
+      const ledgerState = ledgerStates.get(eventId);
+      if (ledgerState === 'PUBLISHED' || ledgerState === 'ACKED') {
+        toAckRecovered.push(eventId);
+        continue;
       }
 
       // 2. Structural + hash verification of immutable payload.
@@ -1544,6 +1551,52 @@ export async function runArchiveCompaction(options: WorkerRuntimeOptions): Promi
     };
   } finally {
     await releaseWorkerLeaseTx(db, appId, owner, fence, now()).catch(() => undefined);
+  }
+}
+
+export interface NightlySyncResult {
+  cycles: OutboxSyncResult[];
+  compaction: CompactionResult['status'] | 'NOT_DUE' | 'FAILED';
+}
+
+/**
+ * Scheduled run: publishes what is waiting, a few batches at most so the daily
+ * allowance still has room for the manual button, then merges the small change
+ * files once enough of them exist. Every published batch adds a file that a new
+ * device must download, and devices may fetch only 60 files a minute.
+ */
+export async function runNightlySync(
+  options: WorkerRuntimeOptions & { maxCycles?: number; maxMs?: number; compactAfterSegments?: number },
+): Promise<NightlySyncResult> {
+  const { maxCycles = 3, maxMs = 120_000, compactAfterSegments = 20, ...runtime } = options;
+  const now = runtime.now ?? (() => Date.now());
+  const owner = runtime.owner ?? `nightly-${now()}`;
+  const batchSize = runtime.maxBatchSize ?? 50;
+  const startedAt = now();
+  const cycles: OutboxSyncResult[] = [];
+  while (cycles.length < maxCycles && now() - startedAt < maxMs) {
+    const cycle = await runOutboxSyncCycle({ ...runtime, maxBatchSize: batchSize, owner: `${owner}-${cycles.length}` });
+    cycles.push(cycle);
+    // A short batch means the queue is empty; no progress means the rest waits for a missing event.
+    if (cycle.processed < batchSize || cycle.acked + cycle.quarantined === 0) break;
+  }
+
+  if (!cycles.some(cycle => cycle.status === 'PUBLISHED')) return { cycles, compaction: 'NOT_DUE' };
+  try {
+    const pointer = await readCurrentPointer(runtime.db, runtime.appId);
+    const manifest = pointer && verifyManifestBytes(
+      await runtime.blobStore.downloadBytes(pointer.manifestFileId, 2 * 1024 * 1024),
+      pointer.manifestHash, runtime.appId, runtime.permissionScope ?? QC_SPIKE_PERMISSION_SCOPE,
+    );
+    if (!manifest || manifest.format !== 'archive-v2' || manifest.deltaSegments.length < compactAfterSegments) {
+      return { cycles, compaction: 'NOT_DUE' };
+    }
+    const compacted = await runArchiveCompaction({ ...runtime, owner: `${owner}-compact`, leaseDurationMs: 180_000 });
+    return { cycles, compaction: compacted.status };
+  } catch (error) {
+    // The events above are already published; the merge is tried again another night.
+    console.error('[QcSpike] Nightly compaction failed:', error instanceof Error ? error.message : error);
+    return { cycles, compaction: 'FAILED' };
   }
 }
 

@@ -55,6 +55,11 @@ Vì kho `LIMS_QC_SPIKE_ARCHIVE` thuộc tài khoản riêng tư `chuannafi6@gmai
 
 ## 2. Kiểm tra hàng ngày và xử lý sự cố
 
+### 2.0. Đồng bộ tự động mỗi đêm
+- Vercel Cron gọi `GET /api/qc-spike?operation=nightly` khoảng 02:00–03:00 giờ Việt Nam, xác thực bằng `CRON_SECRET`. Mỗi đêm đồng bộ tối đa 3 đợt × 50 event; phần dư để đêm sau.
+- Khi kho có từ 20 delta segment trở lên, lượt chạy này tự gộp phân đoạn như mục 2.4.
+- Chạy tay ngay: `npx vercel crons run "/api/qc-spike?operation=nightly"`. Kết quả nằm trong log `[QcSpike] Nightly sync`.
+
 ### 2.1. Kiểm tra trạng thái hàng đợi và generation
 - Gọi `GET /api/qc-spike/status` (với Firebase ID token của quản lý) để xem `pointer.generation`, `pointer.complete`, `pointer.publishedAt` và `pendingSampleCount`.
 - Nếu `pendingSampleCount` tăng liên tục hoặc tuổi event vượt ngưỡng SLA:

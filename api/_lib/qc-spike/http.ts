@@ -11,12 +11,12 @@ import {
   qcSpikeDriveFolderId,
   type QcArchiveBlobStore,
 } from './storage.js';
-import { readCurrentPointer, runArchiveCompaction, runBackfillStep, runOutboxSyncCycle, runPartitionReconcile } from './worker.js';
+import { readCurrentPointer, runArchiveCompaction, runBackfillStep, runNightlySync, runOutboxSyncCycle, runPartitionReconcile } from './worker.js';
 
 export type QcSpikeHttpHandler = (req: VercelRequest, res: VercelResponse) => Promise<unknown>;
 
 export interface QcSpikeApiDeps {
-  authorize?: (req: VercelRequest, res: VercelResponse, options?: { requireAdmin?: boolean; allowCron?: boolean }) => Promise<QcSpikeAuthSession | null>;
+  authorize?: (req: VercelRequest, res: VercelResponse, options?: { requireAdmin?: boolean; allowCron?: boolean; cronOnly?: boolean }) => Promise<QcSpikeAuthSession | null>;
   getBlobStore?: (session: QcSpikeAuthSession) => Promise<QcArchiveBlobStore>;
   now?: () => number;
   rateLimitMax?: number;
@@ -269,6 +269,24 @@ export function createQcSpikeRouter(deps: QcSpikeApiDeps = {}): QcSpikeHttpHandl
           now,
           maxBatchSize,
         });
+        return res.status(200).json(result);
+      }
+
+      // Called by the schedule in vercel.json, which can only send GET.
+      case 'nightly': {
+        setPrivateNoStoreHeaders(res, 'GET');
+        if (req.method !== 'GET') return res.status(405).json({ error: 'Method Not Allowed' });
+        const session = await authFn(req, res, { requireAdmin: true, cronOnly: true });
+        if (!session) return;
+        const result = await runNightlySync({
+          db: session.db,
+          blobStore: await resolveBlobStore(session, deps),
+          appId: session.appId,
+          permissionScope: session.permissionScope,
+          owner: `nightly-${now()}`,
+          now,
+        });
+        console.info('[QcSpike] Nightly sync:', JSON.stringify(result));
         return res.status(200).json(result);
       }
 
