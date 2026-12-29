@@ -418,6 +418,10 @@ export class StandardsComponent implements OnInit, OnDestroy {
     this.showInternalIdSyncModal.set(true);
   }
 
+  openStocktake(): void {
+    void this.router.navigate(['/standard-stocktake']);
+  }
+
   initialSyncModalView = signal<'scan' | 'history' | 'registry'>('scan');
   showHiddenCodeRecallModal = signal(false);
   showDuplicateReconciliationModal = signal(false);

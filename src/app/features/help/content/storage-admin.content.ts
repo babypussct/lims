@@ -110,6 +110,30 @@ export const STORAGE_ADMIN_ARTICLE_BODIES: Readonly<Record<string, readonly Help
         'Để xem lịch sử sử dụng, vào Lưu trữ → Nhật ký dùng chuẩn. Mục này cần quyền xem nhật ký riêng.',
       ],
     },
+    {
+      type: 'heading',
+      id: 'duyet-nhan-tra-nhieu-lo',
+      text: 'Duyệt và nhận trả nhiều lọ',
+      level: 2,
+    },
+    {
+      type: 'paragraph',
+      text: 'Khi có từ hai yêu cầu đang chờ, trang Yêu Cầu Chất Chuẩn hiện nút Duyệt nhiều lọ hoặc Nhận trả nhiều lọ. Chọn các lọ, sửa lượng nếu cần rồi xác nhận một lần. Lọ nào chưa xử lý được sẽ hiện lý do ở dòng của lọ đó.',
+    },
+    {
+      type: 'heading',
+      id: 'kiem-ke-chuan',
+      text: 'Kiểm kê chất chuẩn',
+      level: 2,
+    },
+    {
+      type: 'steps',
+      items: [
+        'Vào Lưu trữ → Chất Chuẩn Đối Chiếu, bấm Kiểm kê. Đặt tên phiên và chọn vị trí cần kiểm.',
+        'Quét mã trên lọ hoặc tìm trong danh sách, rồi nhập lượng thực tế. Nhiều người có thể đếm cùng một phiên.',
+        'Người có quyền Duyệt chất chuẩn xem các lọ lệch và duyệt. Hệ thống đổi tồn theo số thực tế và lưu biên bản để in hoặc xuất Excel.',
+      ],
+    },
   ],
 
   'DOC-001': [
@@ -132,6 +156,17 @@ export const STORAGE_ADMIN_ARTICLE_BODIES: Readonly<Record<string, readonly Help
     {
       type: 'paragraph',
       text: 'Vào Tổng quan → Phiếu Giao Nhận Mẫu. Chọn thư mục, tìm theo tên tệp rồi mở tài liệu cần xem.',
+    },
+    {
+      type: 'list',
+      items: [
+        'PDF, Excel và ảnh mở bằng trình xem của LIMS. Word mở bằng trình xem của Google.',
+        'Bấm Xem bằng Google hoặc Xem bằng LIMS để đổi trình xem. LIMS nhớ lựa chọn này cho từng loại tệp trên máy đang dùng.',
+        'Để chép nội dung, bôi đen rồi nhấn Ctrl+C. Trong PDF, bảng được chép theo cột nhưng bỏ qua ô trống, nên dấu X có thể lệch cột khi dán. Nếu có tệp Excel của phiếu, hãy chép bảng từ tệp đó.',
+        'PDF là ảnh scan: bấm Nhận dạng chữ ở cuối trình xem, chờ vài giây rồi bôi đen để chép hoặc bấm Chép cả trang. Việc nhận dạng chạy ngay trên máy đang dùng, không gửi tệp đi đâu; lần đầu cần tải khoảng 3 MB.',
+        'Chữ nhận dạng có thể sai hoặc thiếu, kể cả một chữ số trong mã mẫu. Luôn đối chiếu với ảnh, nhất là chỗ tô vàng. Chữ viết tay, dấu tích, con dấu và tiêu đề cột viết dọc thường không đọc được.',
+        'Bấm Tải thư mục này để tải cả thư mục thành một tệp ZIP, tối đa 250 MB.',
+      ],
     },
     {
       type: 'heading',

@@ -1,0 +1,214 @@
+<div class="flex flex-col gap-4 p-4 md:p-6 min-h-full" data-testid="standard-stocktake">
+  <app-page-header
+    [title]="session()?.title || 'Kiểm kê chất chuẩn'"
+    [subtitle]="session() ? 'Đếm từng lọ, duyệt chênh lệch rồi lưu biên bản.' : 'Mở phiên kiểm kê mới hoặc xem lại biên bản.'"
+    icon="fa-clipboard-check">
+    <div pageHeaderActions class="flex flex-wrap items-center gap-2">
+      <app-button variant="secondary" size="sm" [disabled]="busy()" (click)="!busy() && goBack()">
+        <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> {{ session() ? 'Danh sách phiên' : 'Chất chuẩn' }}
+      </app-button>
+      @if (session()?.status === 'COUNTING' && !reviewing()) {
+        <app-button size="sm" [disabled]="busy()" (click)="!busy() && startScan()"><i class="fa-solid fa-qrcode" aria-hidden="true"></i> Quét mã</app-button>
+      }
+      @if (session()?.lines) {
+        <app-button variant="secondary" size="sm" (click)="print()"><i class="fa-solid fa-print" aria-hidden="true"></i> In biên bản</app-button>
+        <app-button variant="secondary" size="sm" [disabled]="busy()" (click)="exportExcel()"><i class="fa-solid fa-file-excel text-emerald-500" aria-hidden="true"></i> Xuất Excel</app-button>
+      }
+    </div>
+  </app-page-header>
+
+  @if (loading()) {
+    <div role="status" class="rounded-2xl bg-white dark:bg-slate-800 p-10 text-center text-sm text-slate-500 dark:text-slate-400">Đang tải danh mục chuẩn…</div>
+  } @else if (loadError()) {
+    <div role="alert" class="rounded-2xl border border-rose-200 dark:border-rose-800/40 bg-rose-50 dark:bg-rose-900/20 p-4 text-sm text-rose-800 dark:text-rose-200 flex flex-wrap items-center gap-3">
+      <span class="flex-1">{{ loadError() }}</span>
+      <app-button variant="secondary" size="sm" (click)="load()">Thử lại</app-button>
+    </div>
+  } @else if (session(); as current) {
+    <!-- Session -->
+    <section class="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 space-y-3">
+      <p class="text-sm text-slate-600 dark:text-slate-300">
+        <strong>{{ statusLabels[current.status] }}</strong> · {{ current.locations.length ? current.locations.join(', ') : 'Toàn bộ vị trí' }}
+        · {{ current.createdByName }} mở lúc {{ current.createdAt | date:'dd/MM/yyyy HH:mm' }}
+        @if (current.approvedByName) { · {{ current.approvedByName }} duyệt lúc {{ current.approvedAt | date:'dd/MM/yyyy HH:mm' }} }
+      </p>
+      @if (progress()) { <p role="status" class="text-sm font-bold text-fuchsia-700 dark:text-fuchsia-300">{{ progress() }}. Vui lòng không đóng trang.</p> }
+
+      @if (current.status === 'APPLYING' && !busy()) {
+        <div role="alert" class="flex flex-wrap items-center gap-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 p-3 text-sm text-amber-800 dark:text-amber-200">
+          <span class="flex-1">Phiên đã duyệt nhưng chưa điều chỉnh xong.</span>
+          @if (canApprove()) { <app-button size="sm" (click)="resume()">Tiếp tục</app-button> }
+        </div>
+      }
+
+      @if (current.status === 'COUNTING') {
+        @if (reviewing()) {
+          <p class="text-sm text-slate-600 dark:text-slate-300">
+            Khớp {{ summary().match }} · Lệch {{ summary().diff }} · Chưa kiểm {{ summary().uncounted }} · Đang mượn {{ summary().borrowed }}.
+            Bỏ chọn lọ nào thì lọ đó giữ tồn sổ.
+          </p>
+          @if (outdated().length) {
+            <p role="alert" class="text-sm font-bold text-rose-700 dark:text-rose-300">
+              {{ outdated().length }} lọ có tồn sổ thay đổi sau khi đếm:
+              @for (line of outdated(); track line.id) { <button type="button" class="min-h-10 px-1 underline" (click)="openLine(line)">{{ line.code || line.name }}</button> }
+              Hãy đếm lại hoặc bỏ số đếm trước khi duyệt.
+            </p>
+          }
+          <div class="flex flex-wrap gap-2">
+            <app-button variant="secondary" size="sm" [disabled]="busy()" (click)="toggleReview()">Quay lại đếm</app-button>
+            @if (canApprove()) {
+              <app-button size="sm" [disabled]="busy() || outdated().length > 0" [loading]="busy()" (click)="approve()">Duyệt, điều chỉnh {{ summary().adjust }} lọ</app-button>
+            } @else {
+              <span class="self-center text-sm text-slate-500 dark:text-slate-400">Cần người có quyền Duyệt chất chuẩn để hoàn tất.</span>
+            }
+          </div>
+        } @else {
+          <div class="flex flex-wrap gap-2">
+            <app-button size="sm" variant="secondary" [disabled]="busy() || !(summary().match + summary().diff)" (click)="toggleReview()">Xem chênh lệch và duyệt</app-button>
+            <app-button size="sm" variant="ghost" [disabled]="busy()" (click)="cancel()">Hủy phiên</app-button>
+          </div>
+        }
+      }
+
+      @if (!reviewing()) {
+        <div role="group" aria-label="Lọc danh sách lọ" class="flex flex-wrap gap-2">
+          @for (item of filters(); track item.id) {
+            <button type="button" [attr.aria-pressed]="filter() === item.id" (click)="setFilter(item.id)"
+                    [class]="filter() === item.id ? 'bg-fuchsia-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-200'"
+                    class="min-h-11 md:min-h-9 rounded-xl px-3 text-sm font-bold">{{ item.label }} {{ item.count }}</button>
+          }
+        </div>
+      }
+      <input type="search" [ngModel]="search()" (ngModelChange)="search.set($event); shown.set(60)" placeholder="Tìm mã, tên, số lô, vị trí" aria-label="Tìm lọ chuẩn"
+             class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2.5 text-base text-slate-800 dark:text-slate-100">
+    </section>
+
+    <section class="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 divide-y divide-slate-100 dark:divide-slate-700">
+      @for (line of visibleLines(); track line.id) {
+        <div class="flex flex-wrap items-center gap-3 px-4 py-3">
+          @if (reviewing()) {
+            <input type="checkbox" class="w-5 h-5 accent-fuchsia-600" [attr.aria-label]="'Điều chỉnh ' + line.name" [checked]="line.adjust"
+                   [disabled]="busy() || isOutdated(line)" (change)="toggleAdjust(line)">
+          }
+          <div class="min-w-0 flex-1 basis-56">
+            <p class="text-sm font-bold text-slate-800 dark:text-slate-100 break-words">
+              @if (line.code) { <span class="text-fuchsia-700 dark:text-fuchsia-300">{{ line.code }}</span> · }{{ line.name }}
+            </p>
+            <p class="text-xs text-slate-500 dark:text-slate-400">Lô {{ line.lot || 'N/A' }} · {{ line.location }}</p>
+            @if (line.countedByName) {
+              <p class="text-xs text-slate-500 dark:text-slate-400">{{ line.countedByName }} đếm lúc {{ line.countedAt | date:'dd/MM HH:mm' }}{{ line.note ? ' · ' + line.note : '' }}</p>
+            }
+          </div>
+          <div class="text-sm text-slate-600 dark:text-slate-300">
+            <p>Sổ: <strong>{{ amount(line.book) }} {{ line.unit }}</strong></p>
+            @if (line.actual !== null) {
+              <p>Thực tế: <strong>{{ amount(line.actual) }} {{ line.unit }}</strong>
+                @if (difference(line)) { <span class="ml-1 font-bold text-rose-600 dark:text-rose-400">({{ difference(line) }})</span> }
+              </p>
+            }
+          </div>
+          @if (current.status !== 'COUNTING' || line.kind === 'BORROWED') {
+            <span class="text-xs font-bold text-slate-500 dark:text-slate-400">{{ result(line) }}</span>
+          } @else {
+            <div class="flex flex-wrap gap-2">
+              @if (line.actual === null) {
+                <app-button variant="secondary" size="sm" [disabled]="busy()" (click)="markMatch(line)">Khớp sổ</app-button>
+              } @else if (!reviewing()) {
+                <app-button variant="ghost" size="sm" [disabled]="busy()" (click)="removeCount(line)">Bỏ số đếm</app-button>
+              }
+              <app-button variant="secondary" size="sm" [disabled]="busy()" (click)="!busy() && openLine(line)">{{ line.actual === null ? 'Nhập số' : 'Sửa số' }}</app-button>
+            </div>
+          }
+        </div>
+      } @empty {
+        <p class="p-10 text-center text-sm text-slate-500 dark:text-slate-400">{{ reviewing() ? 'Không có lọ nào lệch.' : 'Không có lọ nào trong mục này.' }}</p>
+      }
+      @if (filteredLines().length > visibleLines().length) {
+        <button type="button" class="w-full min-h-11 text-sm font-bold text-fuchsia-700 dark:text-fuchsia-300" (click)="shown.set(shown() + 60)">
+          Xem thêm (còn {{ filteredLines().length - visibleLines().length }})
+        </button>
+      }
+    </section>
+  } @else {
+    <!-- New session and history -->
+    <section class="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 space-y-4">
+      <h2 class="text-base font-bold text-slate-800 dark:text-slate-100">Phiên mới</h2>
+      <label class="block text-sm font-bold text-slate-600 dark:text-slate-300">Tên phiên
+        <input type="text" maxlength="120" [ngModel]="newTitle()" (ngModelChange)="newTitle.set($event)" placeholder="Ví dụ: Kiểm kê cuối năm"
+               class="mt-1 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2.5 text-base font-normal text-slate-800 dark:text-slate-100">
+      </label>
+      <fieldset>
+        <legend class="text-sm font-bold text-slate-600 dark:text-slate-300">Vị trí cần kiểm (không chọn là kiểm tất cả)</legend>
+        <div class="mt-2 flex flex-wrap gap-2 max-h-60 overflow-y-auto custom-scrollbar">
+          @for (item of locations(); track item.name) {
+            <button type="button" [attr.aria-pressed]="newLocations().has(item.name)" (click)="toggleLocation(item.name)"
+                    [class]="newLocations().has(item.name) ? 'bg-fuchsia-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-200'"
+                    class="min-h-11 md:min-h-9 rounded-xl px-3 text-sm">{{ item.name }} ({{ item.count }})</button>
+          }
+        </div>
+      </fieldset>
+      <app-button [disabled]="busy() || !newTitle().trim() || !newLotCount()" [loading]="busy()" (click)="create()">Bắt đầu kiểm {{ newLotCount() }} lọ</app-button>
+    </section>
+
+    <section class="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 divide-y divide-slate-100 dark:divide-slate-700">
+      <h2 class="px-4 py-3 text-base font-bold text-slate-800 dark:text-slate-100">10 phiên gần nhất</h2>
+      @for (item of recent(); track item.id) {
+        <button type="button" class="flex w-full flex-wrap items-center gap-3 px-4 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-700/40" (click)="openSession(item.id)">
+          <span class="min-w-0 flex-1 basis-48">
+            <span class="block text-sm font-bold text-slate-800 dark:text-slate-100 break-words">{{ item.title }}</span>
+            <span class="block text-xs text-slate-500 dark:text-slate-400">{{ item.createdByName }} · {{ item.createdAt | date:'dd/MM/yyyy HH:mm' }}</span>
+          </span>
+          <span class="text-xs font-bold text-slate-500 dark:text-slate-400">{{ statusLabels[item.status] }}</span>
+        </button>
+      } @empty {
+        <p class="p-8 text-center text-sm text-slate-500 dark:text-slate-400">Chưa có phiên kiểm kê nào.</p>
+      }
+    </section>
+  }
+
+  @if (scanning()) {
+    <app-modal-shell title="Quét mã lọ chuẩn" description="Đưa mã QR trên nhãn vào khung." size="md" [showFooter]="false" (closed)="scanning.set(false)">
+      <div modalBody style="height:min(60vh,480px)"><app-qr-scanner (scanSuccess)="onScan($event)" /></div>
+    </app-modal-shell>
+  }
+
+  @if (scanChoices().length) {
+    <app-modal-shell title="Chọn đúng lọ" description="Có nhiều lọ cùng mã vừa quét." size="sm" [showFooter]="false" (closed)="scanChoices.set([])">
+      <div modalBody class="space-y-2">
+        @for (lot of scanChoices(); track lot.id) {
+          <button type="button" class="w-full rounded-xl border border-slate-200 dark:border-slate-700 p-3 text-left text-sm text-slate-800 dark:text-slate-100" (click)="openCount(lot, true)">
+            <strong>{{ lot.internal_id }}</strong> · {{ lot.name }}<br><span class="text-xs text-slate-500 dark:text-slate-400">Lô {{ lot.lot_number || 'N/A' }} · {{ locationOf(lot) }}</span>
+          </button>
+        }
+      </div>
+    </app-modal-shell>
+  }
+
+  @if (target(); as lot) {
+    <app-modal-shell [title]="(lot.internal_id ? lot.internal_id + ' · ' : '') + lot.name"
+                     [description]="'Lô ' + (lot.lot_number || 'N/A') + ' · ' + locationOf(lot)" size="sm" [closeDisabled]="busy()" (closed)="closeCount()">
+      <div modalBody class="space-y-4">
+        <div class="flex items-center justify-between gap-3 text-sm text-slate-600 dark:text-slate-300">
+          <span>Tồn sổ: <strong>{{ amount(targetBook()) }} {{ lot.unit || 'mg' }}</strong></span>
+          <app-button variant="secondary" size="sm" [disabled]="busy()" (click)="actual.set(targetBook())">Khớp sổ</app-button>
+        </div>
+        <label class="block text-sm font-bold text-slate-600 dark:text-slate-300">Lượng thực tế ({{ lot.unit || 'mg' }})
+          <input type="number" min="0" step="any" inputmode="decimal" [ngModel]="actual()" (ngModelChange)="actual.set($event)" data-testid="stocktake-actual"
+                 class="mt-1 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2.5 text-base text-slate-800 dark:text-slate-100">
+        </label>
+        <label class="block text-sm font-bold text-slate-600 dark:text-slate-300">Ghi chú
+          <input type="text" maxlength="300" [ngModel]="note()" (ngModelChange)="note.set($event)"
+                 class="mt-1 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2.5 text-base font-normal text-slate-800 dark:text-slate-100">
+        </label>
+        @if (countError()) { <p role="alert" class="text-sm font-bold text-rose-600 dark:text-rose-400">{{ countError() }}</p> }
+      </div>
+      <div modalFooter class="flex flex-wrap justify-end gap-2">
+        <app-button variant="secondary" [disabled]="busy()" (click)="!busy() && closeCount()">Đóng</app-button>
+        <app-button [variant]="fromScan() ? 'secondary' : 'primary'" [disabled]="busy()" [loading]="busy()" (click)="saveCount()">Lưu</app-button>
+        @if (fromScan()) { <app-button [disabled]="busy()" (click)="saveCount(true)">Lưu và quét tiếp</app-button> }
+      </div>
+    </app-modal-shell>
+  }
+
+  @if (printDocument(); as document) { <app-a4-document-preview [document]="document" (closed)="printDocument.set(null)" /> }
+</div>

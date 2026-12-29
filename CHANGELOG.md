@@ -2,7 +2,40 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.29-b01
+## Phiên bản hiện tại: v26.12.29-b02
+
+### v26.12.29-b02
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Phiếu giao nhận mẫu đọc thẳng từ Google Drive, nên duyệt thư mục, mở tệp và tải ZIP không còn tốn lượt đọc Firestore.
+- Nhận dạng chữ tiếng Việt trong PDF scan ngay trong trình xem, miễn phí và không gửi tệp ra ngoài; cần đối chiếu mã và số với ảnh.
+- Kiểm kê chất chuẩn ngay trong phần mềm: quét mã, nhập lượng thực tế, duyệt chênh lệch và lưu biên bản.
+- Duyệt hoặc nhận trả nhiều lọ chuẩn trong một lần.
+- Màn Theo dõi QC Spike hiển thị thời gian theo giờ Việt Nam, dạng giờ:phút ngày/tháng/năm.
+
+#### ✨ Tính Năng Mới
+
+- Xem được tệp Word ngay trong LIMS bằng trình xem của Google.
+- Có nút đổi giữa trình xem của LIMS và của Google; nếu LIMS không đọc được tệp, tệp tự mở bằng Google.
+- Lối tắt trong Google Drive mở đúng thư mục hoặc tệp mà nó trỏ tới.
+- Nút Kiểm kê trong Kho Chất Chuẩn mở phiên kiểm kê theo vị trí. Nhiều người đếm cùng lúc được, biên bản in ra hoặc xuất Excel.
+- Trang Yêu Cầu Chất Chuẩn có nút Duyệt nhiều lọ và Nhận trả nhiều lọ khi có từ hai yêu cầu đang chờ. Vẫn sửa được lượng của từng lọ.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Mở PDF nhẹ hơn vì không còn tải kèm bộ xem Excel.
+- Mở lại thư mục hoặc tệp vừa xem gần như tức thì; tệp lớn hiện phần trăm đang tải.
+- Tải thư mục thành ZIP nhanh hơn nhờ tải bốn tệp cùng lúc.
+- Chép chữ từ PDF giữ đúng dòng và tách cột của bảng, thay vì mỗi từ một dòng.
+- Người đang giữ lọ hết hạn được nhắc trả lọ, và thấy cảnh báo khi ghi sử dụng.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Các tệp trên 4,5 MB trong Phiếu giao nhận mẫu không còn bị giới hạn của máy chủ chặn khi xem.
+- Bôi đen chữ trong PDF không còn nhảy sang chỗ khác khi kéo chuột qua khoảng trắng, và vẫn đúng khi xoay trang.
+- Lọ chuẩn không còn bị báo hết hạn ngay trong ngày hết hạn ở trang Yêu Cầu Chất Chuẩn.
+- Dòng Đồng bộ gần nhất và cột Thời điểm trong lịch sử phiên bản QC Spike không còn chậm 7 tiếng so với giờ Việt Nam.
 
 ### v26.12.29-b01
 

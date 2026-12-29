@@ -13,12 +13,16 @@ import {
   ViewChild,
   ViewChildren,
   computed,
+  effect,
   signal,
+  untracked,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import type { PDFDocumentProxy, RenderTask, TextLayer as PdfTextLayer } from 'pdfjs-dist';
 import { removeDiacritics } from './document-viewer.utils';
+import { drawOcrPage, OcrPage, PdfOcr } from './pdf-ocr';
+import { PdfSelectionGuard, pdfPageText, selectedPdfText } from './pdf-text-selection';
 
 type PdfFitMode = 'width' | 'page' | 'custom';
 
@@ -27,6 +31,9 @@ interface PdfPageDescriptor {
   width: number;
   height: number;
 }
+
+/** Measured before the first paint; the rest are measured while the user reads. */
+const FIRST_PAGES = 6;
 
 interface PromiseCapability<T> {
   promise: Promise<T>;
@@ -160,12 +167,45 @@ interface KeyedCollectionPrototype {
         </div>
       </div>
 
+      @if (ocrState(); as state) {
+        <div class="shrink-0 px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-2 border-t text-xs font-semibold
+                    bg-amber-50 border-amber-200 text-amber-900 dark:bg-amber-950 dark:border-amber-900 dark:text-amber-100"
+             role="status">
+          @switch (state) {
+            @case ('offer') {
+              <span class="flex-1 min-w-48">Trang này là ảnh scan, chưa có chữ để chép.</span>
+              <button type="button" (click)="startOcr()" class="viewer-ocr-button">Nhận dạng chữ</button>
+            }
+            @case ('running') {
+              <span class="flex-1 min-w-48 tabular-nums">
+                <i class="fa-solid fa-circle-notch fa-spin mr-1.5"></i>{{ ocrProgressLabel() }}
+              </span>
+              <button type="button" (click)="stopOcr()" class="viewer-ocr-button">Dừng</button>
+            }
+            @case ('failed') {
+              <span class="flex-1 min-w-48">Chưa nhận dạng được trang này. Kiểm tra mạng rồi thử lại.</span>
+              <button type="button" (click)="startOcr()" class="viewer-ocr-button">Thử lại</button>
+            }
+            @case ('empty') {
+              <span class="flex-1">Không tìm thấy chữ in trên trang này. Chữ viết tay không nhận dạng được.</span>
+            }
+            @case ('done') {
+              <span class="flex-1 min-w-48">
+                Chữ do máy đọc từ ảnh, có thể sai hoặc thiếu. Đối chiếu với ảnh trước khi dùng, nhất là mã và số tô vàng.
+              </span>
+              <button type="button" (click)="copyOcrPage()" class="viewer-ocr-button">{{ copyLabel() }}</button>
+            }
+          }
+        </div>
+      }
+
       <div class="h-7 shrink-0 px-3 flex items-center justify-between gap-2 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-700 text-[10px] font-semibold text-slate-400">
         <span class="truncate">
           @if (hasSelectableText()) {
-            <i class="fa-regular fa-copy mr-1"></i>Chọn chữ và Ctrl/⌘ C để sao chép
+            <i class="fa-regular fa-copy mr-1"></i>Chọn chữ và Ctrl/⌘ C để sao chép.
+            @if (ocrState() !== 'done') { Ô trống trong bảng không được chép, nên cột có thể lệch. }
           } @else {
-            Chỉ đọc
+            Chỉ đọc, không có chữ để chép
           }
         </span>
         <span class="tabular-nums shrink-0">Trang {{ pageNumber() }} / {{ pageCount() || '—' }}</span>
@@ -190,6 +230,19 @@ interface KeyedCollectionPrototype {
         width: 2.5rem;
         height: 2.5rem;
       }
+    }
+    .viewer-ocr-button {
+      min-height: 2rem;
+      padding: 0 .75rem;
+      border-radius: .5rem;
+      background: #b45309;
+      color: #fff;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .viewer-ocr-button:hover { background: #92400e; }
+    @media (max-width: 639px) {
+      .viewer-ocr-button { min-height: 2.5rem; }
     }
     .viewer-tool-button:hover:not(:disabled) {
       color: #c026d3;
@@ -232,6 +285,9 @@ interface KeyedCollectionPrototype {
       --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
       --min-font-size-inv: calc(1 / var(--min-font-size));
     }
+    .pdf-text-layer[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
+    .pdf-text-layer[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
+    .pdf-text-layer[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
     :host ::ng-deep .pdf-text-layer :is(span, br) {
       color: transparent;
       position: absolute;
@@ -254,6 +310,16 @@ interface KeyedCollectionPrototype {
       background: rgba(37, 99, 235, .38);
       color: transparent;
     }
+    :host ::ng-deep .pdf-text-layer [data-ocr="unsure"] { background: rgba(250, 204, 21, .35); }
+    :host ::ng-deep .pdf-text-layer br::selection { background: transparent; }
+    :host ::ng-deep .pdf-text-layer .pdf-selection-blocker {
+      position: absolute;
+      inset: 100% 0 0;
+      z-index: 0;
+      cursor: default;
+      user-select: none;
+    }
+    :host ::ng-deep .pdf-text-layer.selecting .pdf-selection-blocker { top: 0; }
     :host ::ng-deep .pdf-text-layer .pdf-search-match {
       background: rgba(250, 204, 21, .45);
       border-radius: 2px;
@@ -311,6 +377,44 @@ export class PdfDocumentViewerComponent implements AfterViewInit, OnChanges, OnD
   private resizeTimer?: ReturnType<typeof setTimeout>;
   private scrollFrame = 0;
   private readyEmitted = false;
+  private readonly ocr = new PdfOcr();
+  private readonly ocrEnabled = signal(false);
+  private readonly scannedPages = signal<ReadonlySet<number>>(new Set());
+  private readonly ocrPages = signal<ReadonlyMap<number, OcrPage>>(new Map());
+  private readonly ocrFailedPages = signal<ReadonlySet<number>>(new Set());
+  private readonly ocrRunning = signal<{ page: number; progress: number } | null>(null);
+  private readonly copyResult = signal<'copied' | 'failed' | null>(null);
+  private copyTimer?: ReturnType<typeof setTimeout>;
+  private ocrRun = 0;
+
+  /** What the scan bar shows for the current page; null hides it. */
+  ocrState = computed<'offer' | 'running' | 'failed' | 'empty' | 'done' | null>(() => {
+    const page = this.pageNumber();
+    if (!this.scannedPages().has(page)) return null;
+    const result = this.ocrPages().get(page);
+    if (result) return result.pieces.length ? 'done' : 'empty';
+    if (this.ocrFailedPages().has(page)) return 'failed';
+    return this.ocrEnabled() ? 'running' : 'offer';
+  });
+  ocrProgressLabel = computed(() => {
+    const running = this.ocrRunning();
+    if (!running?.progress) return 'Đang chuẩn bị bộ nhận dạng. Lần đầu cần tải khoảng 3 MB.';
+    return `Đang nhận dạng trang ${running.page}: ${Math.round(running.progress * 100)}%`;
+  });
+  copyLabel = computed(() => {
+    const result = this.copyResult();
+    return result === 'copied' ? 'Đã chép' : result === 'failed' ? 'Không chép được' : 'Chép cả trang';
+  });
+
+  /** Once turned on, each scanned page is recognised when the reader reaches it. */
+  private readonly recognizeCurrentPage = effect(() => {
+    const page = this.pageNumber();
+    if (!this.ocrEnabled() || this.ocrRunning() || !this.scannedPages().has(page)) return;
+    if (this.ocrPages().has(page) || this.ocrFailedPages().has(page)) return;
+    untracked(() => void this.recognizePage(page));
+  });
+
+  private readonly selectionGuard = new PdfSelectionGuard(() => this.rotation());
 
   ngAfterViewInit(): void {
     this.viewReady = true;
@@ -326,6 +430,10 @@ export class PdfDocumentViewerComponent implements AfterViewInit, OnChanges, OnD
   ngOnDestroy(): void {
     this.loadToken++;
     this.cancelRendering();
+    this.selectionGuard.destroy();
+    this.ocrRun++;
+    this.ocr.stop();
+    if (this.copyTimer) clearTimeout(this.copyTimer);
     this.pageObserver?.disconnect();
     void this.pdfDocument?.loadingTask.destroy();
     if (this.resizeTimer) clearTimeout(this.resizeTimer);
@@ -337,6 +445,17 @@ export class PdfDocumentViewerComponent implements AfterViewInit, OnChanges, OnD
     if (this.fitMode() === 'custom') return;
     if (this.resizeTimer) clearTimeout(this.resizeTimer);
     this.resizeTimer = setTimeout(() => this.refreshLayout(), 120);
+  }
+
+  @HostListener('document:copy', ['$event'])
+  onCopy(event: ClipboardEvent): void {
+    const target = event.target as HTMLElement | null;
+    if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA') return;
+    const layers = this.pdfTextLayers?.map(layer => layer.nativeElement) || [];
+    const text = selectedPdfText(document.getSelection(), layers, this.rotation());
+    if (!text || !event.clipboardData) return;
+    event.clipboardData.setData('text/plain', text);
+    event.preventDefault();
   }
 
   @HostListener('document:keydown', ['$event'])
@@ -410,6 +529,32 @@ export class PdfDocumentViewerComponent implements AfterViewInit, OnChanges, OnD
   rotate(): void {
     this.rotation.update(value => (value + 90) % 360);
     this.refreshLayout();
+  }
+
+  startOcr(): void {
+    this.ocrFailedPages.set(new Set());
+    this.ocrEnabled.set(true);
+  }
+
+  stopOcr(): void {
+    this.ocrRun++;
+    this.ocrEnabled.set(false);
+    this.ocrRunning.set(null);
+    this.ocr.stop();
+  }
+
+  async copyOcrPage(): Promise<void> {
+    const layer = this.pdfTextLayers?.get(this.pageNumber() - 1)?.nativeElement;
+    const text = layer ? pdfPageText(layer, this.rotation()) : '';
+    try {
+      if (!text) throw new Error('Trang chưa có chữ.');
+      await navigator.clipboard.writeText(text);
+      this.copyResult.set('copied');
+    } catch {
+      this.copyResult.set('failed');
+    }
+    if (this.copyTimer) clearTimeout(this.copyTimer);
+    this.copyTimer = setTimeout(() => this.copyResult.set(null), 2500);
   }
 
   toggleSearch(): void {
@@ -498,14 +643,16 @@ export class PdfDocumentViewerComponent implements AfterViewInit, OnChanges, OnD
       }
       await this.pdfDocument?.loadingTask.destroy();
       this.pdfDocument = loadedDocument;
+      this.stopOcr();
+      this.scannedPages.set(new Set());
+      this.ocrPages.set(new Map());
+      this.ocrFailedPages.set(new Set());
 
-      const descriptors: PdfPageDescriptor[] = [];
-      for (let number = 1; number <= loadedDocument.numPages; number++) {
-        const page = await loadedDocument.getPage(number);
-        const viewport = page.getViewport({ scale: 1, rotation: 0 });
-        descriptors.push({ number, width: viewport.width, height: viewport.height });
-      }
+      const measured = await this.measurePages(loadedDocument, 1, FIRST_PAGES);
       if (token !== this.loadToken) return;
+      const descriptors = Array.from({ length: loadedDocument.numPages }, (_, index) =>
+        measured[index] ?? { ...measured[0], number: index + 1 }
+      );
 
       this.pageCount.set(loadedDocument.numPages);
       this.pageNumber.set(1);
@@ -525,10 +672,34 @@ export class PdfDocumentViewerComponent implements AfterViewInit, OnChanges, OnD
         void this.renderPage(1);
         if (loadedDocument.numPages > 1) void this.renderPage(2);
       });
+      if (loadedDocument.numPages > FIRST_PAGES) void this.measureRemainingPages(loadedDocument, token);
     } catch (error) {
       if (token !== this.loadToken) return;
       this.loading.set(false);
       this.failed.emit(error instanceof Error ? error.message : 'Không thể đọc tài liệu PDF.');
+    }
+  }
+
+  private measurePages(pdf: PDFDocumentProxy, from: number, to: number): Promise<PdfPageDescriptor[]> {
+    const last = Math.min(to, pdf.numPages);
+    return Promise.all(Array.from({ length: Math.max(0, last - from + 1) }, async (_, index) => {
+      const page = await pdf.getPage(from + index);
+      const { width, height } = page.getViewport({ scale: 1, rotation: 0 });
+      return { number: from + index, width, height };
+    }));
+  }
+
+  /** Later pages start with the size of page 1; correct the ones that differ. */
+  private async measureRemainingPages(pdf: PDFDocumentProxy, token: number): Promise<void> {
+    try {
+      const rest = await this.measurePages(pdf, FIRST_PAGES + 1, pdf.numPages);
+      if (token !== this.loadToken) return;
+      const pages = this.pages();
+      if (rest.every(page => pages[page.number - 1].width === page.width && pages[page.number - 1].height === page.height)) return;
+      this.pages.set([...pages.slice(0, FIRST_PAGES), ...rest]);
+      this.refreshLayout();
+    } catch {
+      // A damaged later page is reported when it is rendered.
     }
   }
 
@@ -578,6 +749,11 @@ export class PdfDocumentViewerComponent implements AfterViewInit, OnChanges, OnD
       await renderTask.promise;
       this.renderTasks.delete(pageNumber);
       if (token !== this.loadToken) return;
+      // The page is readable now; selectable text follows.
+      if (!this.readyEmitted) {
+        this.readyEmitted = true;
+        this.ready.emit();
+      }
 
       this.clearTextLayer(textContainer);
       this.textLayers.get(pageNumber)?.cancel();
@@ -597,11 +773,17 @@ export class PdfDocumentViewerComponent implements AfterViewInit, OnChanges, OnD
           });
           this.textLayers.set(pageNumber, textLayer);
           await textLayer.render();
-          textContainer.style.width = `${Math.floor(viewport.width)}px`;
-          textContainer.style.height = `${Math.floor(viewport.height)}px`;
+          // The layer keeps the upright page size; CSS turns it with data-main-rotation.
+          const sideways = viewport.rotation % 180 !== 0;
+          textContainer.style.width = `${Math.floor(sideways ? viewport.height : viewport.width)}px`;
+          textContainer.style.height = `${Math.floor(sideways ? viewport.width : viewport.height)}px`;
           if (Array.isArray(textLayer.textContentItemsStr) &&
               textLayer.textContentItemsStr.some(value => value.trim().length > 0)) {
             this.hasSelectableText.set(true);
+            this.selectionGuard.attach(textContainer);
+          } else {
+            this.scannedPages.update(pages => new Set(pages).add(pageNumber));
+            this.showOcrText(pageNumber);
           }
         } catch (textLayerError) {
           this.textLayers.delete(pageNumber);
@@ -611,10 +793,6 @@ export class PdfDocumentViewerComponent implements AfterViewInit, OnChanges, OnD
       }
       this.renderedSignatures.set(pageNumber, signature);
       this.applySearchHighlights(pageNumber);
-      if (!this.readyEmitted) {
-        this.readyEmitted = true;
-        this.ready.emit();
-      }
     } catch (error: any) {
       this.renderTasks.delete(pageNumber);
       if (error?.name !== 'RenderingCancelledException' && error?.name !== 'AbortException') {
@@ -623,6 +801,40 @@ export class PdfDocumentViewerComponent implements AfterViewInit, OnChanges, OnD
     } finally {
       this.setPageRendering(pageNumber, false);
     }
+  }
+
+  private async recognizePage(pageNumber: number): Promise<void> {
+    const pdf = this.pdfDocument;
+    if (!pdf) return;
+    const run = ++this.ocrRun;
+    // After a stop or a change of document, this run must not touch the page.
+    const isCurrent = () => this.ocrRun === run;
+    this.ocrRunning.set({ page: pageNumber, progress: 0 });
+    try {
+      const page = await pdf.getPage(pageNumber);
+      const result = await this.ocr.recognize(page, this.rotation(), progress => {
+        if (isCurrent()) this.ocrRunning.set({ page: pageNumber, progress });
+      });
+      if (!isCurrent()) return;
+      this.ocrPages.update(pages => new Map(pages).set(pageNumber, result));
+      this.showOcrText(pageNumber);
+    } catch (error) {
+      if (!isCurrent()) return;
+      console.warn('[PDF] Text recognition failed:', error);
+      this.ocrFailedPages.update(pages => new Set(pages).add(pageNumber));
+    }
+    this.ocrRunning.set(null);
+  }
+
+  private showOcrText(pageNumber: number): void {
+    const result = this.ocrPages().get(pageNumber);
+    const layer = this.pdfTextLayers?.get(pageNumber - 1)?.nativeElement;
+    const page = this.pages()[pageNumber - 1];
+    if (!result?.pieces.length || !layer || !page) return;
+    this.clearTextLayer(layer);
+    drawOcrPage(layer, result, page.width);
+    this.hasSelectableText.set(true);
+    this.selectionGuard.attach(layer);
   }
 
   private refreshLayout(): void {
@@ -704,6 +916,8 @@ export class PdfDocumentViewerComponent implements AfterViewInit, OnChanges, OnD
   private static pdfJsPolyfilled = false;
 
   private clearTextLayer(container: HTMLElement): void {
+    this.selectionGuard.detach(container);
+    delete container.dataset['textRotation'];
     while (container.firstChild) container.removeChild(container.firstChild);
   }
 

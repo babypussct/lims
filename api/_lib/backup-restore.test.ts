@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { V1_COLLECTIONS, V1_NESTED, FIRESTORE_COLLECTION_CATALOG, FIRESTORE_ROOT_COLLECTION_CATALOG, FIRESTORE_SUBCOLLECTION_CATALOG, type BackupManifest, type BackupPartManifest } from './backup-contract.js';
+import { V1_COLLECTIONS, V1_NESTED, V2_COLLECTIONS, FIRESTORE_COLLECTION_CATALOG, FIRESTORE_ROOT_COLLECTION_CATALOG, FIRESTORE_SUBCOLLECTION_CATALOG, type BackupManifest, type BackupPartManifest } from './backup-contract.js';
 import { encryptBackupPayload, sha256, type BackupKey } from './backup-crypto.js';
 import { DriveBackupClient } from './backup-drive.js';
 import {
@@ -52,7 +52,7 @@ describe('LIMS backup integrity verification', () => {
     );
   });
 
-  for (const version of [1, 2]) it(`validates and restores schema v${version} with typed records and checksums`, async () => {
+  for (const version of [1, 2, 3]) it(`validates and restores schema v${version} with typed records and checksums`, async () => {
     const firestore = encryptedPart(
       'firestore-00000.ndjson.enc',
       'firestore',
@@ -78,7 +78,7 @@ describe('LIMS backup integrity verification', () => {
       firestore: {
         // Keep these names explicit in the fixture so restore validation fails
         // if production collections drift out of the catalog again.
-        topLevelCollections: [...(version === 1 ? V1_COLLECTIONS : FIRESTORE_COLLECTION_CATALOG)],
+        topLevelCollections: [...(version === 1 ? V1_COLLECTIONS : version === 2 ? V2_COLLECTIONS : FIRESTORE_COLLECTION_CATALOG)],
         rootCollections: [...FIRESTORE_ROOT_COLLECTION_CATALOG],
         nestedPatterns: (version === 1 ? V1_NESTED : FIRESTORE_SUBCOLLECTION_CATALOG).map(item => `${item.parentCollection}/{id}/${item.collection}`),
         pathCounts: [
@@ -248,7 +248,7 @@ describe('LIMS backup integrity verification', () => {
     const manifest: BackupManifest = {
       backupId: 'bkp_checkpoint',
       formatVersion: 1,
-      schemaVersion: 2,
+      schemaVersion: 3,
       serializerVersion: 1,
       status: 'COMPLETED',
       projectId: 'demo-project',

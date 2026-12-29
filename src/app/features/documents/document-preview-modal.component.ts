@@ -14,12 +14,24 @@ import {
   signal,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { GoogleDriveService } from '../../core/services/google-drive.service';
+import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { openInNewTab } from '../../shared/utils/browser-navigation';
-import { DocumentPreviewKind, DriveItem } from './document-viewer.models';
-import { detectDocumentKind, formatDocumentSize, getExportFileName } from './document-viewer.utils';
+import { DocumentPreviewKind, DocumentViewerSource, DriveItem } from './document-viewer.models';
+import {
+  detectDocumentKind,
+  documentTypeLabel,
+  formatDocumentSize,
+  getExportFileName,
+  googlePreviewUrl,
+  needsGoogleViewer,
+} from './document-viewer.utils';
+import { PublicDriveError, PublicDriveService } from './public-drive.service';
 import { ExcelDocumentViewerComponent } from './excel-document-viewer.component';
 import { PdfDocumentViewerComponent } from './pdf-document-viewer.component';
+
+const VIEWER_PREFERENCE_KEY = 'documents_viewer_';
+/** Below this a percentage would only flicker. */
+const SHOW_PROGRESS_FROM_BYTES = 1024 * 1024;
 
 @Component({
   selector: 'app-document-preview-modal',
@@ -61,13 +73,18 @@ import { PdfDocumentViewerComponent } from './pdf-document-viewer.component';
           </div>
 
           <div class="hidden sm:flex items-center gap-1.5 shrink-0">
-            @if (kind() === 'pdf') {
+            @if (canSwitchViewer()) {
+              <button type="button" (click)="switchViewer()" class="preview-action-button" [title]="switchViewerLabel()" [attr.aria-label]="switchViewerLabel()">
+                <i class="fa-solid fa-eye" aria-hidden="true"></i><span class="hidden lg:inline">{{ switchViewerLabel() }}</span>
+              </button>
+            }
+            @if (kind() === 'pdf' && source() === 'lims') {
               <button type="button" (click)="printDocument()" [disabled]="loading() || !!error()"
                       class="preview-action-button" title="Mở PDF để in">
                 <i class="fa-solid fa-print"></i><span class="hidden lg:inline">Mở để in</span>
               </button>
             }
-            <button type="button" (click)="downloadOriginal()" [disabled]="loading() && !previewBlob()"
+            <button type="button" (click)="downloadOriginal()"
                     class="preview-action-button preview-action-primary" title="Tải bản gốc">
               <i class="fa-solid fa-download"></i><span class="hidden lg:inline">Tải xuống</span>
             </button>
@@ -80,7 +97,7 @@ import { PdfDocumentViewerComponent } from './pdf-document-viewer.component';
           </div>
 
           <div class="sm:hidden flex items-center gap-1 shrink-0">
-            <button type="button" (click)="downloadOriginal()" [disabled]="loading() && !previewBlob()"
+            <button type="button" (click)="downloadOriginal()"
                     class="preview-icon-button text-fuchsia-600 dark:text-fuchsia-300" aria-label="Tải bản gốc">
               <i class="fa-solid fa-download"></i>
             </button>
@@ -90,7 +107,12 @@ import { PdfDocumentViewerComponent } from './pdf-document-viewer.component';
               </button>
               @if (mobileMenuOpen()) {
                 <div class="absolute right-0 top-11 z-50 w-48 p-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl">
-                  @if (kind() === 'pdf') {
+                  @if (canSwitchViewer()) {
+                    <button type="button" (click)="switchViewer()" class="preview-menu-item">
+                      <i class="fa-solid fa-eye" aria-hidden="true"></i><span>{{ switchViewerLabel() }}</span>
+                    </button>
+                  }
+                  @if (kind() === 'pdf' && source() === 'lims') {
                     <button type="button" (click)="printDocument()" [disabled]="loading() || !!error()"
                             class="preview-menu-item" title="Mở PDF để in">
                       <i class="fa-solid fa-print"></i><span>Mở PDF để in</span>
@@ -115,6 +137,14 @@ import { PdfDocumentViewerComponent } from './pdf-document-viewer.component';
           </button>
         </header>
 
+        @if (fallbackNotice()) {
+          <div class="shrink-0 px-3 py-2 flex items-center gap-2 text-xs bg-amber-50 text-amber-800 border-b border-amber-200 dark:bg-amber-950/40 dark:text-amber-200 dark:border-amber-900" role="status">
+            <i class="fa-solid fa-circle-info shrink-0" aria-hidden="true"></i>
+            <span class="flex-1 min-w-0">Đang xem bằng Google. {{ fallbackNotice() }}</span>
+            <button type="button" (click)="retry()" class="shrink-0 font-bold hover:underline">Thử lại bằng LIMS</button>
+          </div>
+        }
+
         <main class="flex-1 min-h-0 relative bg-slate-100 dark:bg-slate-950">
           @if (loading()) {
             <div class="absolute inset-0 z-30 flex flex-col items-center justify-center bg-white dark:bg-slate-900">
@@ -124,7 +154,15 @@ import { PdfDocumentViewerComponent } from './pdf-document-viewer.component';
               <h3 class="mt-3 text-sm font-black text-slate-700 dark:text-slate-200">
                 {{ loadingLabel() }}
               </h3>
-              <p class="mt-1 text-xs text-slate-400">Tệp lớn có thể cần thêm vài giây</p>
+              @if (downloadPercent() !== null) {
+                <div class="mt-3 w-48 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden" role="progressbar"
+                     aria-label="Tiến độ tải tệp" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="downloadPercent()">
+                  <div class="h-full bg-fuchsia-600 transition-[width] duration-150" [style.width.%]="downloadPercent()"></div>
+                </div>
+                <p class="mt-1 text-xs text-slate-400 tabular-nums">{{ downloadPercent() }}%</p>
+              } @else {
+                <p class="mt-1 text-xs text-slate-400">Tệp lớn có thể cần thêm vài giây</p>
+              }
               <button type="button" (click)="requestClose()" class="mt-4 px-3 py-1.5 rounded-lg text-xs font-bold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
                 Hủy
               </button>
@@ -143,6 +181,9 @@ import { PdfDocumentViewerComponent } from './pdf-document-viewer.component';
                   <button type="button" (click)="retry()" class="px-4 py-2 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-xs font-bold">
                     <i class="fa-solid fa-rotate-right mr-1.5"></i>Thử lại
                   </button>
+                  <button type="button" (click)="showWithGoogle()" class="px-4 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold">
+                    <i class="fa-solid fa-eye mr-1.5"></i>Xem bằng Google
+                  </button>
                   <button type="button" (click)="downloadOriginal()" class="px-4 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold">
                     <i class="fa-solid fa-download mr-1.5"></i>Tải bản gốc
                   </button>
@@ -154,41 +195,59 @@ import { PdfDocumentViewerComponent } from './pdf-document-viewer.component';
             </div>
           }
 
-          @if (!error() && previewBlob()) {
+          @if (!error() && source() === 'google') {
+            @if (googleUrl(); as url) {
+              <iframe [src]="url" [title]="'Google xem trước: ' + item.name" (load)="onViewerReady()"
+                      class="block w-full h-full border-0 bg-white"
+                      sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms allow-downloads"
+                      referrerpolicy="strict-origin-when-cross-origin"></iframe>
+            }
+          } @else if (!error()) {
+            <!-- Each viewer is its own download, started together with the file. -->
             @switch (kind()) {
               @case ('pdf') {
-                <app-pdf-document-viewer class="block h-full"
-                  [blob]="previewBlob()!"
-                  (ready)="onViewerReady()"
-                  (failed)="onViewerError($event)">
-                </app-pdf-document-viewer>
+                @defer (when previewBlob() !== null; prefetch on immediate) {
+                  @if (previewBlob(); as blob) {
+                    <app-pdf-document-viewer class="block h-full"
+                      [blob]="blob"
+                      (ready)="onViewerReady()"
+                      (failed)="onViewerError($event)">
+                    </app-pdf-document-viewer>
+                  }
+                } @error {
+                  <ng-container *ngTemplateOutlet="viewerMissing"></ng-container>
+                }
               }
               @case ('excel') {
-                <app-excel-document-viewer class="block h-full"
-                  [blob]="previewBlob()!"
-                  [fileName]="item.name"
-                  (ready)="onViewerReady()"
-                  (failed)="onViewerError($event)">
-                </app-excel-document-viewer>
+                @defer (when previewBlob() !== null; prefetch on immediate) {
+                  @if (previewBlob(); as blob) {
+                    <app-excel-document-viewer #excelViewer class="block h-full"
+                      [blob]="blob"
+                      [fileName]="item.name"
+                      (ready)="onViewerReady()"
+                      (failed)="onViewerError($event)">
+                    </app-excel-document-viewer>
+                  }
+                } @error {
+                  <ng-container *ngTemplateOutlet="viewerMissing"></ng-container>
+                }
               }
               @case ('image') {
+                @if (objectUrl()) {
                 <div class="w-full h-full overflow-auto p-3 md:p-6 flex items-center justify-center">
                   <img [src]="objectUrl()" [alt]="item.name" (load)="onViewerReady()" (error)="onViewerError('Không thể hiển thị ảnh.')"
                        class="max-w-full max-h-full object-contain rounded-lg shadow-xl bg-white">
                 </div>
-              }
-              @case ('video') {
-                <div class="w-full h-full p-3 md:p-6 flex items-center justify-center bg-black">
-                  <video [src]="objectUrl()" controls playsinline (loadedmetadata)="onViewerReady()"
-                         class="max-w-full max-h-full rounded-lg shadow-xl"></video>
-                </div>
+                }
               }
               @case ('audio') {
                 <div class="w-full h-full p-5 flex flex-col items-center justify-center">
                   <div class="w-24 h-24 rounded-2xl bg-fuchsia-100 dark:bg-fuchsia-950 text-fuchsia-600 flex items-center justify-center shadow-inner">
                     <i class="fa-solid fa-wave-square text-4xl"></i>
                   </div>
-                  <audio [src]="objectUrl()" controls (loadedmetadata)="onViewerReady()" class="mt-6 w-full max-w-xl"></audio>
+                  @if (objectUrl()) {
+                    <audio [src]="objectUrl()" controls (loadedmetadata)="onViewerReady()" (error)="onViewerError('Không thể phát tệp âm thanh.')" class="mt-6 w-full max-w-xl"></audio>
+                  }
                 </div>
               }
               @case ('text') {
@@ -201,6 +260,13 @@ import { PdfDocumentViewerComponent } from './pdf-document-viewer.component';
         </main>
       </section>
     </div>
+
+    <ng-template #viewerMissing>
+      <div class="absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 p-4 bg-slate-50 dark:bg-slate-950 text-center text-xs text-slate-600 dark:text-slate-300" role="alert">
+        <p>Không tải được trình xem của LIMS. Hãy kiểm tra kết nối mạng.</p>
+        <button type="button" (click)="showWithGoogle()" class="px-4 py-2 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-bold">Xem bằng Google</button>
+      </div>
+    </ng-template>
   `,
   styles: [`
     .document-preview-overlay {
@@ -295,9 +361,11 @@ export class DocumentPreviewModalComponent implements OnInit, AfterViewInit, OnD
 
   @ViewChild('dialog') dialog?: ElementRef<HTMLElement>;
   @ViewChild('closeButton') closeButton?: ElementRef<HTMLButtonElement>;
-  @ViewChild(ExcelDocumentViewerComponent) excelViewer?: ExcelDocumentViewerComponent;
+  // Read by template name: naming the class here would load Excel for every file.
+  @ViewChild('excelViewer') excelViewer?: { handleEscape(): boolean };
 
-  private readonly driveService = inject(GoogleDriveService);
+  private readonly drive = inject(PublicDriveService);
+  private readonly sanitizer = inject(DomSanitizer);
 
   kind = signal<DocumentPreviewKind>('drive');
   previewBlob = signal<Blob | null>(null);
@@ -307,23 +375,20 @@ export class DocumentPreviewModalComponent implements OnInit, AfterViewInit, OnD
   error = signal<string | null>(null);
   mobileMenuOpen = signal(false);
   fullscreen = signal(false);
+  source = signal<DocumentViewerSource>('lims');
+  googleUrl = signal<SafeResourceUrl | null>(null);
+  /** Why LIMS handed the file over to Google; empty when the user chose it. */
+  fallbackNotice = signal('');
+  downloadPercent = signal<number | null>(null);
+  canSwitchViewer = computed(() => !needsGoogleViewer(this.kind()));
+  switchViewerLabel = computed(() => this.source() === 'google' ? 'Xem bằng LIMS' : 'Xem bằng Google');
   loadingLabel = computed(() => {
+    if (this.source() === 'google') return 'Đang mở bằng Google...';
     if (this.kind() === 'pdf') return 'Đang chuẩn bị PDF...';
     if (this.kind() === 'excel') return 'Đang đọc workbook...';
     return 'Đang tải bản xem trước...';
   });
-  typeLabel = computed(() => {
-    const labels: Record<DocumentPreviewKind, string> = {
-      pdf: 'PDF',
-      excel: this.item?.name.toLowerCase().endsWith('.csv') ? 'CSV' : 'Excel',
-      image: 'Hình ảnh',
-      video: 'Video',
-      audio: 'Âm thanh',
-      text: 'Văn bản',
-      drive: 'Google Drive',
-    };
-    return labels[this.kind()];
-  });
+  typeLabel = computed(() => documentTypeLabel(this.item, this.kind()));
   fileIcon = computed(() => {
     const icons: Record<DocumentPreviewKind, string> = {
       pdf: 'fa-file-pdf',
@@ -342,7 +407,9 @@ export class DocumentPreviewModalComponent implements OnInit, AfterViewInit, OnD
   private previousBodyOverflow = '';
 
   ngOnInit(): void {
-    this.kind.set(this.detectKind(this.item));
+    const kind = detectDocumentKind(this.item);
+    this.kind.set(kind);
+    this.source.set(needsGoogleViewer(kind) ? 'google' : this.preferredSource());
     this.previousFocus = document.activeElement as HTMLElement | null;
     this.previousBodyOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -437,16 +504,41 @@ export class DocumentPreviewModalComponent implements OnInit, AfterViewInit, OnD
   }
 
   retry(): void {
+    this.source.set(needsGoogleViewer(this.kind()) ? 'google' : 'lims');
     void this.loadPreview();
+  }
+
+  /** The user's choice is remembered for files of the same kind. */
+  switchViewer(): void {
+    this.mobileMenuOpen.set(false);
+    this.source.update(source => source === 'google' ? 'lims' : 'google');
+    try {
+      localStorage.setItem(VIEWER_PREFERENCE_KEY + this.kind(), this.source());
+    } catch {
+      // The choice still applies to this file.
+    }
+    void this.loadPreview();
+  }
+
+  showWithGoogle(reason = ''): void {
+    this.source.set('google');
+    void this.loadPreview();
+    this.fallbackNotice.set(reason);
   }
 
   onViewerReady(): void {
     this.loading.set(false);
   }
 
+  /** Google can show most files LIMS cannot, unless the network itself is down. */
   onViewerError(message: string): void {
+    const reason = message || 'Không thể hiển thị tài liệu.';
+    if (navigator.onLine && this.source() === 'lims') {
+      this.showWithGoogle(reason);
+      return;
+    }
     this.loading.set(false);
-    this.error.set(message || 'Không thể hiển thị tài liệu.');
+    this.error.set(reason);
   }
 
   openOriginal(): void {
@@ -515,43 +607,64 @@ export class DocumentPreviewModalComponent implements OnInit, AfterViewInit, OnD
     this.abortController = controller;
     this.previewBlob.set(null);
     this.previewText.set('');
+    this.googleUrl.set(null);
+    this.fallbackNotice.set('');
+    this.downloadPercent.set(null);
     this.loading.set(true);
     this.error.set(null);
 
+    if (this.source() === 'google') {
+      const url = googlePreviewUrl(this.item.id);
+      if (url) {
+        this.googleUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(url));
+      } else {
+        this.loading.set(false);
+        this.error.set('Mã tệp Google Drive không hợp lệ.');
+      }
+      return;
+    }
+
     try {
       const kind = this.kind();
-      if (kind === 'drive') {
-        throw new Error('Định dạng này chưa hỗ trợ xem trước trực tiếp. Hãy mở tài liệu trong Google Drive.');
-      }
-
-      const blob = this.item.mimeType === 'application/vnd.google-apps.spreadsheet'
-        ? await this.driveService.exportFile(
-            this.item.id,
-            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            controller.signal
-          )
-        : this.item.mimeType === 'application/vnd.google-apps.document'
-          || this.item.mimeType === 'application/vnd.google-apps.presentation'
-          ? await this.driveService.exportFile(this.item.id, 'application/pdf', controller.signal)
-          : await this.driveService.downloadFile(this.item.id, controller.signal);
+      const total = Number(this.item.size) || 0;
+      const content = await this.drive.readFile(this.item, {
+        signal: controller.signal,
+        onProgress: total >= SHOW_PROGRESS_FROM_BYTES
+          ? received => this.downloadPercent.set(Math.min(100, Math.floor(received / total * 100)))
+          : undefined,
+      });
       if (controller.signal.aborted) return;
+      this.downloadPercent.set(null);
+      // Printing opens this blob as a page of LIMS, so its type must be PDF even
+      // if Drive reports something else for a file named .pdf.
+      const blob = kind === 'pdf' ? content.slice(0, content.size, 'application/pdf') : content;
+      const text = kind === 'text' ? await blob.text() : '';
+      if (controller.signal.aborted) return;
+      this.objectUrl.set(URL.createObjectURL(blob));
+      this.previewText.set(text);
       this.previewBlob.set(blob);
-
-      const url = URL.createObjectURL(blob);
-      this.objectUrl.set(url);
-      if (kind === 'text') {
-        this.previewText.set(await blob.text());
-        this.loading.set(false);
+      if (kind === 'text') this.loading.set(false);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      this.downloadPercent.set(null);
+      // Google answered but refused the direct download; its own viewer may still open it.
+      if (error instanceof PublicDriveError && error.status !== 404) {
+        this.onViewerError(error.message);
+        return;
       }
-    } catch (error: any) {
-      if (error?.name === 'AbortError') return;
       this.loading.set(false);
-      this.error.set(error instanceof Error ? error.message : 'Không thể tải bản xem trước tài liệu.');
+      this.error.set(error instanceof PublicDriveError
+        ? error.message
+        : 'Không thể tải tệp từ Google Drive. Hãy kiểm tra kết nối mạng rồi thử lại.');
     }
   }
 
-  private detectKind(item: DriveItem): DocumentPreviewKind {
-    return detectDocumentKind(item);
+  private preferredSource(): DocumentViewerSource {
+    try {
+      return localStorage.getItem(VIEWER_PREFERENCE_KEY + this.kind()) === 'google' ? 'google' : 'lims';
+    } catch {
+      return 'lims';
+    }
   }
 
   private exportFileName(): string {

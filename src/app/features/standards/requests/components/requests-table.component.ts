@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { StandardRequest } from '../../../../core/models/standard.model';
 import { AuthService } from '../../../../core/services/auth.service';
 import { formatNum } from '../../../../shared/utils/utils';
+import { isStandardExpired } from '../../../../shared/utils/standard-fefo';
 
 @Component({
   selector: 'app-requests-table',
@@ -25,6 +26,9 @@ import { formatNum } from '../../../../shared/utils/utils';
                                     <span class="px-2 py-0.5 bg-fuchsia-100 dark:bg-fuchsia-900/40 text-fuchsia-700 dark:text-fuchsia-300 text-xs font-black rounded-md border border-fuchsia-200 dark:border-fuchsia-700/50 uppercase">
                                         {{req.standardDetails?.internal_id}}
                                     </span>
+                                }
+                                @if (req.status === 'IN_PROGRESS' && isExpOverdue(req.standardDetails?.expiry_date)) {
+                                    <span class="px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300 text-[11px] font-bold">Hết hạn, cần trả</span>
                                 }
                                 @if (req.isBackfill) {
                                     <span class="px-2 py-0.5 rounded-md bg-fuchsia-100 dark:bg-fuchsia-900/30 text-fuchsia-700 dark:text-fuchsia-300 text-[10px] font-black uppercase">Nhập bù</span>
@@ -194,6 +198,9 @@ import { formatNum } from '../../../../shared/utils/utils';
                                     <i [class]="getStatusIcon(req.status)"></i>
                                     {{getStatusLabel(req.status)}}
                                 </div>
+                                @if (req.status === 'IN_PROGRESS' && isExpOverdue(req.standardDetails?.expiry_date)) {
+                                    <div class="mt-2"><span class="px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300 text-[11px] font-bold">Hết hạn, cần trả</span></div>
+                                }
                             </td>
                             <td class="px-6 py-5 text-center">
                                 <div class="flex flex-col gap-1 items-center">
@@ -349,8 +356,7 @@ export class RequestsTableComponent {
 
 
   isExpOverdue(expiryDate?: string | null): boolean {
-    if (!expiryDate) return false;
-    return new Date(expiryDate).getTime() < Date.now();
+    return isStandardExpired(expiryDate);
   }
 
   getStatusClass(status: string): string {

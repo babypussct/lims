@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { StandardRequest } from '../../../../core/models/standard.model';
 import { AuthService } from '../../../../core/services/auth.service';
 import { formatNum } from '../../../../shared/utils/utils';
+import { isStandardExpired } from '../../../../shared/utils/standard-fefo';
 
 @Component({
   selector: 'app-requests-kanban',
@@ -204,6 +205,9 @@ import { formatNum } from '../../../../shared/utils/utils';
         
         <!-- Center: Standard Name -->
         <div>
+          @if (req.status === 'IN_PROGRESS' && isExpOverdue(req.standardDetails?.expiry_date)) {
+            <span class="px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300 text-[11px] font-bold">Hết hạn, cần trả</span>
+          }
           <h4 class="font-black text-base text-slate-800 dark:text-slate-100 leading-tight mb-1 cursor-pointer hover:text-fuchsia-600 dark:hover:text-fuchsia-400 hover:underline transition-colors" (click)="navigateToStandard.emit(req.standardId); $event.stopPropagation()">{{req.standardName}}</h4>
           <p class="text-xs text-slate-500 dark:text-slate-400 font-medium italic line-clamp-2" [title]="req.purpose">{{req.purpose}}</p>
         </div>
@@ -335,8 +339,7 @@ export class RequestsKanbanComponent {
   });
 
   isExpOverdue(expiryDate?: string | null): boolean {
-    if (!expiryDate) return false;
-    return new Date(expiryDate).getTime() < Date.now();
+    return isStandardExpired(expiryDate);
   }
 
   showMoreCards(): void {

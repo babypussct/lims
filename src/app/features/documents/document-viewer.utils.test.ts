@@ -7,7 +7,10 @@ import {
   computeExcelLimits,
   detectDocumentKind,
   formatDocumentSize,
+  documentTypeLabel,
   getExportFileName,
+  googlePreviewUrl,
+  needsGoogleViewer,
   removeDiacritics,
 } from './document-viewer.utils';
 
@@ -18,21 +21,16 @@ function readProjectFile(relativePath: string): string {
 describe('TEST-001: Documents offline gating logic & contract', () => {
   const documentsSource = readProjectFile('./documents.component.ts');
 
-  it('gating checks navigator.onLine and blocks network actions when offline', () => {
-    assert.match(documentsSource, /isOnline = signal<boolean>\(navigator\.onLine\)/);
-    assert.match(documentsSource, /if \(!this\.isOnline\(\)\) return;/);
-    assert.match(documentsSource, /if \(!this\.isOnline\(\)\) \{\s*if \(requestId === this\.folderRequestId\)/);
-  });
-
+  // What going offline does to loading is covered by documents-browser.store.test.ts.
   it('registers window online and offline listeners and cleans them up on destroy', () => {
-    assert.match(documentsSource, /window\.addEventListener\('online', this\.onlineListener\)/);
-    assert.match(documentsSource, /window\.addEventListener\('offline', this\.offlineListener\)/);
-    assert.match(documentsSource, /window\.removeEventListener\('online', this\.onlineListener\)/);
-    assert.match(documentsSource, /window\.removeEventListener\('offline', this\.offlineListener\)/);
+    for (const [event, handler] of [['online', 'onOnline'], ['offline', 'onOffline']]) {
+      assert.ok(documentsSource.includes(`window.addEventListener('${event}', this.${handler})`));
+      assert.ok(documentsSource.includes(`window.removeEventListener('${event}', this.${handler})`));
+    }
   });
 
   it('renders offline empty state in template when offline', () => {
-    assert.match(documentsSource, /@if \(!isOnline\(\)\)/);
+    assert.match(documentsSource, /@if \(!store\.isOnline\(\)\)/);
     assert.match(documentsSource, /icon="fa-plug-circle-xmark"/);
     assert.match(documentsSource, /title="Không có kết nối mạng"/);
   });
@@ -171,11 +169,21 @@ describe('TEST-005: Preview lifecycle helpers & format utilities', () => {
     assert.equal(getExportFileName({ name: 'DaoTao', mimeType: 'application/vnd.google-apps.presentation' }), 'DaoTao.pdf');
   });
 
-  it('uses same-origin exports instead of Google Drive iframes for native previews', () => {
-    const previewSource = readProjectFile('./document-preview-modal.component.ts');
-    assert.doesNotMatch(previewSource, /drive\.google\.com\/.*preview/);
-    assert.doesNotMatch(previewSource, /<iframe/);
-    assert.match(previewSource, /this\.driveService\.exportFile\(this\.item\.id, 'application\/pdf'/);
+  it('builds the Google viewer address only from a well-formed file id', () => {
+    assert.equal(googlePreviewUrl('1AbCdEfGh_-9'), 'https://drive.google.com/file/d/1AbCdEfGh_-9/preview');
+    for (const id of ['', 'short', '../../evil/path', 'abc"onload=alert(1)', 'javascript:alert(1)']) {
+      assert.equal(googlePreviewUrl(id), null);
+    }
+  });
+
+  it('sends Word, PowerPoint and video to Google and keeps the rest in LIMS', () => {
+    const kindOf = (name: string, mimeType = '') => detectDocumentKind({ name, mimeType });
+    assert.equal(needsGoogleViewer(kindOf('Phieu.docx')), true);
+    assert.equal(needsGoogleViewer(kindOf('Phieu.pptx')), true);
+    assert.equal(needsGoogleViewer(kindOf('quay.mp4', 'video/mp4')), true);
+    assert.equal(needsGoogleViewer(kindOf('Phieu.pdf')), false);
+    assert.equal(needsGoogleViewer(kindOf('Phieu.xlsx')), false);
+    assert.equal(documentTypeLabel({ name: 'Phieu.DOC' }, 'drive'), 'Word');
   });
 
   it('preserves existing filenames for standard documents', () => {
@@ -221,7 +229,7 @@ describe('Preview Modal & Mobile UI Contract Safeguards', () => {
   const ngswConfig = readFileSync(new URL('../../../../ngsw-config.json', import.meta.url), 'utf8');
 
   it('disables Print PDF button on mobile menu when loading or errored', () => {
-    assert.match(previewSource, /@if \(kind\(\) === 'pdf'\) \{\s*<button type="button" \(click\)="printDocument\(\)" \[disabled\]="loading\(\) \|\| !!error\(\)"/);
+    assert.match(previewSource, /@if \(kind\(\) === 'pdf' && source\(\) === 'lims'\) \{\s*<button type="button" \(click\)="printDocument\(\)" \[disabled\]="loading\(\) \|\| !!error\(\)"/);
     assert.match(previewSource, /\.preview-menu-item:disabled \{\s*opacity: \.4;\s*cursor: not-allowed;\s*\}/);
     assert.match(previewSource, /printDocument\(\): void \{\s*if \(this\.loading\(\) \|\| this\.error\(\)\) return;/);
   });

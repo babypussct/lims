@@ -349,6 +349,8 @@ Nếu có lỗi — Bỏ cache mới, quay về bộ đọc kho hiện tại. Kh
 
 **M24 · Kiểm tra cục bộ** — Cache thư mục và yêu cầu đang tải gắn với phiên quyền, xóa khi đổi tài khoản, đổi quyền hoặc tải tệp mới lên. Các nơi mở cùng một tệp cùng lúc dùng chung một lượt tải, người cuối cùng đóng thì hủy. Không giữ nội dung tệp, nên lần mở sau vẫn qua proxy kiểm tra quyền. Cửa sổ xem PDF hủy tải khi đóng. Công tắc `config/system.readPathDriveCache`, mặc định tắt.
 
+**Phiếu giao nhận mẫu, từ 29/12/2026** — Thư mục này công khai trên Google Drive, nên `PublicDriveService` đọc thẳng từ Google: không qua proxy, không đọc Firestore. Nội dung tệp được giữ tạm trong bộ nhớ của tab (tối đa 80 MB), xóa khi đổi tài khoản. Phiếu kết quả, QC và COA vẫn dùng `GoogleDriveService` với proxy kiểm tra quyền như trên. Bài kiểm thử `documents-ui-primitives.contract.test.ts` chặn việc đưa Firestore hoặc proxy trở lại module này.
+
 **COA** — Chỉ các chỗ tải COA của chất chuẩn gọi `uploadFile` (`google-drive.service.ts`) và đặt "ai có liên kết đều xem được". Chủ hệ thống chấp nhận cách này. Phiếu kết quả, QC và bản sao lưu vẫn riêng tư.
 
 **Còn mở** — Chưa thử trên điện thoại thật.

@@ -9,13 +9,14 @@
     "!/api/**"
   ],
   "appData": {
-    "version": "v26.12.29-b01",
-    "title": "QC Spike tự đồng bộ mỗi đêm",
+    "version": "v26.12.29-b02",
+    "title": "Phiếu giao nhận mẫu nhanh hơn, đọc chữ PDF scan, kiểm kê chất chuẩn",
     "features": [
-      "Kho lịch sử QC Spike tự đồng bộ khoảng 02:00–03:00 mỗi đêm, quản lý không cần bấm nút Đồng bộ hằng ngày.",
-      "Mỗi đêm hệ thống đồng bộ tối đa 150 thay đổi QC Spike; phần còn lại chuyển sang đêm sau. Nút Đồng bộ vẫn dùng được khi cần số liệu ngay.",
-      "Mỗi lần đồng bộ QC Spike chạy nhanh hơn nhờ kiểm tra các thay đổi theo nhóm.",
-      "Kho QC Spike tự gộp các tệp nhỏ để thiết bị mới mở kho không phải tải quá nhiều tệp."
+      "Phiếu giao nhận mẫu đọc thẳng từ Google Drive, nên duyệt thư mục, mở tệp và tải ZIP không còn tốn lượt đọc Firestore.",
+      "Nhận dạng chữ tiếng Việt trong PDF scan ngay trong trình xem, miễn phí và không gửi tệp ra ngoài; cần đối chiếu mã và số với ảnh.",
+      "Kiểm kê chất chuẩn ngay trong phần mềm: quét mã, nhập lượng thực tế, duyệt chênh lệch và lưu biên bản.",
+      "Duyệt hoặc nhận trả nhiều lọ chuẩn trong một lần.",
+      "Màn Theo dõi QC Spike hiển thị thời gian theo giờ Việt Nam, dạng giờ:phút ngày/tháng/năm."
     ]
   },
   "assetGroups": [
@@ -50,6 +51,16 @@
       "resources": {
         "files": [
           "/assets/pdfjs/pdf.worker.min.mjs"
+        ]
+      }
+    },
+    {
+      "name": "ocr",
+      "installMode": "lazy",
+      "updateMode": "lazy",
+      "resources": {
+        "files": [
+          "/assets/ocr/**"
         ]
       }
     },

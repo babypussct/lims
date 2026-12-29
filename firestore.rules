@@ -2053,6 +2053,76 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Kiem ke: dem -> duyet (khoa bien ban) -> dieu chinh tung lo dung mot lan -> hoan tat.
+    match /artifacts/{appId}/standard_stocktakes/{stocktakeId} {
+      function changedKeys() {
+        return request.resource.data.diff(resource.data).affectedKeys();
+      }
+
+      function validStocktakeActor(appId, uidField, nameField, timeField) {
+        return request.resource.data.get(uidField, '') == request.auth.uid &&
+          isCurrentActorName(appId, request.resource.data.get(nameField, '')) &&
+          request.resource.data.get(timeField, 0) is number;
+      }
+
+      function validStocktakeCounting() {
+        return request.resource.data.status == 'COUNTING' &&
+          changedKeys().hasOnly(['counts', 'lastUpdated']) &&
+          request.resource.data.counts is map;
+      }
+
+      function validStocktakeCancel(appId) {
+        return request.resource.data.status == 'CANCELLED' &&
+          changedKeys().hasOnly(['status', 'cancelledBy', 'cancelledByName', 'cancelledAt', 'lastUpdated']) &&
+          validStocktakeActor(appId, 'cancelledBy', 'cancelledByName', 'cancelledAt');
+      }
+
+      function validStocktakeApproval(appId) {
+        return request.resource.data.status == 'APPLYING' &&
+          hasPermission(appId, 'standard_approve') &&
+          changedKeys().hasOnly(['status', 'lines', 'outcomes', 'approvedBy', 'approvedByName', 'approvedAt', 'lastUpdated']) &&
+          request.resource.data.lines is list && request.resource.data.lines.size() > 0 &&
+          request.resource.data.outcomes == {} &&
+          validStocktakeActor(appId, 'approvedBy', 'approvedByName', 'approvedAt');
+      }
+
+      function validStocktakeOutcome(appId) {
+        let outcomes = request.resource.data.outcomes.diff(resource.data.outcomes);
+        return request.resource.data.status == 'APPLYING' &&
+          hasPermission(appId, 'standard_approve') &&
+          changedKeys().hasOnly(['outcomes', 'lastUpdated']) &&
+          outcomes.addedKeys().size() == 1 && outcomes.affectedKeys().size() == 1;
+      }
+
+      function validStocktakeCompletion(appId) {
+        return request.resource.data.status == 'COMPLETED' &&
+          hasPermission(appId, 'standard_approve') &&
+          changedKeys().hasOnly(['status', 'completedAt', 'lastUpdated']) &&
+          request.resource.data.completedAt is number;
+      }
+
+      allow read: if canOperateStandards(appId);
+      allow create: if canOperateStandards(appId) &&
+        request.resource.data.keys().hasOnly([
+          'id', 'title', 'status', 'locations', 'createdBy', 'createdByName', 'createdAt', 'counts', 'lastUpdated'
+        ]) &&
+        request.resource.data.id == stocktakeId &&
+        request.resource.data.title is string && request.resource.data.title.size() > 0 &&
+        request.resource.data.title.size() <= 120 &&
+        request.resource.data.status == 'COUNTING' &&
+        request.resource.data.locations is list &&
+        request.resource.data.counts == {} &&
+        request.resource.data.lastUpdated == request.time &&
+        validStocktakeActor(appId, 'createdBy', 'createdByName', 'createdAt');
+      allow update: if canOperateStandards(appId) &&
+        request.resource.data.lastUpdated == request.time &&
+        (resource.data.status == 'COUNTING'
+          ? (validStocktakeCounting() || validStocktakeCancel(appId) || validStocktakeApproval(appId))
+          : (resource.data.status == 'APPLYING' &&
+             (validStocktakeOutcome(appId) || validStocktakeCompletion(appId))));
+      allow delete: if false;
+    }
+
     // Technical ownership ledger for the reusable A/B/C code sequence (and
     // the explicitly supported SDHET business code). It is never exposed as
     // a second business identifier.

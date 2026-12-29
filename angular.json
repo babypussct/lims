@@ -38,6 +38,21 @@
                 "output": "/assets/pdfjs"
               },
               {
+                "glob": "worker.min.js",
+                "input": "node_modules/tesseract.js/dist",
+                "output": "/assets/ocr"
+              },
+              {
+                "glob": "tesseract-core*-lstm.wasm.js",
+                "input": "node_modules/tesseract.js-core",
+                "output": "/assets/ocr"
+              },
+              {
+                "glob": "vie.traineddata.gz",
+                "input": "node_modules/@tesseract.js-data/vie/4.0.0_best_int",
+                "output": "/assets/ocr"
+              },
+              {
                 "glob": "firebase-app-compat.js",
                 "input": "node_modules/firebase",
                 "output": "/vendor/firebase"
@@ -75,6 +90,8 @@
             ],
             "scripts": [],
             "allowedCommonJsDependencies": [
+              "tesseract.js",
+              "regenerator-runtime",
               "exceljs",
               "jspdf",
               "html2canvas",
