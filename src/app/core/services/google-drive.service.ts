@@ -49,7 +49,6 @@ export class GoogleDriveService {
   isReady = signal(false);
   isAuthenticated = signal(false); // true once an access token is obtained
 
-  // Thêm bộ nhớ đệm (caching) cho thư mục
   private limsToken?: () => Promise<string | null>;
   readonly accessGeneration = signal(0);
   private readonly inFlight = new SharedRequests();
@@ -81,7 +80,7 @@ export class GoogleDriveService {
     this.tokenExpiry = 0;
     this.isAuthenticated.set(false);
     if (typeof sessionStorage !== 'undefined') {
-      for (const key of ['__gd_token', '__gd_expiry', '__gd_pending_document_preview', '__documents_navigation_state', '__documents_scroll_positions']) {
+      for (const key of ['__gd_token', '__gd_expiry', '__documents_navigation_state', '__documents_scroll_positions']) {
         sessionStorage.removeItem(key);
       }
     }
@@ -89,32 +88,7 @@ export class GoogleDriveService {
 
   invalidateAccess(): void {
     this.accessGeneration.update(n => n + 1);
-    this.clearCache();
-  }
-
-  private folderCache = new Map<string, { items: any[], timestamp: number }>();
-  private readonly CACHE_TTL = 3 * 60 * 1000; // Cache trong 3 phút (3 * 60 * 1000 ms)
-
-  getCachedFolder(folderId: string): any[] | null {
-    const cached = this.folderCache.get(folderId);
-    if (cached && (Date.now() - cached.timestamp < this.CACHE_TTL)) {
-      return cached.items;
-    }
-    return null;
-  }
-
-  setCachedFolder(folderId: string, items: any[]): void {
-    this.folderCache.set(folderId, { items, timestamp: Date.now() });
-  }
-
-  clearCache(folderId?: string): void {
-    if (folderId) {
-      this.folderCache.delete(folderId);
-      this.inFlight.forget(`${this.accessGeneration()}|folder|${folderId}`);
-    } else {
-      this.folderCache.clear();
-      this.inFlight.forget();
-    }
+    this.inFlight.forget();
   }
 
   private readonly toast = resolveOptionalToastService();
@@ -662,8 +636,6 @@ export class GoogleDriveService {
     const token = await this.requestAccessToken();
 
     const fileId = await this.uploadToDrive(file, fileName, token);
-    // The destination folder changed, so its cached listing is no longer current.
-    this.clearCache((environment as any).googleDrive?.folderId);
 
     // Set permission (non-fatal if fails; allowFileDiscovery stays false)
     if (options?.sharePublicly ?? ((environment as any).googleDrive?.shareUploadedFilesPublicly !== false)) { await this.setPublicPermission(fileId, token); }
@@ -790,79 +762,6 @@ export class GoogleDriveService {
   }
 
   /**
-   * Export a Google Workspace file through the same-origin Drive proxy.
-   * The proxy prefers the signed-in user's OAuth session and falls back to the
-   * configured API key for public files, avoiding third-party iframe CSP rules.
-   */
-  exportFile(fileId: string, mimeType: string, signal?: AbortSignal): Promise<Blob> {
-    return this.shareRead(`export|${mimeType}|${fileId}`, signal, shared => this.fetchExport(fileId, mimeType, shared));
-  }
-
-  private async fetchExport(fileId: string, mimeType: string, signal?: AbortSignal): Promise<Blob> {
-    const params = new URLSearchParams({ fileId, exportMimeType: mimeType });
-    const generation = this.accessGeneration();
-    const res = await fetch(`/api/google/drive/download?${params.toString()}`, {
-      headers: await this.limsHeaders(),
-      credentials: 'same-origin',
-      cache: 'no-store',
-      signal,
-    });
-
-    if (!res.ok) {
-      const errBody = await res.json().catch(() => ({}));
-      const error = new Error(errBody?.error || `HTTP ${res.status}`) as Error & { code?: string };
-      if (res.status === 401) error.code = 'oauth_required';
-      throw error;
-    }
-    const blob = await res.blob();
-    if (generation !== this.accessGeneration()) throw new Error('DRIVE_SCOPE_CHANGED');
-    return blob;
-  }
-
-  /**
-   * Tải file public dưới dạng Blob trực tiếp từ Google Drive bằng API Key (Không cần OAuth)
-   */
-  async downloadPublicFile(fileId: string, signal?: AbortSignal): Promise<Blob> {
-    const config = (environment as any).googleDrive;
-    if (!config?.apiKey) {
-      throw new Error('Chưa thiết lập kết nối Google Drive để tải tệp công khai.');
-    }
-
-    const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&key=${encodeURIComponent(config.apiKey)}`;
-    const res = await fetch(url, { signal });
-    
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(`Không thể tải tệp: ${err?.error?.message || res.status}`);
-    }
-    return await res.blob();
-  }
-
-  /**
-   * Export a public Google Workspace file without OAuth.
-   * Used by the document viewer to render public Google Sheets as XLSX.
-   */
-  async exportPublicFile(fileId: string, mimeType: string, signal?: AbortSignal): Promise<Blob> {
-    const config = (environment as any).googleDrive;
-    if (!config?.apiKey) {
-      throw new Error('Chưa thiết lập kết nối Google Drive để tải tệp công khai.');
-    }
-
-    const params = new URLSearchParams({
-      mimeType,
-      key: config.apiKey,
-    });
-    const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}/export?${params.toString()}`;
-    const res = await fetch(url, { signal });
-
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(`Không thể xuất tài liệu Google Drive: ${err?.error?.message || res.status}`);
-    }
-    return await res.blob();
-  }
-
-  /**
    * Generate a clean, auto-named filename for CoA files.
    * Pattern: CoA_{StandardName}_{LotNumber}.{ext}
    * Handles Vietnamese characters by transliterating diacritics.
@@ -885,77 +784,4 @@ export class GoogleDriveService {
 
     return `CoA_${safeName}_${safeLot}.${ext}`;
   }
-
-  /**
-   * Fetch contents of a specific public folder using API Key
-   */
-  getFolderContents(folderId: string, signal?: AbortSignal): Promise<any[]> {
-    return this.shareRead(`folder|${folderId}`, signal, shared => this.fetchFolder(folderId, shared));
-  }
-
-  private async fetchFolder(folderId: string, signal?: AbortSignal): Promise<any[]> {
-    const config = (environment as any).googleDrive;
-    if (!config?.apiKey) {
-      throw new Error('Chưa thiết lập kết nối Google Drive để đọc thư mục công khai.');
-    }
-
-    const query = `'${folderId}' in parents and trashed=false`;
-    const fields = 'nextPageToken,files(id, name, mimeType, webViewLink, webContentLink, iconLink, modifiedTime, size, thumbnailLink)';
-    const orderBy = 'folder,name';
-    const items: any[] = [];
-    const seenPageTokens = new Set<string>();
-    let pageToken = '';
-
-    do {
-      const params = new URLSearchParams({
-        q: query,
-        fields,
-        orderBy,
-        pageSize: '1000',
-        supportsAllDrives: 'true',
-        includeItemsFromAllDrives: 'true',
-        key: config.apiKey
-      });
-      if (pageToken) params.set('pageToken', pageToken);
-
-      const res = await fetch(`https://www.googleapis.com/drive/v3/files?${params.toString()}`, { signal });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(`Không thể lấy danh sách thư mục: ${err?.error?.message || res.status}`);
-      }
-
-      const data = await res.json();
-      if (Array.isArray(data.files)) items.push(...data.files);
-
-      const nextPageToken = typeof data.nextPageToken === 'string' ? data.nextPageToken : '';
-      if (nextPageToken && seenPageTokens.has(nextPageToken)) {
-        throw new Error('Google Drive trả về mã phân trang lặp lại. Vui lòng thử làm mới.');
-      }
-      if (nextPageToken) seenPageTokens.add(nextPageToken);
-      pageToken = nextPageToken;
-    } while (pageToken);
-
-    return items;
-  }
-
-  /**
-   * Fetch metadata of a specific file/folder using API Key
-   */
-  async getFileMetadata(fileId: string): Promise<any> {
-    const config = (environment as any).googleDrive;
-    if (!config?.apiKey) {
-      throw new Error('Chưa thiết lập kết nối Google Drive để đọc thông tin tệp.');
-    }
-
-    const fields = 'id,name,mimeType,parents';
-    const url = `https://www.googleapis.com/drive/v3/files/${fileId}?fields=${encodeURIComponent(fields)}&key=${config.apiKey}`;
-
-    const res = await fetch(url);
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(`Không thể lấy thông tin tệp/thư mục: ${err?.error?.message || res.status}`);
-    }
-    return await res.json();
-  }
-
 }

@@ -2,7 +2,29 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.29-b01
+## Phiên bản hiện tại: v26.12.29-b02
+
+### v26.12.29-b02
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Phiếu giao nhận mẫu đọc thẳng từ Google Drive, nên duyệt thư mục, mở tệp và tải ZIP không còn tốn lượt đọc Firestore.
+
+#### ✨ Tính Năng Mới
+
+- Xem được tệp Word ngay trong LIMS bằng trình xem của Google.
+- Có nút đổi giữa trình xem của LIMS và của Google; nếu LIMS không đọc được tệp, tệp tự mở bằng Google.
+- Lối tắt trong Google Drive mở đúng thư mục hoặc tệp mà nó trỏ tới.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Mở PDF nhẹ hơn vì không còn tải kèm bộ xem Excel.
+- Mở lại thư mục hoặc tệp vừa xem gần như tức thì; tệp lớn hiện phần trăm đang tải.
+- Tải thư mục thành ZIP nhanh hơn nhờ tải bốn tệp cùng lúc.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Các tệp trên 4,5 MB trong Phiếu giao nhận mẫu không còn bị giới hạn của máy chủ chặn khi xem.
 
 ### v26.12.29-b01
 

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
 function read(relativePath: string): string {
@@ -23,7 +23,7 @@ describe('documents shared UI primitive integration', () => {
     assert.match(component, /<app-button\b[^>]*emptyStateActions/);
     assert.match(component, /<app-empty-state\b/);
     assert.match(component, /<app-skeleton\b/);
-    assert.match(component, /@defer \(when previewItem\(\) !== null\)/);
+    assert.match(component, /@defer \(when store\.previewItem\(\) !== null\)/);
     assert.match(component, /@loading \(after 100ms; minimum 200ms\)/);
     assert.match(component, /class="absolute inset-0 z-\[100\]/);
 
@@ -49,5 +49,26 @@ describe('documents shared UI primitive integration', () => {
     assert.match(preview, /this\.previousFocus\?\.focus\(\)/);
     assert.doesNotMatch(preview, /AppModalShellComponent/);
     assert.doesNotMatch(preview, /<app-modal-shell\b/);
+  });
+
+  it('never spends Firestore quota: no Firestore, LIMS proxy or signed-in download in the module', () => {
+    const folder = new URL('./', import.meta.url);
+    const sources = readdirSync(folder).filter(name => name.endsWith('.ts') && !name.endsWith('.test.ts'));
+    assert.ok(sources.includes('public-drive.service.ts'));
+    for (const name of sources) {
+      const source = read('./' + name);
+      assert.doesNotMatch(source, /firebase|onSnapshot|getDocs?\(/i, name);
+      assert.doesNotMatch(source, /['"`]\/api\//, name);
+      assert.doesNotMatch(source, /\.downloadFile\(/, name);
+    }
+  });
+
+  it('loads the PDF, Excel and grid libraries only when they are needed', () => {
+    const preview = read('./document-preview-modal.component.ts');
+    assert.equal(preview.match(/@defer \(when previewBlob\(\) !== null; prefetch on immediate\)/g)?.length, 2);
+    // Any other mention of the classes puts them back into the shared download.
+    assert.equal(preview.match(/ExcelDocumentViewerComponent/g)?.length, 2);
+    assert.equal(preview.match(/PdfDocumentViewerComponent/g)?.length, 2);
+    assert.doesNotMatch(read('./documents.component.ts'), /ag-grid/);
   });
 });

@@ -7,7 +7,9 @@ import {
   DocumentPreviewKind,
   DriveItem,
   ExcelViewerRow,
-  isValidDriveFolderId
+  isDriveFolder,
+  isValidDriveFolderId,
+  isValidDriveItemId
 } from './document-viewer.models';
 
 export type PendingDocumentPreviewResolution =
@@ -172,22 +174,77 @@ export function computeExcelLimits(
   };
 }
 
+const XLSX_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+/** Google Workspace files have no bytes of their own and must be exported. */
+export function driveExportFormat(item: { mimeType?: string }): { mimeType: string; extension: string } | null {
+  switch (item.mimeType) {
+    case 'application/vnd.google-apps.spreadsheet':
+      return { mimeType: XLSX_MIME_TYPE, extension: '.xlsx' };
+    case 'application/vnd.google-apps.document':
+    case 'application/vnd.google-apps.presentation':
+      return { mimeType: 'application/pdf', extension: '.pdf' };
+    default:
+      return null;
+  }
+}
+
 /**
  * Generates an export filename for Drive downloads.
  */
 export function getExportFileName(item: { name?: string; mimeType?: string }): string {
   const name = item.name || 'tai-lieu';
-  if (item.mimeType === 'application/vnd.google-apps.spreadsheet' && !/\.xlsx$/i.test(name)) {
-    return `${name}.xlsx`;
+  const extension = driveExportFormat(item)?.extension;
+  return extension && !name.toLowerCase().endsWith(extension) ? name + extension : name;
+}
+
+/** Google's embeddable viewer for a publicly shared file, or null for an unsafe id. */
+export function googlePreviewUrl(fileId: string): string | null {
+  return isValidDriveItemId(fileId) ? `https://drive.google.com/file/d/${fileId}/preview` : null;
+}
+
+/** Kinds LIMS cannot draw (Word, PowerPoint...) or that Google streams better (video). */
+export function needsGoogleViewer(kind: DocumentPreviewKind): boolean {
+  return kind === 'drive' || kind === 'video';
+}
+
+export function documentTypeLabel(item: { name?: string } | null | undefined, kind: DocumentPreviewKind): string {
+  const name = (item?.name || '').toLowerCase();
+  switch (kind) {
+    case 'pdf': return 'PDF';
+    case 'excel': return name.endsWith('.csv') ? 'CSV' : 'Excel';
+    case 'image': return 'Hình ảnh';
+    case 'video': return 'Video';
+    case 'audio': return 'Âm thanh';
+    case 'text': return 'Văn bản';
+    default:
+      if (/\.docx?$/.test(name)) return 'Word';
+      if (/\.pptx?$/.test(name)) return 'PowerPoint';
+      return 'Google Drive';
   }
-  if (
-    (item.mimeType === 'application/vnd.google-apps.document' ||
-      item.mimeType === 'application/vnd.google-apps.presentation') &&
-    !/\.pdf$/i.test(name)
-  ) {
-    return `${name}.pdf`;
+}
+
+/** Font Awesome classes for a row or card in the document browser. */
+export function documentIcon(item: { name?: string; mimeType?: string }): string {
+  if (isDriveFolder(item)) return 'fa-folder text-yellow-400';
+  const name = (item.name || '').toLowerCase();
+  if (name.endsWith('.pdf')) return 'fa-file-pdf text-red-500';
+  if (/\.(xlsx|xls|csv)$/.test(name) || item.mimeType === 'application/vnd.google-apps.spreadsheet') {
+    return 'fa-file-excel text-emerald-600';
   }
-  return name;
+  if (/\.docx?$/.test(name) || item.mimeType === 'application/vnd.google-apps.document') {
+    return 'fa-file-word text-blue-500';
+  }
+  if (/\.(zip|rar|7z)$/.test(name)) return 'fa-file-zipper text-amber-600';
+  if (/\.(png|jpe?g|gif)$/.test(name)) return 'fa-file-image text-teal-500';
+  return 'fa-file text-slate-400';
+}
+
+/** Vietnamese date for lists; `short` leaves out the time. */
+export function formatDocumentDate(value?: string, short = false): string {
+  if (!value) return '--';
+  const day = { day: '2-digit', month: '2-digit', year: 'numeric' } as const;
+  return new Date(value).toLocaleDateString('vi-VN', short ? day : { ...day, hour: '2-digit', minute: '2-digit' });
 }
 
 /**

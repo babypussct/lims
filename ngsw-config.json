@@ -9,13 +9,14 @@
     "!/api/**"
   ],
   "appData": {
-    "version": "v26.12.29-b01",
-    "title": "QC Spike tự đồng bộ mỗi đêm",
+    "version": "v26.12.29-b02",
+    "title": "Phiếu giao nhận mẫu mở nhanh hơn, không tốn lượt đọc Firestore",
     "features": [
-      "Kho lịch sử QC Spike tự đồng bộ khoảng 02:00–03:00 mỗi đêm, quản lý không cần bấm nút Đồng bộ hằng ngày.",
-      "Mỗi đêm hệ thống đồng bộ tối đa 150 thay đổi QC Spike; phần còn lại chuyển sang đêm sau. Nút Đồng bộ vẫn dùng được khi cần số liệu ngay.",
-      "Mỗi lần đồng bộ QC Spike chạy nhanh hơn nhờ kiểm tra các thay đổi theo nhóm.",
-      "Kho QC Spike tự gộp các tệp nhỏ để thiết bị mới mở kho không phải tải quá nhiều tệp."
+      "Phiếu giao nhận mẫu đọc thẳng từ Google Drive, nên duyệt thư mục, mở tệp và tải ZIP không còn tốn lượt đọc Firestore.",
+      "Xem được tệp Word ngay trong LIMS bằng trình xem của Google.",
+      "Có nút đổi giữa trình xem của LIMS và của Google; nếu LIMS không đọc được tệp, tệp tự mở bằng Google.",
+      "Lối tắt trong Google Drive mở đúng thư mục hoặc tệp mà nó trỏ tới.",
+      "Mở PDF nhẹ hơn vì không còn tải kèm bộ xem Excel."
     ]
   },
   "assetGroups": [

@@ -1,13 +1,16 @@
-import type { DriveItem } from './document-viewer.models';
+import { isDriveFolder, type DriveItem } from './document-viewer.models';
+import { driveExportFormat, getExportFileName } from './document-viewer.utils';
 
-const FOLDER_MIME = 'application/vnd.google-apps.folder';
 const MAX_FILES = 1000;
 const MAX_BYTES = 250 * 1024 * 1024;
+const TOO_LARGE = 'Thư mục vượt quá 250 MB. Hãy tải từng thư mục con.';
+/** Few enough that Google does not start refusing requests. */
+const PARALLEL_DOWNLOADS = 4;
 
-interface DriveReader {
-  getFolderContents(folderId: string, signal?: AbortSignal): Promise<DriveItem[]>;
-  downloadFile(fileId: string, signal?: AbortSignal): Promise<Blob>;
-  exportFile(fileId: string, mimeType: string, signal?: AbortSignal): Promise<Blob>;
+export interface FolderReader {
+  listFolder(folderId: string, signal?: AbortSignal): Promise<DriveItem[]>;
+  /** `keep: false` leaves the viewer's file cache alone. */
+  readFile(item: DriveItem, options?: { signal?: AbortSignal; keep?: boolean }): Promise<Blob>;
 }
 
 interface ArchiveEntry { item: DriveItem; path: string }
@@ -30,23 +33,10 @@ function uniqueName(name: string, used: Set<string>): string {
   return candidate;
 }
 
-function exportFormat(item: DriveItem): { mimeType: string; extension: string } | null {
-  switch (item.mimeType) {
-    case 'application/vnd.google-apps.document':
-      return { mimeType: 'application/pdf', extension: '.pdf' };
-    case 'application/vnd.google-apps.spreadsheet':
-      return { mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', extension: '.xlsx' };
-    case 'application/vnd.google-apps.presentation':
-      return { mimeType: 'application/pdf', extension: '.pdf' };
-    default:
-      return null;
-  }
-}
-
 /** Build a complete archive in the browser; any failed file aborts the whole download. */
 export async function createFolderZip(
   folder: Pick<DriveItem, 'id' | 'name'>,
-  drive: DriveReader,
+  drive: FolderReader,
   signal: AbortSignal,
   onProgress: (message: string) => void,
 ): Promise<Blob> {
@@ -57,21 +47,22 @@ export async function createFolderZip(
 
   async function collect(folderId: string, path: string): Promise<void> {
     signal.throwIfAborted();
-    if (visited.has(folderId)) throw new Error('Thư mục Google Drive có liên kết lặp.');
     visited.add(folderId);
     folders.push(path);
     onProgress(`Đang đọc thư mục: ${path}`);
-    const children = await drive.getFolderContents(folderId, signal);
+    const children = await drive.listFolder(folderId, signal);
     const used = new Set<string>();
     for (const child of children) {
       signal.throwIfAborted();
-      const format = exportFormat(child);
-      if (child.mimeType.startsWith('application/vnd.google-apps.') && child.mimeType !== FOLDER_MIME && !format) {
+      const isFolder = isDriveFolder(child);
+      // Shortcuts can lead back to a folder this archive already holds.
+      if (isFolder && visited.has(child.id)) continue;
+      if (child.mimeType.startsWith('application/vnd.google-apps.') && !isFolder && !driveExportFormat(child)) {
         throw new Error(`Không hỗ trợ tải tệp Google Drive: ${child.name}`);
       }
-      const rawName = safeName(child.name) + (format ? format.extension : '');
-      const name = uniqueName(rawName, used);
-      if (child.mimeType === FOLDER_MIME) {
+      const cleanName = safeName(child.name);
+      const name = uniqueName(isFolder ? cleanName : getExportFileName({ name: cleanName, mimeType: child.mimeType }), used);
+      if (isFolder) {
         await collect(child.id, `${path}${name}/`);
       } else {
         files.push({ item: child, path: `${path}${name}` });
@@ -81,26 +72,47 @@ export async function createFolderZip(
   }
 
   await collect(folder.id, root);
+  const knownBytes = files.reduce((total, { item }) => total + (Number(item.size) || 0), 0);
+  if (knownBytes > MAX_BYTES) throw new Error(TOO_LARGE);
+
   const contents: Record<string, Uint8Array<ArrayBuffer>> = {};
   for (const path of folders) contents[path] = new Uint8Array();
+  // One failed file stops the other downloads too, not only its own.
+  const downloads = new AbortController();
+  const cancel = () => downloads.abort(signal.reason);
+  signal.addEventListener('abort', cancel, { once: true });
   let bytes = 0;
-  for (const [index, { item, path }] of files.entries()) {
-    signal.throwIfAborted();
-    onProgress(`Đang tải tệp ${index + 1}/${files.length}: ${item.name}`);
-    const format = exportFormat(item);
-    let blob: Blob;
-    try {
-      blob = format
-        ? await drive.exportFile(item.id, format.mimeType, signal)
-        : await drive.downloadFile(item.id, signal);
-    } catch (error) {
-      if (signal.aborted) throw error;
-      const detail = error instanceof Error ? error.message : 'Lỗi không xác định';
-      throw new Error(`Không thể tải "${item.name}": ${detail}`);
+  let next = 0;
+  let done = 0;
+
+  async function download(): Promise<void> {
+    while (next < files.length) {
+      downloads.signal.throwIfAborted();
+      const { item, path } = files[next++];
+      let blob: Blob;
+      try {
+        blob = await drive.readFile(item, { signal: downloads.signal, keep: false });
+      } catch (error) {
+        if (downloads.signal.aborted) throw error;
+        const detail = error instanceof Error ? error.message : 'Lỗi không xác định';
+        throw new Error(`Không thể tải "${item.name}": ${detail}`);
+      }
+      bytes += blob.size;
+      if (bytes > MAX_BYTES) throw new Error(TOO_LARGE);
+      contents[path] = new Uint8Array(await blob.arrayBuffer());
+      onProgress(`Đã tải ${++done}/${files.length} tệp: ${item.name}`);
     }
-    bytes += blob.size;
-    if (bytes > MAX_BYTES) throw new Error('Thư mục vượt quá 250 MB. Hãy tải từng thư mục con.');
-    contents[path] = new Uint8Array(await blob.arrayBuffer());
+  }
+
+  signal.throwIfAborted();
+  try {
+    if (files.length) onProgress(`Đang tải ${files.length} tệp...`);
+    await Promise.all(Array.from({ length: Math.min(PARALLEL_DOWNLOADS, files.length) }, download));
+  } catch (error) {
+    downloads.abort();
+    throw error;
+  } finally {
+    signal.removeEventListener('abort', cancel);
   }
   signal.throwIfAborted();
   onProgress('Đang tạo tệp ZIP...');

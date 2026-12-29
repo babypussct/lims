@@ -28,6 +28,9 @@ interface PdfPageDescriptor {
   height: number;
 }
 
+/** Measured before the first paint; the rest are measured while the user reads. */
+const FIRST_PAGES = 6;
+
 interface PromiseCapability<T> {
   promise: Promise<T>;
   resolve: (value: T | PromiseLike<T>) => void;
@@ -499,13 +502,11 @@ export class PdfDocumentViewerComponent implements AfterViewInit, OnChanges, OnD
       await this.pdfDocument?.loadingTask.destroy();
       this.pdfDocument = loadedDocument;
 
-      const descriptors: PdfPageDescriptor[] = [];
-      for (let number = 1; number <= loadedDocument.numPages; number++) {
-        const page = await loadedDocument.getPage(number);
-        const viewport = page.getViewport({ scale: 1, rotation: 0 });
-        descriptors.push({ number, width: viewport.width, height: viewport.height });
-      }
+      const measured = await this.measurePages(loadedDocument, 1, FIRST_PAGES);
       if (token !== this.loadToken) return;
+      const descriptors = Array.from({ length: loadedDocument.numPages }, (_, index) =>
+        measured[index] ?? { ...measured[0], number: index + 1 }
+      );
 
       this.pageCount.set(loadedDocument.numPages);
       this.pageNumber.set(1);
@@ -525,10 +526,34 @@ export class PdfDocumentViewerComponent implements AfterViewInit, OnChanges, OnD
         void this.renderPage(1);
         if (loadedDocument.numPages > 1) void this.renderPage(2);
       });
+      if (loadedDocument.numPages > FIRST_PAGES) void this.measureRemainingPages(loadedDocument, token);
     } catch (error) {
       if (token !== this.loadToken) return;
       this.loading.set(false);
       this.failed.emit(error instanceof Error ? error.message : 'Không thể đọc tài liệu PDF.');
+    }
+  }
+
+  private measurePages(pdf: PDFDocumentProxy, from: number, to: number): Promise<PdfPageDescriptor[]> {
+    const last = Math.min(to, pdf.numPages);
+    return Promise.all(Array.from({ length: Math.max(0, last - from + 1) }, async (_, index) => {
+      const page = await pdf.getPage(from + index);
+      const { width, height } = page.getViewport({ scale: 1, rotation: 0 });
+      return { number: from + index, width, height };
+    }));
+  }
+
+  /** Later pages start with the size of page 1; correct the ones that differ. */
+  private async measureRemainingPages(pdf: PDFDocumentProxy, token: number): Promise<void> {
+    try {
+      const rest = await this.measurePages(pdf, FIRST_PAGES + 1, pdf.numPages);
+      if (token !== this.loadToken) return;
+      const pages = this.pages();
+      if (rest.every(page => pages[page.number - 1].width === page.width && pages[page.number - 1].height === page.height)) return;
+      this.pages.set([...pages.slice(0, FIRST_PAGES), ...rest]);
+      this.refreshLayout();
+    } catch {
+      // A damaged later page is reported when it is rendered.
     }
   }
 
@@ -578,6 +603,11 @@ export class PdfDocumentViewerComponent implements AfterViewInit, OnChanges, OnD
       await renderTask.promise;
       this.renderTasks.delete(pageNumber);
       if (token !== this.loadToken) return;
+      // The page is readable now; selectable text follows.
+      if (!this.readyEmitted) {
+        this.readyEmitted = true;
+        this.ready.emit();
+      }
 
       this.clearTextLayer(textContainer);
       this.textLayers.get(pageNumber)?.cancel();
@@ -611,10 +641,6 @@ export class PdfDocumentViewerComponent implements AfterViewInit, OnChanges, OnD
       }
       this.renderedSignatures.set(pageNumber, signature);
       this.applySearchHighlights(pageNumber);
-      if (!this.readyEmitted) {
-        this.readyEmitted = true;
-        this.ready.emit();
-      }
     } catch (error: any) {
       this.renderTasks.delete(pageNumber);
       if (error?.name !== 'RenderingCancelledException' && error?.name !== 'AbortException') {

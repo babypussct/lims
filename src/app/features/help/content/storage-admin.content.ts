@@ -134,6 +134,14 @@ export const STORAGE_ADMIN_ARTICLE_BODIES: Readonly<Record<string, readonly Help
       text: 'Vào Tổng quan → Phiếu Giao Nhận Mẫu. Chọn thư mục, tìm theo tên tệp rồi mở tài liệu cần xem.',
     },
     {
+      type: 'list',
+      items: [
+        'PDF, Excel và ảnh mở bằng trình xem của LIMS. Word mở bằng trình xem của Google.',
+        'Bấm Xem bằng Google hoặc Xem bằng LIMS để đổi trình xem. LIMS nhớ lựa chọn này cho từng loại tệp trên máy đang dùng.',
+        'Bấm Tải thư mục này để tải cả thư mục thành một tệp ZIP, tối đa 250 MB.',
+      ],
+    },
+    {
       type: 'heading',
       id: 'yeu-cau-va-lich-truc',
       text: 'Yêu cầu và lịch trực',
