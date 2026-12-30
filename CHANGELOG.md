@@ -2,7 +2,26 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.30-b01
+## Phiên bản hiện tại: v26.12.30-b02
+
+### v26.12.30-b02
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Tài khoản đã xóa và ẩn danh không còn quyền nào trong LIMS, kể cả khi hồ sơ cũ vẫn còn ghi vai trò.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Không có thay đổi trong nhóm này.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Theo Dõi Mẫu Ngày, kho hóa chất, chất chuẩn, SOP, yêu cầu và kết quả đều từ chối tài khoản đã ẩn danh.
+- Tra cứu kết quả cũng từ chối tài khoản đã ẩn danh.
 
 ### v26.12.30-b01
 

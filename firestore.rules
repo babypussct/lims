@@ -149,9 +149,15 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/artifacts/$(appId)/users/$(request.auth.uid)).data;
     }
 
+    // An anonymized (deleted) account has no role, whatever its document still
+    // says. Every permission check resolves the role through this function.
+    function profileRole(profile) {
+      return profile.get('accountAnonymizedAt', null) == null ? profile.get('role', 'pending') : 'pending';
+    }
+
     // 4. Kiem tra User co phai la Manager khong
     function isManager(appId) {
-      return userExists(appId) && getUserProfile(appId).get('role', 'pending') == 'manager';
+      return userExists(appId) && profileRole(getUserProfile(appId)) == 'manager';
     }
 
     function isProtectedAdmin(appId) {
@@ -163,7 +169,7 @@ service cloud.firestore {
     function isReleaseManager() {
       return isSignedIn() &&
         exists(/databases/$(database)/documents/artifacts/lims-cloud-fixed/users/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/artifacts/lims-cloud-fixed/users/$(request.auth.uid)).data.get('role', 'pending') == 'manager';
+        profileRole(get(/databases/$(database)/documents/artifacts/lims-cloud-fixed/users/$(request.auth.uid)).data) == 'manager';
     }
 
     match /releases/{versionId} {
@@ -190,7 +196,7 @@ service cloud.firestore {
 
     // 5. Tro giup phan giai quyen han khi tai lieu nguoi dung duoc xac dinh la ton tai
     function evaluateUserPermission(appId, profile, permission) {
-      let role = profile.get('role', 'pending');
+      let role = profileRole(profile);
       let roleId = profile.get('roleId', '');
       return role == 'manager' ||
         (role == 'viewer' && permission in ['inventory_view', 'standard_view', 'sop_view', 'recipe_view']) ||
@@ -224,13 +230,12 @@ service cloud.firestore {
     // permissive signed-in fallbacks.
     function isActiveUser(appId) {
       return userExists(appId) &&
-        ['manager', 'staff'].hasAny([getUserProfile(appId).get('role', 'pending')]);
+        ['manager', 'staff'].hasAny([profileRole(getUserProfile(appId))]);
     }
 
     function isApprovedUser(appId) {
       return userExists(appId) &&
-        getUserProfile(appId).get('accountAnonymizedAt', null) == null &&
-        ['manager', 'staff', 'viewer'].hasAny([getUserProfile(appId).get('role', 'pending')]);
+        ['manager', 'staff', 'viewer'].hasAny([profileRole(getUserProfile(appId))]);
     }
 
     // Startup-only boundary: a pending account, or one whose profile is not
@@ -262,7 +267,7 @@ service cloud.firestore {
     }
 
     function canReassignSopForProfile(appId, profile) {
-      return ['manager', 'staff'].hasAny([profile.get('role', 'pending')]) &&
+      return ['manager', 'staff'].hasAny([profileRole(profile)]) &&
         evaluateUserPermission(appId, profile, 'sop_approve');
     }
 
@@ -515,7 +520,7 @@ service cloud.firestore {
     }
 
     function canCreateAuditLogForProfile(appId, profile) {
-      let role = profile.get('role', 'pending');
+      let role = profileRole(profile);
       let roleId = profile.get('roleId', '');
       let directPerms = profile.get('permissions', []);
       let customPerms = profile.get('customPermissions', []);

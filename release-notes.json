@@ -1,11 +1,12 @@
 {
-  "title": "Siết quyền xem dữ liệu dùng chung",
+  "title": "Khóa hẳn quyền của tài khoản đã xóa",
   "highlights": [
-    "Tài khoản đang chờ duyệt không còn xem được dữ liệu phòng thí nghiệm; chỉ tài khoản đã được duyệt mới xem được."
+    "Tài khoản đã xóa và ẩn danh không còn quyền nào trong LIMS, kể cả khi hồ sơ cũ vẫn còn ghi vai trò."
   ],
   "features": [],
-  "improvements": [
-    "Theo Dõi Mẫu Ngày chỉ mở dữ liệu cho người có quyền xem SOP, vận hành mẻ hoặc duyệt SOP."
-  ],
-  "fixes": []
+  "improvements": [],
+  "fixes": [
+    "Theo Dõi Mẫu Ngày, kho hóa chất, chất chuẩn, SOP, yêu cầu và kết quả đều từ chối tài khoản đã ẩn danh.",
+    "Tra cứu kết quả cũng từ chối tài khoản đã ẩn danh."
+  ]
 }

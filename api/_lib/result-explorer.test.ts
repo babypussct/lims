@@ -22,6 +22,8 @@ test('permission is independent from existing operating permissions and denies i
   assert.equal(canViewResults({ ...staffWithRole, permissions: ['result_view'] }, ['sop_view']), false);
   assert.equal(canViewResults(staffWithRole, ['sop_view', 'report_view', 'batch_run']), false);
   assert.equal(canViewResults({ role: 'manager' }, []), true);
+  assert.equal(canViewResults({ role: 'manager', accountAnonymizedAt: '2026-12-08T00:00:00.000Z' }, []), false);
+  assert.equal(canViewResults({ ...staffWithRole, accountAnonymizedAt: '2026-12-08T00:00:00.000Z' }, ['result_view']), false);
   assert.equal(canViewResults({ role: 'manager', protectedAdmin: true }, []), true);
   for (const profile of [{ role: 'viewer' }, { role: 'pending' }, { ...staffWithRole, active: false }, { ...staffWithRole, disabled: true }, { ...staffWithRole, protectedAdmin: true }]) {
     assert.equal(canViewResults(profile, ['result_view']), false);
