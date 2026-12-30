@@ -74,7 +74,7 @@ function resolvedStaffPermissions(profile: RecordData, rolePermissions: string[]
 }
 
 export function canViewResults(profile: RecordData, rolePermissions: string[]): boolean {
-  if (profile['disabled'] === true || profile['active'] === false || profile['isActive'] === false) return false;
+  if (profile['accountAnonymizedAt'] != null || profile['disabled'] === true || profile['active'] === false || profile['isActive'] === false) return false;
   if (profile['role'] === 'manager') return true;
   if (profile['role'] !== 'staff' || profile['protectedAdmin'] === true) return false;
   return resolvedStaffPermissions(profile, rolePermissions).includes('result_view');

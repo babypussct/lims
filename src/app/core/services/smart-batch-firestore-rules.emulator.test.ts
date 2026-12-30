@@ -3990,14 +3990,12 @@ test('shared laboratory data is closed to pending, unprovisioned and anonymized 
   const pendingDb = dbFor(users.pending);
   const anonDb = env.authenticatedContext(anonUid).firestore();
   for (const db of [pendingDb, orphanDb, anonDb]) {
-    for (const path of sharedPaths) {
+    for (const path of [...sharedPaths, checklistPath]) {
       await assertFails(read(db, path));
       await assertFails(list(db, path));
     }
   }
   for (const db of [pendingDb, orphanDb]) {
-    await assertFails(read(db, checklistPath));
-    await assertFails(list(db, checklistPath));
     for (const path of startupPaths) await assertSucceeds(read(db, path));
   }
 
@@ -4016,6 +4014,39 @@ test('shared laboratory data is closed to pending, unprovisioned and anonymized 
   for (const user of [users.viewer, users.standardViewer, users.inventoryViewer, users.customReportOnly]) {
     await assertFails(read(dbFor(user), checklistPath));
     await assertFails(list(dbFor(user), checklistPath));
+  }
+});
+
+test('an anonymized account holds no permission even when its document still carries a role', async () => {
+  const anonymized = { accountAnonymizedAt: '2026-12-08T00:00:00.000Z' };
+  const profiles = [
+    { uid: 'anon-manager', role: 'manager', protectedAdmin: true },
+    { uid: 'anon-lead', role: 'staff', roleId: 'role_qc_lead' },
+    { uid: 'anon-custom', role: 'staff', roleId: '', customPermissions: ['user_manage', 'inventory_view', 'standard_view', 'sop_view'] },
+    { uid: 'anon-viewer', role: 'viewer' },
+  ];
+  const paths = [
+    'inventory/anon-item', 'reference_standards/anon-item', 'sops/anon-item', 'requests/anon-item', 'results_details/anon-item',
+    'standard_requests/anon-item', 'standard_stocktakes/anon-item', 'recipes/anon-item', 'daily_checklists/2026-12-31',
+  ];
+  await env.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await Promise.all(paths.map(path => setDoc(doc(db, `artifacts/${APP_ID}/${path}`), { name: 'seed', status: 'pending', requestedBy: 'someone' })));
+    for (const profile of profiles) {
+      await setDoc(doc(db, `artifacts/${APP_ID}/users/live-${profile.uid}`), { ...profile, uid: `live-${profile.uid}` });
+      await setDoc(doc(db, `artifacts/${APP_ID}/users/${profile.uid}`), { ...profile, ...anonymized });
+    }
+  });
+  for (const profile of profiles) {
+    const db = env.authenticatedContext(profile.uid).firestore();
+    for (const path of paths) await assertFails(getDoc(doc(db, `artifacts/${APP_ID}/${path}`)));
+    await assertFails(setDoc(doc(db, `artifacts/${APP_ID}/config/system`), { maintenance: true }));
+    await assertFails(updateDoc(doc(db, `artifacts/${APP_ID}/users/${users.staffDefault.uid}`), { role: 'viewer' }));
+  }
+  // Same profiles without the marker keep their access, so the marker is what blocks them.
+  for (const path of paths) {
+    await assertSucceeds(getDoc(doc(env.authenticatedContext('live-anon-manager').firestore(), `artifacts/${APP_ID}/${path}`)));
+    await assertSucceeds(getDoc(doc(env.authenticatedContext('live-anon-lead').firestore(), `artifacts/${APP_ID}/${path}`)));
   }
 });
 
