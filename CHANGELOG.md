@@ -2,7 +2,25 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.29-b02
+## Phiên bản hiện tại: v26.12.30-b01
+
+### v26.12.30-b01
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Tài khoản đang chờ duyệt không còn xem được dữ liệu phòng thí nghiệm; chỉ tài khoản đã được duyệt mới xem được.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Theo Dõi Mẫu Ngày chỉ mở dữ liệu cho người có quyền xem SOP, vận hành mẻ hoặc duyệt SOP.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Không có thay đổi trong nhóm này.
 
 ### v26.12.29-b02
 

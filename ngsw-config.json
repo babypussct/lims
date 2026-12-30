@@ -9,14 +9,11 @@
     "!/api/**"
   ],
   "appData": {
-    "version": "v26.12.29-b02",
-    "title": "Phiếu giao nhận mẫu nhanh hơn, đọc chữ PDF scan, kiểm kê chất chuẩn",
+    "version": "v26.12.30-b01",
+    "title": "Siết quyền xem dữ liệu dùng chung",
     "features": [
-      "Phiếu giao nhận mẫu đọc thẳng từ Google Drive, nên duyệt thư mục, mở tệp và tải ZIP không còn tốn lượt đọc Firestore.",
-      "Nhận dạng chữ tiếng Việt trong PDF scan ngay trong trình xem, miễn phí và không gửi tệp ra ngoài; cần đối chiếu mã và số với ảnh.",
-      "Kiểm kê chất chuẩn ngay trong phần mềm: quét mã, nhập lượng thực tế, duyệt chênh lệch và lưu biên bản.",
-      "Duyệt hoặc nhận trả nhiều lọ chuẩn trong một lần.",
-      "Màn Theo dõi QC Spike hiển thị thời gian theo giờ Việt Nam, dạng giờ:phút ngày/tháng/năm."
+      "Tài khoản đang chờ duyệt không còn xem được dữ liệu phòng thí nghiệm; chỉ tài khoản đã được duyệt mới xem được.",
+      "Theo Dõi Mẫu Ngày chỉ mở dữ liệu cho người có quyền xem SOP, vận hành mẻ hoặc duyệt SOP."
     ]
   },
   "assetGroups": [
