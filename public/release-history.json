@@ -1,5 +1,19 @@
 [
   {
+    "version": "v26.12.30-b01",
+    "date": "30/12/2026",
+    "title": "Siết quyền xem dữ liệu dùng chung",
+    "highlights": [
+      "Tài khoản đang chờ duyệt không còn xem được dữ liệu phòng thí nghiệm; chỉ tài khoản đã được duyệt mới xem được."
+    ],
+    "features": [],
+    "improvements": [
+      "Theo Dõi Mẫu Ngày chỉ mở dữ liệu cho người có quyền xem SOP, vận hành mẻ hoặc duyệt SOP."
+    ],
+    "fixes": [],
+    "releaseOrder": 26123000001
+  },
+  {
     "version": "v26.12.29-b02",
     "date": "29/12/2026",
     "title": "Phiếu giao nhận mẫu nhanh hơn, đọc chữ PDF scan, kiểm kê chất chuẩn",

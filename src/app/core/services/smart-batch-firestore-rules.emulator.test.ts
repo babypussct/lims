@@ -1051,7 +1051,7 @@ test('sop_view can read monthly dashboard stats without report_view', async () =
   await assertFails(getDoc(doc(dbFor(users.pending), monthlyStatsPath)));
 });
 
-test('duty schedule is readable by signed-in users but writable only with duty_manage or Manager', async () => {
+test('duty schedule is readable by approved users but writable only with duty_manage or Manager', async () => {
   const dutyDb = dbFor(users.customDutyManage);
   const managerDb = dbFor(users.manager);
   const staffDb = dbFor(users.staffDefault);
@@ -3956,6 +3956,67 @@ test('pending and unapproved users cannot read other user profiles while approve
   await assertFails(updateDoc(doc(anonDb, `artifacts/${APP_ID}/users/${anonUid}`), {
     photoURL: 'https://example.test/restored.png',
   }));
+});
+
+test('shared laboratory data is closed to pending, unprovisioned and anonymized accounts but stays open to approved ones', async () => {
+  const sharedPaths = [
+    'sample_description_master/item', 'system_updates/item', 'duty_staff/item', 'duty_schedules/2026-12-30',
+    'duty_ai_profiles/item/reviews/item', 'target_groups/item', 'master_targets/item', 'master_analytes/item',
+    'matrix_types/item', 'master_devices/item'
+  ];
+  const checklistPath = 'daily_checklists/2026-12-30';
+  // The app reads these before an account is approved.
+  const startupPaths = ['config/system', 'config/_metadata', 'system/metadata', 'roles_config/role_staff_default'];
+  const anonUid = 'anonymized-shared-reader';
+  const batchOnly = { uid: 'batch-only', role: 'staff', roleId: 'role_batch_only' };
+  const approveOnly = { uid: 'approve-only', role: 'staff', roleId: 'role_approve_only' };
+  await env.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await Promise.all([...sharedPaths, checklistPath, ...startupPaths].map(path =>
+      setDoc(doc(db, `artifacts/${APP_ID}/${path}`), { name: 'seed', permissions: ['standard_view'] })));
+    await setDoc(doc(db, `artifacts/${APP_ID}/users/${anonUid}`), {
+      role: 'staff', roleId: 'role_lab_technician', accountAnonymizedAt: '2026-12-08T00:00:00.000Z'
+    });
+    await setDoc(doc(db, `artifacts/${APP_ID}/roles_config/role_batch_only`), { permissions: ['batch_run'] });
+    await setDoc(doc(db, `artifacts/${APP_ID}/roles_config/role_approve_only`), { permissions: ['sop_approve'] });
+    await setDoc(doc(db, `artifacts/${APP_ID}/users/${batchOnly.uid}`), batchOnly);
+    await setDoc(doc(db, `artifacts/${APP_ID}/users/${approveOnly.uid}`), approveOnly);
+  });
+  const read = (db: ReturnType<typeof dbFor>, path: string) => getDoc(doc(db, `artifacts/${APP_ID}/${path}`));
+  const list = (db: ReturnType<typeof dbFor>, path: string) =>
+    getDocs(collection(db, `artifacts/${APP_ID}/${path.slice(0, path.lastIndexOf('/'))}`));
+
+  const orphanDb = env.authenticatedContext('orphan-shared-reader').firestore();
+  const pendingDb = dbFor(users.pending);
+  const anonDb = env.authenticatedContext(anonUid).firestore();
+  for (const db of [pendingDb, orphanDb, anonDb]) {
+    for (const path of sharedPaths) {
+      await assertFails(read(db, path));
+      await assertFails(list(db, path));
+    }
+  }
+  for (const db of [pendingDb, orphanDb]) {
+    await assertFails(read(db, checklistPath));
+    await assertFails(list(db, checklistPath));
+    for (const path of startupPaths) await assertSucceeds(read(db, path));
+  }
+
+  for (const user of [users.viewer, users.standardViewer, users.batchA, users.manager]) {
+    for (const path of sharedPaths) {
+      await assertSucceeds(read(dbFor(user), path));
+      await assertSucceeds(list(dbFor(user), path));
+    }
+  }
+
+  // The checklist follows its screen and the batch/approval transactions, not mere approval of the account.
+  for (const user of [users.batchA, users.approver, users.manager]) await assertSucceeds(read(dbFor(user), checklistPath));
+  for (const uid of [batchOnly.uid, approveOnly.uid]) {
+    await assertSucceeds(read(env.authenticatedContext(uid).firestore(), checklistPath));
+  }
+  for (const user of [users.viewer, users.standardViewer, users.inventoryViewer, users.customReportOnly]) {
+    await assertFails(read(dbFor(user), checklistPath));
+    await assertFails(list(dbFor(user), checklistPath));
+  }
 });
 
 test('staff with assigned roleId cannot read requests via stale profile.permissions when role drops sop_view, becomes empty, or is deleted', async () => {

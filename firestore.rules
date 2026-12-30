@@ -233,12 +233,23 @@ service cloud.firestore {
         ['manager', 'staff', 'viewer'].hasAny([getUserProfile(appId).get('role', 'pending')]);
     }
 
+    // Startup-only boundary: a pending account, or one whose profile is not
+    // created yet, still passes. Use it for configuration the app needs before
+    // approval and for a person's own records, never for laboratory data.
     function isSignedInForApp(appId) {
       return isSignedIn() && (!userExists(appId) || getUserProfile(appId).get('accountAnonymizedAt', null) == null);
     }
 
     function canUseSopWorkspace(appId) {
       return isActiveUser(appId) && hasPermission(appId, 'sop_view');
+    }
+
+    // Checklist rows carry sample codes and SOP names. Besides the checklist
+    // screen (sop_view), batch and approval transactions read the day document
+    // before updating it, so those operators need the same read.
+    function canReadDailyChecklist(appId) {
+      return isActiveUser(appId) &&
+        (hasPermission(appId, 'sop_view') || hasPermission(appId, 'batch_run') || hasPermission(appId, 'sop_approve'));
     }
 
     function canEditResults(appId) {
@@ -1632,11 +1643,11 @@ service cloud.firestore {
       );
     }
     match /artifacts/{appId}/sample_description_master/{itemId} {
-      allow read: if isSignedInForApp(appId);
+      allow read: if isApprovedUser(appId);
       allow write: if isManager(appId) || hasPermission(appId, 'master_data_manage') || hasPermission(appId, 'sop_edit');
     }
     match /artifacts/{appId}/system_updates/{docId} {
-      allow read: if isSignedInForApp(appId);
+      allow read: if isApprovedUser(appId);
       allow write: if isManager(appId) || hasPermission(appId, 'system_manage');
     }
     match /artifacts/{appId}/stats/{docId} {
@@ -2886,7 +2897,7 @@ service cloud.firestore {
       allow delete: if false;
     }
     match /artifacts/{appId}/daily_checklists/{analysisDate} {
-      allow read: if isSignedInForApp(appId);
+      allow read: if canReadDailyChecklist(appId);
       allow create: if isManager(appId) ||
         hasPermission(appId, 'batch_run') ||
         validSopReassignmentDailyChecklistCreate(appId, analysisDate) || validSopSplitChecklistCreate(appId, analysisDate);
@@ -2896,21 +2907,21 @@ service cloud.firestore {
       allow delete: if isManager(appId) || hasPermission(appId, 'batch_run');
     }
     match /artifacts/{appId}/duty_staff/{staffId} {
-      allow read: if isSignedInForApp(appId);
+      allow read: if isApprovedUser(appId);
       allow create: if canManageDutySchedule(appId) && validDutyStaffCreate(appId);
       allow update: if canManageDutySchedule(appId) && validDutyStaffUpdate(appId);
       allow delete: if false;
     }
     match /artifacts/{appId}/duty_schedules/{scheduleDate} {
-      allow read: if isSignedInForApp(appId);
+      allow read: if isApprovedUser(appId);
       allow create: if canManageDutySchedule(appId) && validDutyScheduleCreate(scheduleDate);
       allow update: if canManageDutySchedule(appId) && validDutyScheduleUpdate(scheduleDate);
       allow delete: if false;
     }
-    // Append-only AI reviews: every signed-in person sees published records;
+    // Append-only AI reviews: every approved account sees published records;
     // only duty managers can publish new versions for an existing staff member.
     match /artifacts/{appId}/duty_ai_profiles/{staffId}/reviews/{reviewId} {
-      allow read: if isSignedInForApp(appId);
+      allow read: if isApprovedUser(appId);
       allow create: if canManageDutySchedule(appId) && validDutyAiReviewCreate(appId, staffId);
       allow update, delete: if false;
     }
@@ -3138,23 +3149,23 @@ service cloud.firestore {
 
     // Thu vien Target Master
     match /artifacts/{appId}/target_groups/{tgId} {
-      allow read: if isSignedInForApp(appId);
+      allow read: if isApprovedUser(appId);
       allow write: if isManager(appId) || hasPermission(appId, 'master_data_manage') || hasPermission(appId, 'sop_edit');
     }
     match /artifacts/{appId}/master_targets/{docId} {
-      allow read: if isSignedInForApp(appId);
+      allow read: if isApprovedUser(appId);
       allow write: if isManager(appId) || hasPermission(appId, 'master_data_manage');
     }
     match /artifacts/{appId}/master_analytes/{docId} {
-      allow read: if isSignedInForApp(appId);
+      allow read: if isApprovedUser(appId);
       allow write: if isManager(appId) || hasPermission(appId, 'master_data_manage');
     }
     match /artifacts/{appId}/matrix_types/{docId} {
-      allow read: if isSignedInForApp(appId);
+      allow read: if isApprovedUser(appId);
       allow write: if isManager(appId) || hasPermission(appId, 'master_data_manage');
     }
     match /artifacts/{appId}/master_devices/{docId} {
-      allow read: if isSignedInForApp(appId);
+      allow read: if isApprovedUser(appId);
       allow write: if isManager(appId) || hasPermission(appId, 'master_data_manage');
     }
 
