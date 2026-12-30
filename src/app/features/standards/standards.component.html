@@ -6,6 +6,7 @@
           [selectedCount]="selectedIds().size"
           [isProcessing]="isProcessing() || isParsingImport()"
           [canEditStandards]="auth.canEditStandards()"
+          [canImportStandards]="auth.hasPermission('system_manage')"
           [canStocktake]="auth.canAssignStandards()"
           (openStocktake)="openStocktake()"
           (deleteSelected)="deleteSelected()"

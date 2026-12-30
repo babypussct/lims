@@ -18,6 +18,7 @@ Lịch sử phiên bản đầy đủ được hiển thị tại mục [/change
 #### ⚡ Cải Tiến & Tối Ưu
 
 - Quyền của tài khoản Chỉ chất chuẩn có trần cố định: lỡ cấp nhầm quyền khác cũng không có tác dụng.
+- Mục Nhập danh mục chuẩn từ tệp chỉ hiện với quản trị viên, đúng với quyền đang áp dụng; nhân viên khác bấm vào trước đây chỉ nhận báo lỗi.
 - Quyền và cách làm việc của nhân viên hiện tại không thay đổi.
 
 #### 🐛 Sửa Lỗi Hệ Thống
