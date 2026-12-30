@@ -43,10 +43,8 @@ test('Firestore Rules action/audience classification stays in lockstep with the 
     );
 
     const clause = new RegExp(
-      `${helper}\\(action\\)[\\s\\S]{0,160}` +
-      `module == '${module}'[\\s\\S]{0,120}` +
-      `audience == '${audience}'[\\s\\S]{0,120}` +
-      `auditClass == '${auditClass}'`
+      `module == '${module}' && audience == '${audience}' && auditClass == '${auditClass}' &&\\s+` +
+      `${helper}\\(action\\)`
     );
     assert.match(rules, clause, `${helper} must enforce the registry module/audience/auditClass tuple`);
   }

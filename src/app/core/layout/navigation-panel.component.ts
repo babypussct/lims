@@ -180,6 +180,7 @@ export class NavigationPanelComponent {
   private readonly accessContext = computed<NavigationAccessContext>(() => ({
     isAdmin: this.state.isAdmin(),
     isStandardAuditMode: this.auth.isStandardAuditMode(),
+    isStandardsAccount: this.auth.isStandardsAccount(),
     hasPermission: (permission: string) => this.auth.hasPermission(permission)
   }));
 
@@ -193,7 +194,7 @@ export class NavigationPanelComponent {
           ...item,
           isLocked: !canAccessNavigationTarget(item.access, item.denyStandardAuditMode, context)
         }))
-        .filter(item => !item.isLocked || this.state.showLockedFeatures())
+        .filter(item => !item.isLocked || (this.state.showLockedFeatures() && !context.isStandardsAccount))
     })).filter(group => group.items.length > 0);
   });
 

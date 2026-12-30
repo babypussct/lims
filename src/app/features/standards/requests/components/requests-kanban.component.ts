@@ -245,7 +245,7 @@ import { isStandardExpired } from '../../../../shared/utils/standard-fefo';
 
         <!-- Actions -->
         <div class="flex flex-wrap items-center justify-end gap-1 mt-1 pt-2 border-t border-slate-100 dark:border-slate-800/50">
-          @if(req.status === 'PENDING_APPROVAL' && canApproveRequest(req)) {
+          @if(req.status === 'PENDING_APPROVAL' && canHandOverRequest(req)) {
               <button (click)="actionApprove.emit(req)" class="h-10 w-10 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition shadow-sm active:scale-95 flex items-center justify-center sm:h-8 sm:w-8" title="Duyệt & Giao" aria-label="Duyệt và giao yêu cầu"><i class="fa-solid fa-check text-xs"></i></button>
               <button (click)="actionReject.emit(req)" class="h-10 w-10 bg-rose-100 text-rose-600 rounded-lg hover:bg-rose-200 transition active:scale-95 flex items-center justify-center sm:h-8 sm:w-8" title="Từ chối" aria-label="Từ chối yêu cầu"><i class="fa-solid fa-xmark text-xs"></i></button>
           }
@@ -282,6 +282,10 @@ export class RequestsKanbanComponent {
 
   canApproveRequest(req: StandardRequest): boolean {
     return this.auth.canAssignStandards();
+  }
+
+  canHandOverRequest(req: StandardRequest): boolean {
+    return this.auth.canHandOverStandardTo(req.requestedBy);
   }
 
   canDeleteRequest(req: StandardRequest): boolean {

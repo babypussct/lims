@@ -62,7 +62,7 @@ import { isStandardExpired } from '../../../../shared/utils/standard-fefo';
                     <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                         <span class="text-[11px] font-semibold text-slate-400">{{req.requestDate | date:'dd/MM/yyyy HH:mm'}}</span>
                         <div class="flex flex-wrap items-center gap-1.5 ml-auto">
-                            @if(req.status === 'PENDING_APPROVAL' && canApproveRequest(req)) {
+                            @if(req.status === 'PENDING_APPROVAL' && canHandOverRequest(req)) {
                                 <button type="button" (click)="actionApprove.emit(req)" class="min-h-[40px] px-3 bg-emerald-600 text-white rounded-xl text-xs font-bold flex items-center gap-1.5" title="Duyệt & Giao"><i class="fa-solid fa-check"></i> Duyệt</button>
                                 <button type="button" (click)="actionReject.emit(req)" class="w-10 h-10 bg-rose-100 text-rose-600 rounded-xl flex items-center justify-center" aria-label="Từ chối" title="Từ chối"><i class="fa-solid fa-xmark"></i></button>
                             }
@@ -222,7 +222,7 @@ import { isStandardExpired } from '../../../../shared/utils/standard-fefo';
                             <td class="px-6 py-5 text-center">
                                 <!-- Quick Actions -->
                                 <div class="flex items-center justify-center gap-1">
-                                    @if(req.status === 'PENDING_APPROVAL' && canApproveRequest(req)) {
+                                    @if(req.status === 'PENDING_APPROVAL' && canHandOverRequest(req)) {
                                         <button (click)="actionApprove.emit(req)" 
                                                 class="p-2 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition shadow-lg shadow-emerald-500/20 active:scale-90" 
                                                 title="Duyệt & Giao"><i class="fa-solid fa-check"></i></button>
@@ -306,6 +306,10 @@ export class RequestsTableComponent {
 
   canApproveRequest(req: StandardRequest): boolean {
     return this.auth.canAssignStandards();
+  }
+
+  canHandOverRequest(req: StandardRequest): boolean {
+    return this.auth.canHandOverStandardTo(req.requestedBy);
   }
 
   canDeleteRequest(req: StandardRequest): boolean {

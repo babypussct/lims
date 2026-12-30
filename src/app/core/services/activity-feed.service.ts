@@ -104,7 +104,7 @@ export class ActivityFeedService {
   private reconcileScope(
     enabled: boolean,
     uid: string | undefined,
-    role: 'manager' | 'staff' | 'viewer' | 'pending' | undefined,
+    role: 'manager' | 'staff' | 'viewer' | 'pending' | 'standards' | undefined,
     permissions: readonly string[]
   ): void {
     const { audiences, scopeKey: nextScope } = resolveActivityFeedScope(enabled, uid, role, permissions);

@@ -139,7 +139,7 @@ import { readStandardText } from '../standard-detail.utils';
                                  @if(canAssign(std)) {
                                      @if(std.has_pending_request) {
                                          <button disabled aria-label="Đang có người yêu cầu mượn" class="w-9 h-9 flex items-center justify-center rounded-lg bg-orange-100 dark:bg-orange-900/30 text-orange-400 dark:text-orange-500 cursor-not-allowed border border-orange-200 dark:border-orange-800/50" title="Đang có người yêu cầu mượn"><i class="fa-solid fa-hourglass-half text-xs" aria-hidden="true"></i></button>
-                                     } @else if(canAssignStandards()) {
+                                     } @else if(canHandOverStandards()) {
                                          <button (click)="openAssignModal.emit({std: std, isAssign: true})" aria-label="Gán chuẩn cho mượn" class="w-9 h-9 flex items-center justify-center rounded-lg bg-emerald-600 dark:bg-emerald-500 text-white hover:bg-emerald-700 dark:hover:bg-emerald-600 shadow-md shadow-emerald-200 dark:shadow-none transition active:scale-95" title="Gán cho mượn"><i class="fa-solid fa-hand-holding-hand text-xs" aria-hidden="true"></i></button>
                                       } @else if(canRequestStandards()) {
                                          <button (click)="openAssignModal.emit({std: std, isAssign: false})" aria-label="Mượn chuẩn này" class="w-9 h-9 flex items-center justify-center rounded-lg bg-fuchsia-600 dark:bg-fuchsia-500 text-white hover:bg-fuchsia-700 dark:hover:bg-fuchsia-600 shadow-md shadow-fuchsia-200 dark:shadow-none transition active:scale-95" title="Mượn chuẩn này"><i class="fa-solid fa-hand-holding-hand text-xs" aria-hidden="true"></i></button>
@@ -160,7 +160,7 @@ import { readStandardText } from '../standard-detail.utils';
                              <div class="flex gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 transition-opacity duration-200">
                                  <button (click)="viewHistory.emit(std)" aria-label="Xem lịch sử chuẩn" class="w-9 h-9 flex items-center justify-center rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 transition border border-slate-200 dark:border-slate-700" title="Lịch sử"><i class="fa-solid fa-clock-rotate-left text-xs" aria-hidden="true"></i></button>
                                  @if(canEditStandards() || state.showLockedFeatures()) { <button [appLockPermission]="'standard_edit'" (click)="openEditModal.emit(std)" aria-label="Sửa chuẩn" class="w-9 h-9 flex items-center justify-center rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/30 transition" title="Sửa"><i class="fa-solid fa-pen text-xs" aria-hidden="true"></i></button> }
-                                 @if(canEditStandards() || state.showLockedFeatures()) { <button [appLockPermission]="'standard_edit'" (click)="openBackfillModal.emit(std)" aria-label="Nhập bù nhật ký sử dụng" class="w-9 h-9 flex items-center justify-center rounded-lg bg-fuchsia-50 dark:bg-fuchsia-900/30 border border-fuchsia-200 dark:border-fuchsia-800/50 text-fuchsia-600 dark:text-fuchsia-400 hover:bg-fuchsia-100 dark:hover:bg-fuchsia-900/50 transition" title="Nhập bù nhật ký sử dụng"><i class="fa-solid fa-pen-to-square text-xs" aria-hidden="true"></i></button> }
+                                 @if(canBackfill() && (canEditStandards() || state.showLockedFeatures())) { <button [appLockPermission]="'standard_edit'" (click)="openBackfillModal.emit(std)" aria-label="Nhập bù nhật ký sử dụng" class="w-9 h-9 flex items-center justify-center rounded-lg bg-fuchsia-50 dark:bg-fuchsia-900/30 border border-fuchsia-200 dark:border-fuchsia-800/50 text-fuchsia-600 dark:text-fuchsia-400 hover:bg-fuchsia-100 dark:hover:bg-fuchsia-900/50 transition" title="Nhập bù nhật ký sử dụng"><i class="fa-solid fa-pen-to-square text-xs" aria-hidden="true"></i></button> }
                              </div>
                           </div>
                        </td>
@@ -183,6 +183,9 @@ export class StandardsListViewComponent {
   quickUploadStdId = input<string>('');
   canEditStandards = input<boolean>(true);
   canAssignStandards = input<boolean>(false);
+  /** Direct hand-over; narrower than canAssignStandards for a standards-only account. */
+  canHandOverStandards = input<boolean>(false);
+  canBackfill = input<boolean>(true);
   canRequestStandards = input<boolean>(false);
   currentUser = input<UserProfile | null>(null);
 

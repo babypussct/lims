@@ -331,7 +331,7 @@ export class StateService implements OnDestroy {
     protectedAdmin: boolean;
   }>>(new Map());
 
-  systemVersion = signal<string>('v26.12.30-b02');
+  systemVersion = signal<string>('v26.12.30-b03');
   maintenanceMode = signal<boolean>(false);
   maintenanceMessage = signal<string>('Hệ thống đang được bảo trì. Vui lòng quay lại sau ít phút.');
   maintenanceScheduledTime = signal<string | null>(null);
@@ -1179,6 +1179,8 @@ export class StateService implements OnDestroy {
 
   ensureUserInfoCacheListener(): void {
     if (this.usersInfoSub || !this.auth.currentUser()) return;
+    // Rules open the directory to a standards-only account only when it hands over or receives standards.
+    if (this.auth.isStandardsAccount() && !this.auth.canAssignStandards()) return;
     const initGeneration = this.initGeneration;
     const isCurrentInit = () => initGeneration === this.initGeneration;
     const usersPath = `artifacts/${this.fb.APP_ID}/users`;

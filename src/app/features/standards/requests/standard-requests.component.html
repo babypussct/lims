@@ -8,7 +8,7 @@
              <app-button variant="secondary" size="sm" (click)="openExportModal()">
                 <i class="fa-solid fa-file-excel text-emerald-500"></i> Xuất Excel
              </app-button>
-             @if(canOperateStandards() && statusCounts().PENDING_APPROVAL > 1) {
+             @if(canHandOverStandards() && statusCounts().PENDING_APPROVAL > 1) {
                 <app-button variant="secondary" size="sm" (click)="openBulkModal('approve')">
                    <i class="fa-solid fa-check-double text-emerald-500" aria-hidden="true"></i> Duyệt nhiều lọ ({{statusCounts().PENDING_APPROVAL}})
                 </app-button>

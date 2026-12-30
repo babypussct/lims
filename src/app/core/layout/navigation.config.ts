@@ -1,4 +1,5 @@
 import { PERMISSIONS } from '../auth/permission-catalog';
+import { isStandardsAccountUrl } from '../auth/standards-account-routes';
 
 export type NavigationAccess = string | readonly string[] | 'role:manager';
 
@@ -8,6 +9,8 @@ export const STANDARD_AUDIT_RESTRICTED_ROUTES = ['standard-requests', 'standard-
 export interface NavigationAccessContext {
   isAdmin: boolean;
   isStandardAuditMode: boolean;
+  /** Standards-only account: a target without a permission requirement is closed, not open. */
+  isStandardsAccount?: boolean;
   hasPermission: (permission: string) => boolean;
 }
 
@@ -134,7 +137,7 @@ export function canAccessNavigationTarget(
 ): boolean {
   if (context.isAdmin) return true;
   if (denyStandardAuditMode && context.isStandardAuditMode) return false;
-  if (!access) return true;
+  if (!access) return !context.isStandardsAccount;
   if (access === 'role:manager') return context.isAdmin;
   if (typeof access !== 'string') {
     return access.some(permission => context.hasPermission(permission));
@@ -148,6 +151,7 @@ export function canAccessRouteSegment(
 ): boolean {
   const segment = pathOrSegment.replace(/^\//, '').split(/[/?#]/)[0];
   const denyStandardAuditMode = STANDARD_AUDIT_RESTRICTED_ROUTES.some(route => route === segment);
+  if (context.isStandardsAccount && !ROUTE_ACCESS[segment]) return isStandardsAccountUrl(pathOrSegment);
   return canAccessNavigationTarget(ROUTE_ACCESS[segment], denyStandardAuditMode, context);
 }
 

@@ -95,6 +95,7 @@ export class StandardRequestsComponent implements OnDestroy {
   activeModal = signal<ActionModalMode>(null);
   isForceReturn = signal(false);
   canOperateStandards = computed(() => this.auth.canAssignStandards());
+  canHandOverStandards = computed(() => this.auth.canHandOverStandards());
   bulkMode = signal<BulkRequestMode | null>(null);
 
   /** Every request in the list, independent of the search box and status tab. */

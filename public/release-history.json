@@ -1,5 +1,23 @@
 [
   {
+    "version": "v26.12.30-b03",
+    "date": "30/12/2026",
+    "title": "Tài khoản chỉ dùng chất chuẩn",
+    "highlights": [
+      "Quản trị viên có thể cấp tài khoản Chỉ chất chuẩn: vào thẳng Chất Chuẩn Đối Chiếu và không xem được kho hóa chất, SOP, mẻ phân tích, kết quả hay lịch trực."
+    ],
+    "features": [
+      "Vai trò mới Chỉ chất chuẩn có bốn mức: Tra cứu, Người dùng, Thủ kho và Người duyệt.",
+      "Người duyệt loại này không tự duyệt hoặc tự gán chuẩn cho mình; Thủ kho nhận trả và đếm kiểm kê nhưng không duyệt, không giao chuẩn."
+    ],
+    "improvements": [
+      "Quyền của tài khoản Chỉ chất chuẩn có trần cố định: lỡ cấp nhầm quyền khác cũng không có tác dụng.",
+      "Quyền và cách làm việc của nhân viên hiện tại không thay đổi."
+    ],
+    "fixes": [],
+    "releaseOrder": 26123000003
+  },
+  {
     "version": "v26.12.30-b02",
     "date": "30/12/2026",
     "title": "Khóa hẳn quyền của tài khoản đã xóa",

@@ -12,6 +12,7 @@ import {
   userHasAnyPermission,
   validateCanonicalDispatchEvent
 } from './activity-notification-dispatch.js';
+import { approvedDriveProfile, canConnectDrive } from './drive-access.js';
 
 test('dispatch validation fails closed for unknown policy or forged classification', () => {
   const base = {
@@ -66,4 +67,26 @@ test('actor suppression and policy lookup are deterministic', () => {
   assert.equal(getActivityDispatchContract('SAVE_RESULT_DRAFT'), null);
   assert.equal(canonicalDispatchActionUrl('PUBLISH_RESULT_REPORT', { requestId: 'REQ/1' }), '/results/REQ%2F1');
   assert.equal(canonicalDispatchActionUrl('APPROVE_REQUEST', { requestId: 'REQ/1' }), '/requests');
+});
+
+test('a standards-only account holds only what its own list grants inside the standards ceiling', () => {
+  const profile = { role: 'standards', roleId: 'role_qc_lead', permissions: ['standard_edit'], customPermissions: ['standard_view', 'inventory_edit', 'user_manage'] };
+  assert.equal(userHasAnyPermission(profile, [], ['standard_view']), true);
+  for (const permission of ['standard_edit', 'standard_approve', 'inventory_edit', 'user_manage']) {
+    assert.equal(userHasAnyPermission(profile, ['standard_approve'], [permission]), false, permission);
+  }
+  const systemContract = getActivityDispatchContract('POST_SYSTEM_UPDATE');
+  assert.ok(systemContract);
+  assert.equal(actorMayDispatchContract({ role: 'standards', customPermissions: ['system_manage'] }, [], systemContract), false);
+});
+
+test('Google Drive: only a storekeeper account may connect to upload a certificate, never download through LIMS', () => {
+  const keeper = { role: 'standards', customPermissions: ['standard_view', 'standard_edit'] };
+  assert.equal(canConnectDrive(keeper), true);
+  assert.equal(approvedDriveProfile(keeper), false);
+  assert.equal(canConnectDrive({ ...keeper, accountAnonymizedAt: '2026-12-08T00:00:00.000Z' }), false);
+  assert.equal(canConnectDrive({ role: 'standards', customPermissions: ['standard_view', 'standard_approve'] }), false);
+  assert.equal(canConnectDrive({ role: 'pending', customPermissions: ['standard_edit'] }), false);
+  assert.equal(canConnectDrive(undefined), false);
+  assert.equal(canConnectDrive({ role: 'staff' }), approvedDriveProfile({ role: 'staff' }));
 });

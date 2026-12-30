@@ -68,6 +68,8 @@ async function createDetailHarness(permissions: string[] = [], audit = false, br
       currentUser: user, isStandardAuditMode: auditMode, hasPermission,
       canEditStandards: () => hasPermission('standard_edit'),
       canAssignStandards: () => hasPermission('standard_edit') || hasPermission('standard_approve'),
+      canHandOverStandards: () => hasPermission('standard_edit') || hasPermission('standard_approve'),
+      canHandOverStandardTo: () => true,
       canDeleteStandardLogs: () => hasPermission('standard_delete'),
     } },
     { provide: firebase.FirebaseService, useValue: { getAllUsers: async () => [] } },

@@ -303,7 +303,7 @@ export class StandardUsageService {
     actorUserName: string
   ): Promise<void> {
     const currentUser = this.auth.currentUser();
-    if (!currentUser || !this.auth.canEditStandards()) {
+    if (!currentUser || !this.auth.canEditStandards() || this.auth.isStandardsAccount()) {
       throw new Error('Bạn không có quyền nhập bù nhật ký sử dụng chuẩn.');
     }
     const stdRef = doc(this.fb.db, `artifacts/${this.fb.APP_ID}/reference_standards/${stdId}`);

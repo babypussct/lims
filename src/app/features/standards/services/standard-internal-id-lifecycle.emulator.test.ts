@@ -50,6 +50,7 @@ const SEED_TIME = Timestamp.fromMillis(1_700_000_000_000);
 
 const manager = { uid: 'manager', email: 'manager@example.test', displayName: 'Manager', role: 'manager', roleId: 'role_manager' };
 const technician = { uid: 'tech', email: 'tech@example.test', displayName: 'Technician', role: 'staff', roleId: 'role_lab_technician' };
+const keeper = { uid: 'keeper', email: 'keeper@example.test', displayName: 'Keeper', role: 'standards', roleId: '' };
 
 type Data = Record<string, any>;
 type Snapshot = Record<string, Data>;
@@ -67,6 +68,7 @@ beforeEach(async () => {
   await env.clearFirestore();
   await seed({
     [`users/${manager.uid}`]: { ...manager, permissions: [], customPermissions: [] },
+    [`users/${keeper.uid}`]: { ...keeper, permissions: [], customPermissions: ['standard_view', 'standard_request', 'standard_edit', 'standard_log_view'] },
     [`users/${technician.uid}`]: { ...technician, permissions: [], customPermissions: [] },
   });
 });
@@ -108,6 +110,7 @@ async function dump(collections: readonly string[] = BUSINESS_COLLECTIONS): Prom
 function servicesFor(user: typeof manager) {
   const db = env.authenticatedContext(user.uid, { email: user.email }).firestore();
   const isManager = user.role === 'manager';
+  const canEdit = isManager || user.uid === keeper.uid;
   const notifications = {
     publishActivityProjection: async () => {},
     dispatchActivityProjectionIfEnabled: async () => {},
@@ -115,8 +118,10 @@ function servicesFor(user: typeof manager) {
   };
   const auth = {
     currentUser: () => user,
-    canEditStandards: () => isManager,
-    canAssignStandards: () => isManager,
+    canEditStandards: () => canEdit,
+    canAssignStandards: () => canEdit,
+    canHandOverStandards: () => isManager,
+    canHandOverStandardTo: () => isManager,
     hasPermission: () => true,
     getRequestScope: () => user.uid,
     getDeltaCacheScope: () => user.uid,
@@ -228,6 +233,14 @@ test('add, release and reuse move one code between two independent physical reco
     history.map(event => [event.type, event.standardId, event.assignmentSequence]),
     [['ASSIGNED', 'lot-old', 1], ['RELEASED', 'lot-old', 1], ['ASSIGNED', 'lot-new', 2]],
   );
+});
+
+test('a standards-only storekeeper adds and releases a standard with the whole code history', async () => {
+  const { crud, registry } = servicesFor(keeper);
+  await crud.addStandard(standard('kept', 'AA05'));
+  await crud.releaseInternalId('kept', 'Hết lọ');
+  assert.equal((await dump())['reference_standards/kept']['lifecycle_status'], 'RELEASED');
+  assert.deepEqual((await registry.listCodeEvents({ internalId: 'AA05' })).map(event => event.type), ['RELEASED', 'ASSIGNED']);
 });
 
 test('a code held by a valid lot cannot be added again and the rejected add leaves no trace', async () => {

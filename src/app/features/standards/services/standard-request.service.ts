@@ -300,8 +300,11 @@ export class StandardRequestService {
   async createRequest(request: StandardRequest, isAssign = false): Promise<void> {
     const currentUser = this.auth.currentUser();
     if (!currentUser) throw new Error('Phiên đăng nhập không còn hợp lệ.');
-    if (isAssign && !this.auth.canAssignStandards()) {
+    if (isAssign && !this.auth.canHandOverStandards()) {
       throw new Error('Bạn không có quyền gán chuẩn trực tiếp.');
+    }
+    if (isAssign && !this.auth.canHandOverStandardTo(request.requestedBy)) {
+      throw new Error('Bạn không thể tự gán chuẩn cho mình. Hãy nhờ người duyệt khác.');
     }
     if (!isAssign && !this.auth.hasPermission('standard_request')) {
       throw new Error('Bạn không có quyền đăng ký mượn chuẩn.');
@@ -488,7 +491,7 @@ export class StandardRequestService {
       const isOwner = freshRequest.requestedBy === currentUser.uid;
       const isApprover = this.auth.canAssignStandards();
       if (!isOwner && !isApprover) throw new Error('Bạn không có quyền cập nhật yêu cầu này.');
-      if (status === 'REJECTED' && !isApprover) throw new Error('Chỉ người duyệt mới có thể từ chối yêu cầu.');
+      if (status === 'REJECTED' && !this.auth.canHandOverStandards()) throw new Error('Chỉ người duyệt mới có thể từ chối yêu cầu.');
       assertStandardRequestTransition(freshRequest.status, status);
 
       const stdRef = doc(this.fb.db, `artifacts/${this.fb.APP_ID}/reference_standards/${freshRequest.standardId}`);
@@ -596,7 +599,7 @@ export class StandardRequestService {
     requestUpdates: Partial<Pick<StandardRequest, 'purpose' | 'expectedAmount'>> = {}
   ): Promise<void> {
     const currentUser = this.auth.currentUser();
-    if (!currentUser || !this.auth.canAssignStandards()) {
+    if (!currentUser || !this.auth.canHandOverStandards()) {
       throw new Error('Bạn không có quyền duyệt hoặc cấp chuẩn.');
     }
     const stdRef = doc(this.fb.db, `artifacts/${this.fb.APP_ID}/reference_standards/${standardId}`);
@@ -621,6 +624,9 @@ export class StandardRequestService {
       reqData = reqDoc.data() as StandardRequest;
       if (reqData._isDeleted || reqData.standardId !== standardId || reqData.status !== 'PENDING_APPROVAL') {
         throw new Error('Yêu cầu không còn hợp lệ để cấp chuẩn!');
+      }
+      if (!this.auth.canHandOverStandardTo(reqData.requestedBy)) {
+        throw new Error('Bạn không thể tự duyệt yêu cầu của mình. Hãy nhờ người duyệt khác.');
       }
       const approvedPurpose = requestUpdates.purpose === undefined
         ? reqData.purpose
