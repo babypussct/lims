@@ -9,12 +9,14 @@
     "!/api/**"
   ],
   "appData": {
-    "version": "v26.12.30-b02",
-    "title": "Khóa hẳn quyền của tài khoản đã xóa",
+    "version": "v26.12.30-b03",
+    "title": "Tài khoản chỉ dùng chất chuẩn",
     "features": [
-      "Tài khoản đã xóa và ẩn danh không còn quyền nào trong LIMS, kể cả khi hồ sơ cũ vẫn còn ghi vai trò.",
-      "Theo Dõi Mẫu Ngày, kho hóa chất, chất chuẩn, SOP, yêu cầu và kết quả đều từ chối tài khoản đã ẩn danh.",
-      "Tra cứu kết quả cũng từ chối tài khoản đã ẩn danh."
+      "Quản trị viên có thể cấp tài khoản Chỉ chất chuẩn: vào thẳng Chất Chuẩn Đối Chiếu và không xem được kho hóa chất, SOP, mẻ phân tích, kết quả hay lịch trực.",
+      "Vai trò mới Chỉ chất chuẩn có bốn mức: Tra cứu, Người dùng, Thủ kho và Người duyệt.",
+      "Người duyệt loại này không tự duyệt hoặc tự gán chuẩn cho mình; Thủ kho nhận trả và đếm kiểm kê nhưng không duyệt, không giao chuẩn.",
+      "Quyền của tài khoản Chỉ chất chuẩn có trần cố định: lỡ cấp nhầm quyền khác cũng không có tác dụng.",
+      "Mục Nhập danh mục chuẩn từ tệp chỉ hiện với quản trị viên, đúng với quyền đang áp dụng; nhân viên khác bấm vào trước đây chỉ nhận báo lỗi."
     ]
   },
   "assetGroups": [

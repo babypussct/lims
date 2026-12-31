@@ -254,6 +254,7 @@ function checkRouteAccess(path: string, signedIn: boolean) {
       currentUser: () => signedIn ? { uid: 'calculator-user', role: 'staff' } : null,
       isManager: () => false,
       isStandardAuditMode: () => false,
+      isStandardsAccount: () => false,
       hasPermission: () => false,
       getPermissionName: (permission: string) => permission
     } },

@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { FirebaseService } from '../../../core/services/firebase.service';
 import { AuthService, PERMISSIONS, UserProfile, isProtectedAdminProfile } from '../../../core/services/auth.service';
+import { STANDARDS_ACCOUNT_PERMISSIONS, STANDARDS_ACCOUNT_PRESETS, findStandardsAccountPreset, type UserRole } from '../../../core/auth/access-control';
 import { StateService } from '../../../core/services/state.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { getAvatarUrl } from '../../../shared/utils/utils';
@@ -140,6 +141,12 @@ import { PERMISSION_EDITOR_GROUPS } from '../../../core/auth/permission-catalog'
                             class="min-h-[40px] sm:min-h-0 px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shrink-0"
                             [class]="roleFilter() === 'viewer' ? 'bg-slate-700 text-white shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'">
                         <i class="fa-solid fa-eye text-[10px]"></i> Chỉ xem ({{viewerCount()}})
+                    </button>
+
+                    <button (click)="roleFilter.set('standards')" 
+                            class="min-h-[40px] sm:min-h-0 px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shrink-0"
+                            [class]="roleFilter() === 'standards' ? 'bg-teal-600 text-white shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'">
+                        <i class="fa-solid fa-vial-circle-check text-[10px]"></i> Chỉ chất chuẩn ({{standardsCount()}})
                     </button>
                 </div>
             </div>
@@ -287,7 +294,7 @@ import { PERMISSION_EDITOR_GROUPS } from '../../../core/auth/permission-catalog'
                                             Chờ duyệt
                                         </span>
                                     }
-                                    @if (u.customPermissions && u.customPermissions.length > 0) {
+                                    @if (u.role !== 'standards' && u.customPermissions && u.customPermissions.length > 0) {
                                         <span class="px-2 py-0.5 bg-purple-100 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 text-[10px] font-extrabold rounded-md border border-purple-200 dark:border-purple-800/40 shrink-0" 
                                               title="Có {{u.customPermissions.length}} quyền tùy chỉnh riêng">
                                             ⚡ +{{u.customPermissions.length}} quyền riêng
@@ -316,6 +323,7 @@ import { PERMISSION_EDITOR_GROUPS } from '../../../core/auth/permission-catalog'
                                     <option value="manager" [disabled]="!auth.isManager()">Quản lý (toàn quyền)</option>
                                     <option value="staff">Staff (Nhân viên)</option>
                                     <option value="viewer">Viewer (Chỉ xem)</option>
+                                    <option value="standards">Chỉ chất chuẩn</option>
                                     <option value="pending">Pending (Chờ duyệt)</option>
                                 </select>
 
@@ -329,6 +337,20 @@ import { PERMISSION_EDITOR_GROUPS } from '../../../core/auth/permission-catalog'
                                 }
                             </div>
                             
+                            @if (u.role === 'standards') {
+                                <div class="flex flex-col gap-1">
+                                    <label class="text-[10px] font-bold text-slate-400 uppercase tracking-wider" [attr.for]="'standards-preset-' + u.uid">Việc được làm với chất chuẩn:</label>
+                                    <select [id]="'standards-preset-' + u.uid" [ngModel]="findStandardsPreset(u.customPermissions)?.id ?? ''" (ngModelChange)="updateStandardsPreset(u, $event)"
+                                            class="w-full min-h-[42px] sm:min-h-0 text-base md:text-sm border border-teal-300 dark:border-teal-800/80 rounded-xl p-2 font-bold outline-none focus:border-teal-500 bg-teal-50/50 dark:bg-teal-950/20 text-teal-800 dark:text-teal-300 transition cursor-pointer">
+                                        @if (!findStandardsPreset(u.customPermissions)) {
+                                            <option value="" disabled>Chưa chọn</option>
+                                        }
+                                        @for (preset of standardsPresets; track preset.id) {
+                                            <option [value]="preset.id">{{preset.label}}</option>
+                                        }
+                                    </select>
+                                </div>
+                            }
                             @if (u.role === 'staff') {
                                 <div class="flex flex-col gap-1">
                                     <label class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Nhóm vai trò nghiệp vụ:</label>
@@ -352,6 +374,11 @@ import { PERMISSION_EDITOR_GROUPS } from '../../../core/auth/permission-catalog'
                             } @else if (u.role === 'viewer') {
                                 <div class="p-2.5 bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900/40 rounded-xl text-blue-700 dark:text-blue-400 text-xs font-bold flex items-center gap-2">
                                     <i class="fa-solid fa-eye shrink-0 text-blue-500"></i> <span>Tài khoản Viewer chỉ có quyền xem.</span>
+                                </div>
+                            } @else if (u.role === 'standards') {
+                                <div class="p-2.5 bg-teal-50 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-900/40 rounded-xl text-teal-700 dark:text-teal-300 text-xs font-bold flex items-center gap-2">
+                                    <i class="fa-solid fa-vial-circle-check shrink-0 text-teal-500"></i>
+                                    <span>{{ findStandardsPreset(u.customPermissions)?.description ?? 'Hãy chọn việc được làm với chất chuẩn rồi lưu.' }} Không mở được phần khác của LIMS.</span>
                                 </div>
                             } @else if (u.role === 'pending') {
                                 <div class="p-2.5 bg-orange-50 dark:bg-orange-950/30 border border-orange-200 dark:border-orange-900/40 rounded-xl text-orange-700 dark:text-orange-400 text-xs font-bold flex items-center gap-2">
@@ -486,14 +513,18 @@ export class ConfigUsersComponent implements OnInit {
 
   // SELECTION & BATCH ACTIONS SIGNALS
   selectedUids = signal<Set<string>>(new Set());
-  batchRole = signal<'manager' | 'staff' | 'viewer' | 'pending'>('staff');
+  batchRole = signal<UserRole>('staff');
   batchRoleId = signal<string>('role_staff_default');
+
+  readonly standardsPresets = STANDARDS_ACCOUNT_PRESETS;
+  readonly findStandardsPreset = findStandardsAccountPreset;
 
   // COMPUTED STATS & FILTERED USERS
   totalCount = computed(() => this.userList().length);
   pendingCount = computed(() => this.userList().filter(u => u.role === 'pending').length);
   staffCount = computed(() => this.userList().filter(u => u.role === 'staff').length);
   managerCount = computed(() => this.userList().filter(u => u.role === 'manager').length);
+  standardsCount = computed(() => this.userList().filter(u => u.role === 'standards').length);
   viewerCount = computed(() => this.userList().filter(u => u.role === 'viewer').length);
 
   hasActiveFilters = computed(() => {
@@ -703,6 +734,7 @@ export class ConfigUsersComponent implements OnInit {
                       updated.roleId = '';
                   } else if (targetRole === 'staff') {
                       updated.roleId = targetRoleId || 'role_staff_default';
+                      if (u.role === 'standards') updated.customPermissions = [];
                   }
                   return updated;
               }
@@ -747,6 +779,13 @@ export class ConfigUsersComponent implements OnInit {
       }
   }
 
+  updateStandardsPreset(u: UserProfile, presetId: string) {
+      const preset = STANDARDS_ACCOUNT_PRESETS.find(item => item.id === presetId);
+      if (!preset) return;
+      this.userList.update(users => users.map(user =>
+          user.uid === u.uid ? { ...user, customPermissions: [...preset.permissions] } : user));
+  }
+
   updateUserRoleId(u: UserProfile, roleId: string) {
       this.userList.update(currentUsers => 
           currentUsers.map(user => {
@@ -768,7 +807,7 @@ export class ConfigUsersComponent implements OnInit {
   isPermChecked(u: UserProfile, p: string): boolean {
       if (u.role === 'manager') return true;
       if (u.role === 'viewer') return false;
-      if (u.role === 'pending') return false;
+      if (u.role === 'pending' || u.role === 'standards') return false;
       // staff
       const inherited = this.isPermInherited(u, p);
       const custom = u.customPermissions?.includes(p) || false;
@@ -815,7 +854,7 @@ export class ConfigUsersComponent implements OnInit {
       return isProtectedAdminProfile(u);
   }
 
-  updateRole(u: UserProfile, role: 'manager' | 'staff' | 'viewer' | 'pending') { 
+  updateRole(u: UserProfile, role: UserRole) { 
       if (!this.auth.isManager() && (u.role === 'manager' || role === 'manager')) {
           this.toast.show('Chỉ người quản lý mới được cấp hoặc thay đổi vai trò quản lý.', 'error');
           return;
@@ -847,6 +886,11 @@ export class ConfigUsersComponent implements OnInit {
                   } else if (role === 'staff') {
                       updatedUser.roleId = 'role_staff_default';
                       updatedUser.customPermissions = [];
+                  } else if (role === 'standards') {
+                      // Start from the narrowest set; the administrator widens it on purpose.
+                      updatedUser.permissions = [];
+                      updatedUser.customPermissions = [...STANDARDS_ACCOUNT_PRESETS[0].permissions];
+                      updatedUser.roleId = '';
                   }
                   return updatedUser;
               }
@@ -865,6 +909,10 @@ export class ConfigUsersComponent implements OnInit {
 
       if (u.role === 'manager') {
           resolvedPerms = Object.values(PERMISSIONS);
+      } else if (u.role === 'standards') {
+          // Only customPermissions counts for this role, and never above its ceiling.
+          customPermissions = STANDARDS_ACCOUNT_PERMISSIONS.filter(permission => u.customPermissions?.includes(permission));
+          if (!customPermissions.length) throw new Error('Hãy chọn việc được làm với chất chuẩn.');
       } else if (u.role === 'staff') {
           roleId = u.roleId || 'role_staff_default';
           const role = this.rolesList().find(r => r.id === roleId);

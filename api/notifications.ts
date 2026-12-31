@@ -14,6 +14,7 @@ import {
   actorMayDispatchContract,
   canonicalDispatchActionUrl,
   fallbackRolePermissions,
+  isStandardsAccount,
   notificationTitleForType,
   resultStakeholderUids,
   standardCoaRequesterUids,
@@ -49,6 +50,18 @@ const DUTY_NOTIFICATION_TYPES = new Set([
 const USER_INITIATED_ADMIN_EVENTS = new Set([
   'COA_REQUEST', 'BORROW_REQUEST'
 ]);
+
+/** Direct notifications a standards-only account may send or receive through a role group. */
+const STANDARD_NOTIFICATION_TYPES = new Set([
+  'COA_REQUEST', 'BORROW_REQUEST', 'REQUEST_APPROVED', 'REQUEST_REJECTED',
+  'RETURN_OVERDUE', 'STOCK_LOW_ALERT', 'SYSTEM_INFO', 'STANDARD_RETURN_PENDING'
+]);
+
+/** Shared types such as STOCK_LOW_ALERT are also used by the chemical store, so the link decides. */
+function isStandardsNotification(input: { type?: unknown; actionUrl?: unknown }): boolean {
+  return typeof input.type === 'string' && STANDARD_NOTIFICATION_TYPES.has(input.type) &&
+    typeof input.actionUrl === 'string' && /^\/standards?(?:[/?#-]|$)/.test(input.actionUrl);
+}
 
 function chunks<T>(items: T[] | null | undefined, size: number): T[][] {
   if (!items || !items.length) return [];
@@ -278,7 +291,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         recipientUids = await resolvePermissionRecipients(['user_manage', 'system_manage']);
       } else if (dispatchContract.recipientStrategy === 'SYSTEM_ALL_USERS') {
         const { users } = await loadRecipientDirectory();
-        recipientUids = users.docs.map(userDoc => userDoc.id);
+        recipientUids = users.docs.filter(userDoc => !isStandardsAccount(userDoc.data() || {})).map(userDoc => userDoc.id);
       } else if (dispatchContract.recipientStrategy === 'STANDARD_REQUESTER') {
         const requestId = typeof event.requestId === 'string' ? event.requestId.trim() : '';
         if (requestId) {
@@ -326,6 +339,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           : (profile['displayName'] || decoded['name'] || 'Người dùng')
       });
     } else if (action === 'dutySwap') {
+      if (isStandardsAccount(profile)) return res.status(403).json({ error: 'Tài khoản này không dùng lịch trực.' });
       const requestId = typeof body.requestId === 'string' ? body.requestId.trim() : '';
       const swapEvent = typeof body.event === 'string' ? body.event.trim() : '';
       const allowedEvents = new Set([
@@ -441,6 +455,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(400).json({ error: 'Nội dung thông báo vượt quá giới hạn.' });
       }
 
+      if (isStandardsAccount(profile) && !isStandardsNotification(input)) {
+        return res.status(403).json({ error: 'Tài khoản này chỉ gửi được thông báo về chất chuẩn.' });
+      }
       if (recipientUid === 'role:all' && (!isManager || type !== 'SYSTEM_UPDATE')) {
         return res.status(403).json({ error: 'Không có quyền gửi broadcast toàn hệ thống.' });
       }
@@ -480,7 +497,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           const userData = userDoc.data() || {};
           loadedUsersMap.set(userDoc.id, userData);
 
-          if (recipientUid === 'role:all') {
+          if (isStandardsAccount(userData)) {
+            if (recipientUid === 'role:admin' && isStandardsNotification(input)
+                // The storekeeper receives returns, so that notice reaches editors as well.
+                && userHasAnyPermission(userData, [], input.type === 'STANDARD_RETURN_PENDING'
+                  ? ['standard_approve', 'standard_edit'] : ['standard_approve'])) matchingUids.push(userDoc.id);
+          } else if (recipientUid === 'role:all') {
             matchingUids.push(userDoc.id);
           } else {
             const configuredRolePermissions = permissionsByRole.get(userData['roleId'] || 'role_staff_default') || [];

@@ -43,6 +43,7 @@ import { ReloadSafetyService } from './core/services/reload-safety.service';
 import { SwUpdate, VersionReadyEvent } from '@angular/service-worker';
 import { filter } from 'rxjs/operators';
 import { environment } from '../environments/environment';
+import { STANDARDS_ACCOUNT_HOME, isStandardsAccountUrl } from './core/auth/standards-account-routes';
 import { claimServiceWorkerRecoveryReload } from './core/utils/service-worker-recovery';
 
 @Component({
@@ -439,6 +440,14 @@ export class AppComponent implements OnDestroy {
       } else {
         this.idleService.stopWatching();
         this.notificationService.stopListener();
+      }
+    });
+
+    // Route guards run before the profile arrives on a cold start and never re-run
+    // when a role changes, so check the open page again once the account is known.
+    effect(() => {
+      if (this.auth.isAuthReady() && this.auth.isStandardsAccount() && !isStandardsAccountUrl(this.currentUrl())) {
+        void this.router.navigateByUrl(STANDARDS_ACCOUNT_HOME);
       }
     });
 

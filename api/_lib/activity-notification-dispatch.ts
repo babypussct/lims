@@ -152,12 +152,25 @@ export function effectivePermissions(
   return new Set([...direct, ...custom].filter((item): item is string => typeof item === 'string'));
 }
 
+/** Mirrors STANDARDS_ACCOUNT_PERMISSIONS in the client and evaluateUserPermission in firestore.rules. */
+const STANDARDS_ACCOUNT_PERMISSIONS: readonly string[] = [
+  'standard_view', 'standard_request', 'standard_edit', 'standard_approve', 'standard_log_view'
+];
+
+export function isStandardsAccount(userData: Record<string, unknown>): boolean {
+  return userData['role'] === 'standards';
+}
+
 export function userHasAnyPermission(
   userData: Record<string, unknown>,
   rolePermissions: readonly string[],
   required: readonly string[]
 ): boolean {
   if (userData['role'] === 'manager') return true;
+  if (isStandardsAccount(userData)) {
+    const custom = Array.isArray(userData['customPermissions']) ? userData['customPermissions'] : [];
+    return required.some(permission => STANDARDS_ACCOUNT_PERMISSIONS.includes(permission) && custom.includes(permission));
+  }
   if (userData['role'] !== 'staff') return false;
   const permissions = effectivePermissions(userData, rolePermissions);
   return required.some(permission => permissions.has(permission));

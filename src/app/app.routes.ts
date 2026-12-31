@@ -1,6 +1,7 @@
 
 import { Routes } from '@angular/router';
 import { permissionGuard } from './core/guards/permission.guard';
+import { withStandardsAccountGuard } from './core/guards/standards-account.guard';
 import { canDeactivateResultEntry } from './core/guards/pending-changes.guard';
 import { PERMISSIONS } from './core/services/auth.service';
 import { environment } from '../environments/environment';
@@ -16,7 +17,7 @@ const developmentOnlyRoutes: Routes = environment.production ? [] : [
   }
 ];
 
-export const routes: Routes = [
+export const routes: Routes = withStandardsAccountGuard([
   {
     path: 'qc-spike',
     loadComponent: () => import('./features/quality-control/spike-monitor.component').then(m => m.SpikeMonitorComponent),
@@ -360,4 +361,4 @@ export const routes: Routes = [
     path: '**',
     redirectTo: 'dashboard'
   }
-];
+]);

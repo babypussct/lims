@@ -47,7 +47,7 @@ function session(user: User) {
     canApprove: () => qc, canRunBatch: () => true, isManager: () => false, getRequestScope: () => 'session',
     currentUser: () => user, currentUserUid: () => user.uid, userPermissions: () => permissions,
     hasPermission: (permission: string) => permissions.includes(permission),
-    canAssignStandards: () => qc, canEditStandards: () => qc, canViewReports: () => qc, getDeltaCacheScope: () => user.uid,
+    canAssignStandards: () => qc, canHandOverStandards: () => qc, canHandOverStandardTo: () => qc, isStandardsAccount: () => false, canEditStandards: () => qc, canViewReports: () => qc, getDeltaCacheScope: () => user.uid,
   };
   const toasts: string[] = [];
   const toast = { show: (message: string) => toasts.push(message) };

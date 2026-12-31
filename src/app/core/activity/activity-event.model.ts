@@ -62,6 +62,6 @@ export interface ActivityEvent {
 }
 
 export interface ActivityViewerContext {
-  role: 'manager' | 'staff' | 'viewer' | 'pending';
+  role: 'manager' | 'staff' | 'viewer' | 'pending' | 'standards';
   permissions: readonly string[];
 }

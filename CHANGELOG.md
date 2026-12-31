@@ -2,7 +2,28 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.30-b02
+## Phiên bản hiện tại: v26.12.30-b03
+
+### v26.12.30-b03
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Quản trị viên có thể cấp tài khoản Chỉ chất chuẩn: vào thẳng Chất Chuẩn Đối Chiếu và không xem được kho hóa chất, SOP, mẻ phân tích, kết quả hay lịch trực.
+
+#### ✨ Tính Năng Mới
+
+- Vai trò mới Chỉ chất chuẩn có bốn mức: Tra cứu, Người dùng, Thủ kho và Người duyệt.
+- Người duyệt loại này không tự duyệt hoặc tự gán chuẩn cho mình; Thủ kho nhận trả và đếm kiểm kê nhưng không duyệt, không giao chuẩn.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Quyền của tài khoản Chỉ chất chuẩn có trần cố định: lỡ cấp nhầm quyền khác cũng không có tác dụng.
+- Mục Nhập danh mục chuẩn từ tệp chỉ hiện với quản trị viên, đúng với quyền đang áp dụng; nhân viên khác bấm vào trước đây chỉ nhận báo lỗi.
+- Quyền và cách làm việc của nhân viên hiện tại không thay đổi.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Không có thay đổi trong nhóm này.
 
 ### v26.12.30-b02
 

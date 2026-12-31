@@ -363,3 +363,43 @@ test('notification workflow fan-out, recipient policy, suppression and idempoten
   assert.equal(remainingIds.includes('retention-old'), false);
   assert.equal(remainingIds.includes('retention-recent'), true);
 });
+
+test('standards-only accounts send and receive standards notifications only', async () => {
+  const people = Object.fromEntries(await Promise.all(['requester', 'keeper', 'approver', 'chief', 'sender'].map(async name =>
+    [name, await createSession(`portal-${name}@fixture.lims`)] as const)));
+  const portal = (name: string, customPermissions: string[]) => writeProfile(people[name], {
+    email: `portal-${name}@fixture.lims`, displayName: name, role: 'standards', customPermissions
+  });
+  await Promise.all([
+    portal('requester', ['standard_view', 'standard_request']),
+    portal('keeper', ['standard_view', 'standard_edit', 'duty_manage']),
+    portal('approver', ['standard_view', 'standard_approve']),
+    writeProfile(people['chief'], { email: 'portal-chief@fixture.lims', displayName: 'chief', role: 'manager' }),
+    writeProfile(people['sender'], { email: 'portal-sender@fixture.lims', displayName: 'sender', role: 'staff', customPermissions: ['standard_edit'] })
+  ]);
+  const portalUids = ['requester', 'keeper', 'approver'].map(name => people[name].uid);
+  const publish = async (from: string, eventId: string, notification: Record<string, unknown>) => {
+    const response = await invoke(people[from], {
+      action: 'publish', appId: APP_ID, sendPush: false, notification: { eventId, title: 'Thử', message: 'Nội dung', ...notification }
+    });
+    return { status: response.statusCode, portal: recipientsFor(await notificationDocs(), eventId).filter(uid => portalUids.includes(uid)).sort() };
+  };
+
+  assert.deepEqual(await publish('requester', 'portal-borrow', { recipientUid: 'role:admin', type: 'BORROW_REQUEST', actionUrl: '/standards/x' }),
+    { status: 200, portal: [people['approver'].uid] });
+  assert.deepEqual(await publish('sender', 'portal-return', { recipientUid: 'role:admin', type: 'STANDARD_RETURN_PENDING', actionUrl: '/standards/x' }),
+    { status: 200, portal: [people['keeper'].uid, people['approver'].uid].sort() });
+
+  // Laboratory-wide and chemical-store notices stop short of these accounts.
+  assert.deepEqual(await publish('chief', 'portal-broadcast', { recipientUid: 'role:all', type: 'SYSTEM_UPDATE' }), { status: 200, portal: [] });
+  assert.deepEqual(await publish('chief', 'portal-stock', { recipientUid: 'role:admin', type: 'STOCK_LOW_ALERT', actionUrl: '/inventory' }), { status: 200, portal: [] });
+
+  for (const [eventId, notification] of [
+    ['portal-stock-forged', { recipientUid: 'role:admin', type: 'STOCK_LOW_ALERT', actionUrl: '/inventory' }],
+    ['portal-duty-forged', { recipientUid: people['chief'].uid, type: 'DUTY_ASSIGNMENT_CHANGED', actionUrl: '/duty-stats' }],
+    ['portal-broadcast-forged', { recipientUid: 'role:all', type: 'SYSTEM_UPDATE' }]
+  ] as const) {
+    assert.equal((await publish('keeper', eventId, notification)).status, 403, eventId);
+  }
+  assert.equal((await invoke(people['keeper'], { action: 'dutySwap', appId: APP_ID, requestId: 'x', event: 'REQUESTED' })).statusCode, 403);
+});

@@ -62,9 +62,11 @@ import { AppPageHeaderComponent } from '../../../shared/components/ui/page-heade
                     <button role="menuitem" [appLockPermission]="'standard_edit'" (click)="runMenuAction(openDuplicateReconciliation)" class="min-h-10 text-left px-3 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-amber-50 hover:text-amber-700 dark:hover:bg-slate-700 rounded-lg transition flex items-center gap-2 md:min-h-0">
                         <i class="fa-solid fa-code-compare text-amber-500 w-4"></i> Đối soát mã trùng (đã ẩn)
                     </button>
-                    <button role="menuitem" [appLockPermission]="'standard_edit'" (click)="openFilePicker(fileInput)" class="min-h-10 text-left px-3 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-emerald-50 hover:text-emerald-600 dark:hover:bg-slate-700 rounded-lg transition flex items-center gap-2 md:min-h-0">
-                        <i class="fa-solid fa-file-excel text-emerald-500 w-4"></i> Nhập danh mục chuẩn
-                    </button>
+                    @if (canImportStandards() || state.showLockedFeatures()) {
+                      <button role="menuitem" [appLockPermission]="'system_manage'" (click)="openFilePicker(fileInput)" class="min-h-10 text-left px-3 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-emerald-50 hover:text-emerald-600 dark:hover:bg-slate-700 rounded-lg transition flex items-center gap-2 md:min-h-0">
+                          <i class="fa-solid fa-file-excel text-emerald-500 w-4"></i> Nhập danh mục chuẩn
+                      </button>
+                    }
                     <button role="menuitem" [appLockPermission]="'standard_edit'" (click)="openFilePicker(usageLogFileInput)" class="min-h-10 text-left px-3 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-teal-50 hover:text-teal-600 dark:hover:bg-slate-700 rounded-lg transition flex items-center gap-2 md:min-h-0">
                         <i class="fa-solid fa-book-open text-teal-500 w-4"></i> Nhập nhật ký
                     </button>
@@ -110,6 +112,8 @@ export class StandardsToolbarComponent {
   selectedCount = input<number>(0);
   isProcessing = input<boolean>(false);
   canEditStandards = input<boolean>(true);
+  /** Importing the catalogue also writes system metadata, which only administrators may do. */
+  canImportStandards = input<boolean>(false);
   canStocktake = input<boolean>(false);
 
   deleteSelected = output<void>();

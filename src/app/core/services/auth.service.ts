@@ -36,7 +36,7 @@ import { FirebaseService } from './firebase.service';
 import { buildDeltaAuthScope, DeltaSyncService } from './delta-sync.service';
 import { QcSpikeIndexedDb } from '../../features/quality-control/archive/qc-spike-indexeddb';
 import { PERMISSIONS, PERMISSION_NAMES } from '../auth/permission-catalog';
-import { isManagerProfile, isSuperAdminProfile, resolveEffectiveUserPermissions, type UserRole } from '../auth/access-control';
+import { isManagerProfile, isStandardsAccountProfile, isSuperAdminProfile, resolveEffectiveUserPermissions, type UserRole } from '../auth/access-control';
 import {
   type DeviceMode,
   resolveDeviceMode,
@@ -105,6 +105,7 @@ export const ROLE_LABELS: Record<UserProfile['role'], string> = {
   staff: 'Nhân viên',
   viewer: 'Chỉ xem',
   pending: 'Chờ phê duyệt',
+  standards: 'Chỉ chất chuẩn',
 };
 
 export function getUserRoleLabel(role?: UserProfile['role'] | null): string {
@@ -146,6 +147,8 @@ export class AuthService {
   readonly isManager = computed(() => isManagerProfile(this.currentUser()));
   /** Superadmin is a protected Manager; the marker alone never grants this level. */
   readonly isSuperAdmin = computed(() => isSuperAdminProfile(this.currentUser()));
+  /** Account limited to the reference-standards module. */
+  readonly isStandardsAccount = computed(() => isStandardsAccountProfile(this.currentUser()));
   /** Stable auth identity used by app-wide effects; profile snapshots may change frequently. */
   readonly currentUserUid = computed(() => this.currentUser()?.uid ?? null);
   isAuthReady = signal<boolean>(false);
@@ -1153,7 +1156,7 @@ export class AuthService {
   canApproveStandards(): boolean { return this.hasPermission(PERMISSIONS.STANDARD_APPROVE); }
   canViewStandardLogs(): boolean { return this.hasPermission(PERMISSIONS.STANDARD_LOG_VIEW); }
   canDeleteStandardLogs(): boolean {
-    return this.hasPermission(PERMISSIONS.STANDARD_LOG_DELETE) || this.hasPermission(PERMISSIONS.STANDARD_EDIT);
+    return !this.isStandardsAccount() && (this.hasPermission(PERMISSIONS.STANDARD_LOG_DELETE) || this.hasPermission(PERMISSIONS.STANDARD_EDIT));
   }
 
   /** Firebase ID token dùng cho các API server-side cần xác thực. */
@@ -1168,6 +1171,17 @@ export class AuthService {
   canViewRecipes(): boolean { return this.hasPermission(PERMISSIONS.RECIPE_VIEW); }
   canEditStandards(): boolean { return this.hasPermission(PERMISSIONS.STANDARD_EDIT); }
   canAssignStandards(): boolean { return this.hasPermission(PERMISSIONS.STANDARD_EDIT) || this.hasPermission(PERMISSIONS.STANDARD_APPROVE); }
+  /**
+   * Approving and handing over are one step. Staff may do it with the edit or the
+   * approve permission; a standards-only account needs the approve permission.
+   */
+  canHandOverStandards(): boolean {
+    return this.isStandardsAccount() ? this.canApproveStandards() : this.canAssignStandards();
+  }
+  /** A standards-only account may not hand a standard over to itself. */
+  canHandOverStandardTo(recipientUid: string | null | undefined): boolean {
+    return this.canHandOverStandards() && !(this.isStandardsAccount() && recipientUid === this.currentUserUid());
+  }
   canViewStandards(): boolean { return this.hasPermission(PERMISSIONS.STANDARD_VIEW); }
   canViewStandardAudit(): boolean { return this.hasPermission(PERMISSIONS.STANDARD_AUDIT_VIEW); }
   /**

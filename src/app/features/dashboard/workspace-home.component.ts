@@ -107,6 +107,7 @@ export class WorkspaceHomeComponent implements OnDestroy {
   private readonly accessContext = computed<NavigationAccessContext>(() => ({
     isAdmin: this.state.isAdmin(),
     isStandardAuditMode: this.auth.isStandardAuditMode(),
+    isStandardsAccount: this.auth.isStandardsAccount(),
     hasPermission: (permission: string) => this.auth.hasPermission(permission)
   }));
 

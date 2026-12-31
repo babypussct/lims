@@ -185,7 +185,7 @@ import { formatNum, getStorageInfo, getExpiryClass, getExpiryTimeClass, getExpir
                                                <button disabled class="w-auto px-3 h-10 rounded-lg bg-orange-100 dark:bg-orange-900/30 text-orange-400 dark:text-orange-500 flex items-center justify-center gap-1 font-bold text-xs cursor-not-allowed border border-orange-200 dark:border-orange-800/50 sm:h-8" title="Đang có người yêu cầu mượn">
                                                    <i class="fa-solid fa-hourglass-half"></i> Chờ Duyệt
                                                </button>
-                                           } @else if(canAssignStandards()) {
+                                           } @else if(canHandOverStandards()) {
                                                <button (click)="$event.stopPropagation(); openAssignModal.emit({std: std, isAssign: true})" class="w-auto px-3 h-10 rounded-lg bg-emerald-600 dark:bg-emerald-500 text-white hover:bg-emerald-700 dark:hover:bg-emerald-600 shadow-md shadow-emerald-200 dark:shadow-none transition flex items-center justify-center gap-1 font-bold text-xs active:scale-95 sm:h-8" title="Gán cho mượn">
                                                    <i class="fa-solid fa-hand-holding-hand"></i> Gán
                                                </button>
@@ -231,6 +231,8 @@ export class StandardsGridViewComponent {
   quickUploadStdId = input<string>('');
   canEditStandards = input<boolean>(true);
   canAssignStandards = input<boolean>(false);
+  /** Direct hand-over; narrower than canAssignStandards for a standards-only account. */
+  canHandOverStandards = input<boolean>(false);
   canRequestStandards = input<boolean>(false);
   currentUser = input<UserProfile | null>(null);
 

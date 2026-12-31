@@ -307,6 +307,7 @@ export class BottomNavComponent implements OnInit, OnDestroy {
   private readonly accessContext = computed<NavigationAccessContext>(() => ({
     isAdmin: this.state.isAdmin(),
     isStandardAuditMode: this.auth.isStandardAuditMode(),
+    isStandardsAccount: this.auth.isStandardsAccount(),
     hasPermission: (permission: string) => this.auth.hasPermission(permission)
   }));
 
@@ -329,7 +330,7 @@ export class BottomNavComponent implements OnInit, OnDestroy {
       items: group.items
         .filter(item => !item.menuHidden)
         .map(item => this.toMenuItem(item))
-        .filter(item => !item.isLocked || this.state.showLockedFeatures())
+        .filter(item => !item.isLocked || (this.state.showLockedFeatures() && !this.auth.isStandardsAccount()))
     })).filter(group => group.items.length > 0);
 
     return [
@@ -350,6 +351,12 @@ export class BottomNavComponent implements OnInit, OnDestroy {
   });
 
   bottomTabs = computed<BottomTab[]>(() => {
+    if (this.auth.isStandardsAccount()) {
+      return ['standards', 'standard-requests', 'standard-stocktake']
+        .map(id => this.firstAccessible([id]))
+        .filter((item): item is NavigationItem => !!item)
+        .map(item => this.toBottomTab(item));
+    }
     const dashboard: BottomTab = {
       id: 'dashboard',
       name: 'Trang Chủ',
@@ -528,7 +535,9 @@ export class BottomNavComponent implements OnInit, OnDestroy {
       documents: 'Giao nhận',
       'smart-batch': 'Lập mẻ',
       stats: 'Báo Cáo',
-      standards: 'Chuẩn'
+      standards: 'Chuẩn',
+      'standard-requests': 'Yêu cầu',
+      'standard-stocktake': 'Kiểm kê'
     };
     return {
       id: item.id,

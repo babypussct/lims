@@ -1010,7 +1010,7 @@ export class StandardsComponent implements OnInit, OnDestroy {
       if (isAssign && this.userList().length === 0) {
           try {
               const users = await this.firebaseService.getAllUsers();
-              this.userList.set(users);
+              this.userList.set(users.filter(user => this.auth.canHandOverStandardTo(user.uid)));
           } catch (error) {
               console.error('Error fetching users:', error);
           }
@@ -1149,7 +1149,7 @@ export class StandardsComponent implements OnInit, OnDestroy {
       if (this.userList().length === 0) {
           try {
               const users = await this.firebaseService.getAllUsers();
-              this.userList.set(users);
+              this.userList.set(users.filter(user => this.auth.canHandOverStandardTo(user.uid)));
           } catch (error) {
               console.error('Error fetching users:', error);
           }

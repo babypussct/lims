@@ -255,6 +255,7 @@ export class StandardDetailComponent implements OnInit, OnDestroy {
     });
 
     canAssignStandards = computed(() => !this.isAuditMode() && this.auth.canAssignStandards());
+    canHandOverStandards = computed(() => !this.isAuditMode() && this.auth.canHandOverStandards());
     canRequestStandards = computed(() => !this.isAuditMode() && this.auth.hasPermission('standard_request'));
     canRequestPurchase = computed(() => this.canRequestStandards() || this.canAssignStandards());
     canDeleteStandardLogs = computed(() => !this.isAuditMode() && this.auth.canDeleteStandardLogs());
@@ -440,14 +441,14 @@ export class StandardDetailComponent implements OnInit, OnDestroy {
     async openAssignModal(isAssign = true) {
         const std = this.standard();
         if (this.isAuditMode() || this.isProcessing() || !std || !this.canAssign(std) || std.has_pending_request) return;
-        if (isAssign ? !this.canAssignStandards() : !this.canRequestStandards()) return;
+        if (isAssign ? !this.canHandOverStandards() : !this.canRequestStandards()) return;
         this.isAssignMode.set(isAssign);
         this.showAssignModal.set(true);
 
         if (isAssign && this.userList().length === 0) {
             try {
                 const users = await this.firebaseService.getAllUsers();
-                this.userList.set(users);
+                this.userList.set(users.filter(user => this.auth.canHandOverStandardTo(user.uid)));
             } catch (error) {
                 console.error('Error fetching users:', error);
             }
@@ -457,7 +458,7 @@ export class StandardDetailComponent implements OnInit, OnDestroy {
     async confirmAssign(data: {userId: string, userName: string, purpose: string, expectedAmount: number | null}) {
         const std = this.standard();
         if (this.isAuditMode() || this.isProcessing()) return;
-        if (this.isAssignMode() ? !this.canAssignStandards() : !this.canRequestStandards()) return;
+        if (this.isAssignMode() ? !this.canHandOverStandards() : !this.canRequestStandards()) return;
 
         if (!std || !data.userId || !data.purpose) {
             this.toast.show('Vui lòng điền đầy đủ thông tin bắt buộc (*)', 'error');

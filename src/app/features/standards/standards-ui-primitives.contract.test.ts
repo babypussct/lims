@@ -68,6 +68,8 @@ async function createDetailHarness(permissions: string[] = [], audit = false, br
       currentUser: user, isStandardAuditMode: auditMode, hasPermission,
       canEditStandards: () => hasPermission('standard_edit'),
       canAssignStandards: () => hasPermission('standard_edit') || hasPermission('standard_approve'),
+      canHandOverStandards: () => hasPermission('standard_edit') || hasPermission('standard_approve'),
+      canHandOverStandardTo: () => true,
       canDeleteStandardLogs: () => hasPermission('standard_delete'),
     } },
     { provide: firebase.FirebaseService, useValue: { getAllUsers: async () => [] } },
@@ -370,6 +372,8 @@ describe('standards shared UI primitive integration', () => {
     assert.match(toolbar, />\s*Thêm mới\s*</);
     assert.match(toolbar, /Đồng bộ mã nội bộ/);
     assert.match(toolbar, /Nhập danh mục chuẩn/);
+    assert.match(toolbar, /@if \(canImportStandards\(\)[^{]*\{\s*<button role="menuitem" \[appLockPermission\]="'system_manage'" \(click\)="openFilePicker\(fileInput\)"/);
+    assert.match(page, /\[canImportStandards\]="auth\.hasPermission\('system_manage'\)"/);
     assert.match(toolbar, /Nhập nhật ký/);
     assert.match(toolbar, /Chuẩn hóa tên chất chuẩn/);
     assert.match(toolbar, /Từ thư mục/);

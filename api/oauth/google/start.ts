@@ -1,4 +1,4 @@
-import { requireDriveActor } from '../../_lib/drive-access.js';
+import { requireDriveConnection } from '../../_lib/drive-access.js';
 import { randomBytes } from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '../../_lib/vercel-types.js';
 import { requireBackupAuthorization, type BackupAuthorization } from '../../_lib/backup-auth.js';
@@ -9,7 +9,7 @@ import {
 } from '../../_lib/google-oauth.js';
 
 export interface GoogleOAuthStartDeps {
-  authorizeDrive?: typeof requireDriveActor;
+  authorizeDrive?: typeof requireDriveConnection;
   authorizeBackup: typeof requireBackupAuthorization;
   getSession: typeof getValidGoogleSession;
   authorizeQcSpike?: typeof authorizeQcSpikeRequest;
@@ -64,7 +64,7 @@ export function createGoogleOAuthStartHandler(deps: GoogleOAuthStartDeps = DEFAU
     if (req.method === 'GET') {
       if (req.query['action'] === 'status') {
         try {
-          const uid = await (deps.authorizeDrive ?? requireDriveActor)(req, res);
+          const uid = await (deps.authorizeDrive ?? requireDriveConnection)(req, res);
           if (!uid) return;
           const session = await deps.getSession(req, res);
           return res.status(200).json({ authenticated: session?.actorUid === uid });
@@ -104,7 +104,7 @@ export function createGoogleOAuthStartHandler(deps: GoogleOAuthStartDeps = DEFAU
 
     if (req.method === 'POST') {
       if (!backupMode && !qcSpikeMode && req.query['mode'] === 'drive') {
-        const actorUid = await (deps.authorizeDrive ?? requireDriveActor)(req, res);
+        const actorUid = await (deps.authorizeDrive ?? requireDriveConnection)(req, res);
         if (!actorUid) return;
         try {
           const state: OAuthState = {

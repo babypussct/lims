@@ -138,7 +138,12 @@ export class RequestsBulkModalComponent implements OnInit {
   readonly displayDate = formatIsoToDisplay;
 
   ngOnInit(): void {
-    this.rows.set(buildBulkRequestRows(this.mode(), this.requests()));
+    const rows = buildBulkRequestRows(this.mode(), this.requests());
+    this.rows.set(this.mode() === 'approve'
+      ? rows.map(row => this.auth.canHandOverStandardTo(row.requesterUid)
+        ? row
+        : { ...row, selected: false, blockedReason: 'Yêu cầu của chính bạn, cần người khác duyệt' })
+      : rows);
   }
 
   rowError(row: BulkRequestRow): string | null {
@@ -187,7 +192,8 @@ export class RequestsBulkModalComponent implements OnInit {
             ? { ...item, state, message, selected: state === 'done' ? false : item.selected }
             : item));
         },
-        () => this.auth.currentUser()?.uid === user.uid && this.auth.canAssignStandards()
+        () => this.auth.currentUser()?.uid === user.uid &&
+          (mode === 'approve' ? this.auth.canHandOverStandards() : this.auth.canAssignStandards())
       );
       const verb = mode === 'approve' ? 'giao' : 'nhận trả';
       if (result.stopped) {

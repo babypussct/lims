@@ -295,6 +295,7 @@ test('UnifiedSearchService performs 0 Firestore reads for pages, SOPs, inventory
   const mockAuth = {
     currentUser,
     isStandardAuditMode: computed(() => false),
+    isStandardsAccount: () => false,
     hasPermission: (p: string) => currentUser()?.permissions?.includes(p) ?? false,
     getDeltaCacheScope: () => 'u-1'
   };
@@ -505,6 +506,7 @@ test('StateService.loadWorkspaceContinueBatches enforces sop_view permission, pr
     currentUser: () => ({ uid: 'u-1', displayName: 'An', email: 'an@lab.test' }),
     hasPermission: (p: string) => permissions.has(p),
     isStandardAuditMode: () => auditMode,
+    isStandardsAccount: () => false,
     getDeltaCacheScope: () => scope
   };
   state.deltaSync = {

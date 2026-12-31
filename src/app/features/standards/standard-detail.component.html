@@ -62,10 +62,10 @@
         <!-- Both action surfaces project the same business guards. -->
         <ng-template #workflowActions>
             @if (!isAuditMode()) {
-                @if (canAssign(std) && (canAssignStandards() || canRequestStandards())) {
+                @if (canAssign(std) && (canHandOverStandards() || canRequestStandards())) {
                     @if (std.has_pending_request) {
                         <app-button variant="secondary" size="sm" [disabled]="true"><i class="fa-solid fa-hourglass-half" aria-hidden="true"></i> Đang chờ duyệt</app-button>
-                    } @else if (canAssignStandards()) {
+                    } @else if (canHandOverStandards()) {
                         <app-button size="sm" (click)="openAssignModal(true)" [disabled]="isProcessing()"><i class="fa-solid fa-hand-holding-hand" aria-hidden="true"></i> Gán cho mượn</app-button>
                     } @else if (canRequestStandards()) {
                         <app-button size="sm" (click)="openAssignModal(false)" [disabled]="isProcessing()"><i class="fa-solid fa-hand-holding-hand" aria-hidden="true"></i> Đăng ký mượn</app-button>

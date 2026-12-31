@@ -3,6 +3,7 @@ import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { AuthService } from '../services/auth.service';
 import { ToastService } from '../services/toast.service';
+import { STANDARDS_ACCOUNT_HOME, isStandardsAccountUrl } from '../auth/standards-account-routes';
 
 export const permissionGuard: CanActivateFn = (route, state) => {
   const auth = inject(AuthService);
@@ -23,6 +24,9 @@ export const permissionGuard: CanActivateFn = (route, state) => {
     router.navigate(['/']);
     return false;
   }
+
+  // Same boundary as standardsAccountGuard, checked before any permission.
+  if (auth.isStandardsAccount() && !isStandardsAccountUrl(state.url)) return router.parseUrl(STANDARDS_ACCOUNT_HOME);
 
   // 2. Check Admin Override
   if (auth.isManager()) return true;

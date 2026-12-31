@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import {
+  STANDARDS_ACCOUNT_PERMISSIONS,
+  STANDARDS_ACCOUNT_PRESETS,
+  findStandardsAccountPreset,
   hasInvalidProtectedAdminState,
   isManagerProfile,
   isProtectedAdminProfile,
@@ -69,5 +73,33 @@ describe('access control profile invariants', () => {
     assert.deepEqual(resolveEffectiveUserPermissions({ role: 'staff', roleId: 'constructor', permissions: ['result_view'] }, {}), []);
     assert.deepEqual(resolveEffectiveUserPermissions({ role: 'staff', roleId: ' ', permissions: ['result_view'] }, {}), []);
     assert.deepEqual(resolveEffectiveUserPermissions({ role: 'staff', customPermissions: ['*', 'result_view'] }, {}), ['result_view']);
+  });
+});
+
+describe('standards-only account', () => {
+  it('takes permissions only from customPermissions and never above the ceiling', () => {
+    const everything = ['*', 'user_manage', 'inventory_edit', 'sop_approve', 'report_view', 'standard_delete', 'standard_log_delete', 'standard_audit_view'];
+    const profile = { role: 'standards' as const, roleId: 'role_qc_lead', permissions: ['standard_edit'], customPermissions: [...everything, 'standard_view'] };
+    assert.deepEqual(resolveEffectiveUserPermissions(profile, { role_qc_lead: ['standard_approve', ...everything] }), ['standard_view']);
+    assert.deepEqual(resolveEffectiveUserPermissions({ ...profile, customPermissions: undefined }, {}), []);
+    assert.equal(isManagerProfile(profile), false);
+    assert.equal(isSuperAdminProfile({ ...profile, protectedAdmin: true }), false);
+  });
+
+  it('keeps every preset inside the ceiling, and approving apart from editing', () => {
+    for (const preset of STANDARDS_ACCOUNT_PRESETS) {
+      assert.ok(preset.permissions.every(permission => STANDARDS_ACCOUNT_PERMISSIONS.includes(permission)), preset.id);
+      assert.equal(findStandardsAccountPreset([...preset.permissions].reverse())?.id, preset.id);
+      assert.ok(!(preset.permissions.includes('standard_edit') && preset.permissions.includes('standard_approve')), preset.id);
+    }
+    assert.equal(findStandardsAccountPreset([]), null);
+    assert.equal(findStandardsAccountPreset(['standard_view', 'user_manage']), null);
+  });
+
+  it('mirrors the same ceiling in Firestore Rules and the notification API', () => {
+    const list = STANDARDS_ACCOUNT_PERMISSIONS.map(permission => `'${permission}'`).join(', ');
+    for (const path of ['firestore.rules', 'api/_lib/activity-notification-dispatch.ts']) {
+      assert.ok(readFileSync(path, 'utf8').includes(list), path);
+    }
   });
 });
