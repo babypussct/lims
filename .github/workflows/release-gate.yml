@@ -20,18 +20,18 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout full history
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Use repository Node version
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
 
       - name: Use Firestore emulator Java runtime
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
@@ -76,7 +76,7 @@ jobs:
       - name: Setup Chrome for UI Zero-Jump audit
         id: setup-chrome
         if: steps.ui-audit-config.outputs.required == '1'
-        uses: browser-actions/setup-chrome@v1
+        uses: browser-actions/setup-chrome@v2
 
       - name: Verify release and production build
         env:

@@ -138,9 +138,9 @@ test('release:verify orders build -> UI audit -> release gate and CI workflow wi
   const workflow = readFileSync('.github/workflows/release-gate.yml', 'utf8');
   assert.match(workflow, /LIMS_UI_AUDIT_REQUIRED/);
   assert.match(workflow, /LIMS_UI_AUDIT_BACKEND:\s*emulator/);
-  assert.match(workflow, /actions\/setup-java@v4/);
+  assert.match(workflow, /actions\/setup-java@v5/);
   assert.match(workflow, /SKIPPED/);
-  assert.match(workflow, /browser-actions\/setup-chrome@v1/);
+  assert.match(workflow, /browser-actions\/setup-chrome@v2/);
   assert.doesNotMatch(workflow, /LIMS_TEST_ADMIN_PASSWORD/);
 });
 
