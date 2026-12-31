@@ -6,7 +6,7 @@ import { filter } from 'rxjs/operators';
 import { PwaInstallPromptComponent } from '../../shared/components/pwa-install-prompt.component';
 import { NotificationBellComponent } from '../../shared/components/notification-bell/notification-bell.component';
 import { getAvatarUrl } from '../../shared/utils/utils';
-import { AuthService } from '../services/auth.service';
+import { AuthService, getUserRoleLabel } from '../services/auth.service';
 import { ChangelogService } from '../services/changelog.service';
 import { QrGlobalService } from '../services/qr-global.service';
 import { StateService } from '../services/state.service';
@@ -14,7 +14,7 @@ import { ToastService } from '../services/toast.service';
 import { WorkspacePreferencesService } from '../services/workspace-preferences.service';
 import { ModalA11yDirective } from '../../shared/directives/modal-a11y.directive';
 import {
-  NAVIGATION_GROUPS,
+  navigationGroupsFor,
   NavigationAccess,
   NavigationAccessContext,
   NavigationItem,
@@ -105,7 +105,7 @@ interface BottomTab {
             <span class="block text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">{{ auth.currentUser()?.email }}</span>
           </span>
           <span class="text-[10px] font-black uppercase bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700">
-            {{ auth.currentUser()?.role }}
+            {{ roleLabel(auth.currentUser()?.role) }}
           </span>
           <i class="fa-solid fa-chevron-right text-slate-300 dark:text-slate-600 text-xs ml-1" aria-hidden="true"></i>
         </button>
@@ -289,6 +289,7 @@ export class BottomNavComponent implements OnInit, OnDestroy {
   state = inject(StateService);
   qrService = inject(QrGlobalService);
   auth = inject(AuthService);
+  readonly roleLabel = getUserRoleLabel;
   toast = inject(ToastService);
   changelogService = inject(ChangelogService);
   workspacePrefs = inject(WorkspacePreferencesService);
@@ -323,7 +324,7 @@ export class BottomNavComponent implements OnInit, OnDestroy {
   });
 
   menuGroups = computed<MenuGroup[]>(() => {
-    const sharedGroups = NAVIGATION_GROUPS.map(group => ({
+    const sharedGroups = navigationGroupsFor(this.auth.isStandardsAccount()).map(group => ({
       id: group.id,
       title: group.title,
       accentClass: this.accentClass(group.id),
@@ -519,7 +520,7 @@ export class BottomNavComponent implements OnInit, OnDestroy {
   }
 
   private findNavigationItem(id: string): NavigationItem | undefined {
-    return NAVIGATION_GROUPS.flatMap(group => group.items).find(item => item.id === id);
+    return navigationGroupsFor(this.auth.isStandardsAccount()).flatMap(group => group.items).find(item => item.id === id);
   }
 
   private firstAccessible(ids: string[]): NavigationItem | undefined {

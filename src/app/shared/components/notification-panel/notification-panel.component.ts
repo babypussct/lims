@@ -1,6 +1,7 @@
 import { Component, inject, HostListener, signal, computed, ElementRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router } from '@angular/router';
+import { AuthService } from '../../../core/services/auth.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { NotificationPanelService } from '../../../core/services/notification-panel.service';
 import { ConfirmationService } from '../../../core/services/confirmation.service';
@@ -124,7 +125,7 @@ interface DateGroup {
         <!-- ── Segmented Control Tab Filter Bar ── -->
         <div class="notif-tab-bar shrink-0">
           <div class="notif-tab-container" role="tablist" aria-label="Bộ lọc thông báo">
-            @for (tab of tabs; track tab.id) {
+            @for (tab of visibleTabs(); track tab.id) {
               <button
                 type="button"
                 (click)="activeTab.set(tab.id)"
@@ -779,6 +780,7 @@ interface DateGroup {
 export class NotificationPanelComponent {
   panel               = inject(NotificationPanelService);
   notificationService = inject(NotificationService);
+  private auth        = inject(AuthService);
   router              = inject(Router);
   confirmation        = inject(ConfirmationService);
   toast               = inject(ToastService);
@@ -830,6 +832,9 @@ export class NotificationPanelComponent {
     }
   ];
 
+  /** Duty rosters are not part of a standards-only account. */
+  readonly visibleTabs = computed(() => this.auth.isStandardsAccount() ? this.tabs.filter(tab => tab.id !== 'duty') : this.tabs);
+
   emptyIcon = computed(() => {
     if (this.activeTab() === 'unread') return 'fa-circle-check';
     if (this.activeTab() === 'actionable') return 'fa-clipboard-check';
@@ -848,7 +853,7 @@ export class NotificationPanelComponent {
 
   emptySubtitle = computed(() => {
     if (this.activeTab() === 'unread') return 'Bạn đã xử lý hết tất cả thông báo.';
-    if (this.activeTab() === 'actionable') return 'Tất cả yêu cầu COA và mượn trả thiết bị đã được xử lý.';
+    if (this.activeTab() === 'actionable') return 'Tất cả yêu cầu COA và mượn trả chất chuẩn đã được xử lý.';
     if (this.activeTab() === 'duty') return 'Phân công mới và các thay đổi lịch trực sẽ xuất hiện ở đây.';
     if (this.activeTab() === 'system') return 'Không có cảnh báo tồn kho thấp hay cập nhật hệ thống nào.';
     return 'Các thông báo mới sẽ xuất hiện ở đây khi có hoạt động liên quan.';

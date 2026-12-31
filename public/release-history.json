@@ -1,5 +1,27 @@
 [
   {
+    "version": "v26.12.31-b01",
+    "date": "31/12/2026",
+    "title": "Giao diện riêng cho tài khoản chất chuẩn",
+    "highlights": [
+      "Tài khoản Chỉ chất chuẩn có tên, menu, tìm kiếm, thông báo và hướng dẫn riêng, không còn mục nào của phòng thí nghiệm."
+    ],
+    "features": [
+      "Thêm bài hướng dẫn Dùng tài khoản Chỉ chất chuẩn.",
+      "Tài khoản Chỉ chất chuẩn quét mã sẽ mở đúng lọ chuẩn, tìm theo số lô, hoặc báo khi mã không phải của chất chuẩn."
+    ],
+    "improvements": [
+      "Trang Hồ sơ hiện thêm quyền mượn chuẩn và chỉ liệt kê các nhóm quyền đang có.",
+      "Menu điện thoại ghi vai trò bằng tiếng Việt."
+    ],
+    "fixes": [
+      "Quét QR trên nhãn chuẩn đã in nay mở đúng lọ chuẩn; trước đây mở nhầm Kho Hóa Chất.",
+      "Quét mã STD nay lọc đúng danh mục chất chuẩn theo mã vừa quét.",
+      "Nội dung ô tìm kiếm chất chuẩn của người trước không còn hiện khi đổi tài khoản trên cùng máy."
+    ],
+    "releaseOrder": 26123100001
+  },
+  {
     "version": "v26.12.30-b03",
     "date": "30/12/2026",
     "title": "Tài khoản chỉ dùng chất chuẩn",

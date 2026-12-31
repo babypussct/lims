@@ -1,4 +1,5 @@
-import { NotificationLevel, NotificationType } from '../models/notification.model';
+import { isStandardsAccountUrl } from '../auth/standards-account-routes';
+import { AppNotification, NotificationLevel, NotificationType } from '../models/notification.model';
 
 export type ForegroundSurface = 'toast' | 'browser' | 'none';
 export type ActivityNotificationProjectionMode = 'legacy' | 'canonical';
@@ -23,6 +24,15 @@ export function levelForNotificationType(type?: NotificationType): NotificationL
   if (type === 'REQUEST_REJECTED') return 'error';
   if (type === 'STOCK_LOW_ALERT' || type === 'RETURN_OVERDUE' || type === 'DUTY_VERIFICATION_REQUIRED') return 'warning';
   return 'info';
+}
+
+/**
+ * Notices a standards-only account still sees. An account moved here from staff
+ * keeps its older laboratory notices until they expire, and their links are closed.
+ */
+export function isStandardsAccountNotification(notification: Pick<AppNotification, 'type' | 'actionUrl'>): boolean {
+  if (/^(?:DUTY|RESULT)_/.test(notification.type)) return false;
+  return !notification.actionUrl || isStandardsAccountUrl(notification.actionUrl);
 }
 
 export function selectForegroundSurface(

@@ -982,6 +982,8 @@ export class TraceabilityComponent implements OnInit, OnDestroy {
       this.state.ensureUserInfoCacheListener();
       this.initialized = true;
       this.handleRouteId(this.routeId);
+      // Analyte names only label laboratory results, which this account cannot open.
+      if (this.auth.isStandardsAccount()) return;
 
       try {
           const [analytes, groups] = await Promise.all([

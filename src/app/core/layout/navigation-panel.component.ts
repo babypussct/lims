@@ -8,10 +8,11 @@ import { LogoComponent } from '../../shared/components/logo.component';
 import {
   NavigationAccessContext,
   NavigationItem,
-  NAVIGATION_GROUPS,
+  navigationGroupsFor,
   canAccessNavigationTarget,
   getNavigationPermissionLabel
 } from './navigation.config';
+import { appBrandFor } from './app-brand';
 
 interface ResolvedNavigationItem extends NavigationItem {
   isLocked: boolean;
@@ -43,12 +44,12 @@ interface ResolvedNavigationGroup {
         @if (!state.sidebarCollapsed()) {
           <div class="min-w-0">
             <div class="truncate text-[13px] font-bold text-gray-700 dark:text-white">
-              LIMS <span class="font-normal text-slate-400">NAFIQPM6</span>
+              {{ brand().name }} <span class="font-normal text-slate-400">NAFIQPM6</span>
             </div>
             <div
               class="mt-0.5 whitespace-nowrap text-[8px] font-medium leading-tight text-slate-400"
-              title="Hệ thống quản lý thông tin phòng thí nghiệm">
-              Hệ thống quản lý thông tin phòng thí nghiệm
+              [title]="brand().tagline">
+              {{ brand().tagline }}
             </div>
           </div>
         }
@@ -175,6 +176,8 @@ export class NavigationPanelComponent {
     system: true
   });
 
+  readonly brand = computed(() => appBrandFor(this.auth.isStandardsAccount()));
+
   requestsCount = computed(() => this.state.requests().length);
 
   private readonly accessContext = computed<NavigationAccessContext>(() => ({
@@ -186,7 +189,7 @@ export class NavigationPanelComponent {
 
   menuGroups = computed<ResolvedNavigationGroup[]>(() => {
     const context = this.accessContext();
-    return NAVIGATION_GROUPS.map(group => ({
+    return navigationGroupsFor(context.isStandardsAccount).map(group => ({
       ...group,
       items: group.items
         .filter(item => !item.menuHidden)

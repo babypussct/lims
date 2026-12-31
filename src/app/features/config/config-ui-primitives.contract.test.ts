@@ -38,7 +38,7 @@ describe('config shared UI primitive integration', () => {
     assert.doesNotMatch(shell, /AppPageHeaderComponent/);
     assert.doesNotMatch(shell, /<app-page-header\b/);
     assert.match(shell, /getUserRoleLabel\(auth\.currentUser\(\)\?\.role\)/);
-    assert.match(shell, /v\{\{ state\.systemVersion\(\) \}\}/);
+    assert.match(shell, />\{\{ state\.systemVersion\(\) \}\}/);
     assert.match(shell, /<router-outlet\s*\/>/);
     assert.match(shell, /Tìm nhanh cài đặt/);
     assert.match(shell, /aria-label="Điều hướng cấu hình tài khoản"/);

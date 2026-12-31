@@ -5,7 +5,8 @@ import { Injector, runInInjectionContext } from '@angular/core';
 import { Route, Router } from '@angular/router';
 import { routes } from '../../app.routes';
 import { isStandardsAccountUrl } from '../auth/standards-account-routes';
-import { NAVIGATION_GROUPS, canAccessNavigationTarget, canAccessRouteSegment } from '../layout/navigation.config';
+import { appBrandFor } from '../layout/app-brand';
+import { NAVIGATION_GROUPS, canAccessNavigationTarget, canAccessRouteSegment, navigationGroupsFor } from '../layout/navigation.config';
 import { AuthService } from '../services/auth.service';
 import { permissionGuard } from './permission.guard';
 import { standardsAccountGuard } from './standards-account.guard';
@@ -62,4 +63,17 @@ test('menus hide what the account cannot open, including entries that ask for no
     assert.equal(canAccessRouteSegment(segment, context), false, segment);
   }
   assert.equal(canAccessRouteSegment('/dashboard', { ...context, isStandardsAccount: false }), true);
+});
+
+test('the standards menu is complete, opens only allowed pages and follows each permission', () => {
+  const menu = (granted: string[]) => navigationGroupsFor(true).flatMap(group => group.items)
+    .filter(item => canAccessNavigationTarget(item.access, item.denyStandardAuditMode,
+      { isAdmin: false, isStandardAuditMode: false, isStandardsAccount: true, hasPermission: permission => granted.includes(permission) }))
+    .map(item => item.path);
+  assert.deepEqual(menu(['standard_view']), ['standards']);
+  assert.deepEqual(menu(['standard_view', 'standard_request']), ['standards', 'standard-requests']);
+  assert.deepEqual(menu(['standard_view', 'standard_edit', 'standard_log_view']), ['standards', 'standard-requests', 'standard-stocktake', 'standard-usage']);
+  for (const item of navigationGroupsFor(true).flatMap(group => group.items)) assert.ok(isStandardsAccountUrl(`/${item.path}`));
+  assert.ok(isStandardsAccountUrl(appBrandFor(true).home));
+  assert.equal(navigationGroupsFor(false), NAVIGATION_GROUPS);
 });

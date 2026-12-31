@@ -23,5 +23,7 @@ export interface HelpCategory {
   visibility: HelpVisibility;
   requiredPermissions?: readonly PermissionCode[];
   denyStandardAuditMode?: boolean;
+  /** Wording for a standards-only account, which sees only part of the category. */
+  standardsAccount?: { title: string; description: string };
   order: number;
 }

@@ -60,7 +60,7 @@ const ADMIN_PERMISSIONS = [
                       <i class="fa-solid fa-shield-halved text-fuchsia-500" aria-hidden="true"></i>
                       Phiên đã xác thực
                     </span>
-                    <span class="inline-flex items-center gap-1.5 rounded-lg bg-gray-50 px-2 py-1 dark:bg-slate-800">v{{ state.systemVersion() }}</span>
+                    <span class="inline-flex items-center gap-1.5 rounded-lg bg-gray-50 px-2 py-1 dark:bg-slate-800">{{ state.systemVersion() }}</span>
                   </div>
                 </div>
               </div>
