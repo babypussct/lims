@@ -1,5 +1,19 @@
 [
   {
+    "version": "v26.12.31-b02",
+    "date": "31/12/2026",
+    "title": "Khôi phục chất chuẩn ổn định hơn",
+    "highlights": [
+      "Khôi phục một lọ chuẩn đúng lúc người khác đang trả mã của lọ đó không còn báo lỗi nhầm."
+    ],
+    "features": [],
+    "improvements": [],
+    "fixes": [
+      "Khôi phục chất chuẩn tự đọc lại dữ liệu mới nhất khi có người vừa trả mã cùng lọ, thay vì báo cần đối soát."
+    ],
+    "releaseOrder": 26123100002
+  },
+  {
     "version": "v26.12.31-b01",
     "date": "31/12/2026",
     "title": "Giao diện riêng cho tài khoản chất chuẩn",

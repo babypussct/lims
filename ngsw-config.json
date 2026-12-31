@@ -9,14 +9,11 @@
     "!/api/**"
   ],
   "appData": {
-    "version": "v26.12.31-b01",
-    "title": "Giao diện riêng cho tài khoản chất chuẩn",
+    "version": "v26.12.31-b02",
+    "title": "Khôi phục chất chuẩn ổn định hơn",
     "features": [
-      "Tài khoản Chỉ chất chuẩn có tên, menu, tìm kiếm, thông báo và hướng dẫn riêng, không còn mục nào của phòng thí nghiệm.",
-      "Thêm bài hướng dẫn Dùng tài khoản Chỉ chất chuẩn.",
-      "Tài khoản Chỉ chất chuẩn quét mã sẽ mở đúng lọ chuẩn, tìm theo số lô, hoặc báo khi mã không phải của chất chuẩn.",
-      "Trang Hồ sơ hiện thêm quyền mượn chuẩn và chỉ liệt kê các nhóm quyền đang có.",
-      "Menu điện thoại ghi vai trò bằng tiếng Việt."
+      "Khôi phục một lọ chuẩn đúng lúc người khác đang trả mã của lọ đó không còn báo lỗi nhầm.",
+      "Khôi phục chất chuẩn tự đọc lại dữ liệu mới nhất khi có người vừa trả mã cùng lọ, thay vì báo cần đối soát."
     ]
   },
   "assetGroups": [
