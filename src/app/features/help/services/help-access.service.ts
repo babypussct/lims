@@ -34,6 +34,7 @@ export class HelpAccessService {
       isAuthenticated,
       isAdmin,
       isStandardAuditMode,
+      isStandardsAccount: this.auth.isStandardsAccount(),
       hasPermission: (permission: string) => this.auth.hasPermission(permission),
     };
   });

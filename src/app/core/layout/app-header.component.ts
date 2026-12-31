@@ -12,6 +12,7 @@ import { UnifiedSearchItem, UnifiedSearchService } from '../services/unified-sea
 import { getAvatarUrl } from '../../shared/utils/utils';
 import { NotificationBellComponent } from '../../shared/components/notification-bell/notification-bell.component';
 import { ROUTE_TITLES } from './navigation.config';
+import { appBrandFor } from './app-brand';
 
 @Component({
   selector: 'app-header',
@@ -43,7 +44,7 @@ import { ROUTE_TITLES } from './navigation.config';
         <!-- ── Breadcrumb / Page Title ── -->
         <div class="min-w-0 leading-tight">
           <div class="flex items-center gap-1.5 truncate text-xs text-slate-500 dark:text-white/60">
-            <button type="button" (click)="goToDashboard()" class="transition hover:text-slate-700 dark:hover:text-white" title="Về Trang Chủ" aria-label="Về Trang Chủ">
+            <button type="button" (click)="goHome()" class="transition hover:text-slate-700 dark:hover:text-white" [title]="brand().homeLabel" [attr.aria-label]="brand().homeLabel">
               <i class="fa-solid fa-house text-[10px]" aria-hidden="true"></i>
             </button>
             <span>/</span>
@@ -66,7 +67,7 @@ import { ROUTE_TITLES } from './navigation.config';
                transition-all duration-200 group cursor-pointer"
         title="Tìm chức năng hoặc mã truy xuất (Ctrl+K)">
         <i class="fa-solid fa-magnifying-glass text-[11px] group-hover:scale-110 transition-transform"></i>
-        <span class="flex-1 truncate text-left text-xs font-medium">Tìm chức năng, mã truy xuất...</span>
+        <span class="flex-1 truncate text-left text-xs font-medium">{{ brand().searchHint }}</span>
         <kbd class="hidden xl:inline-flex items-center gap-0.5 h-5 px-1.5 rounded-md
                     bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600
                     text-[10px] font-bold text-slate-400 dark:text-slate-500 shadow-sm">
@@ -207,14 +208,14 @@ import { ROUTE_TITLES } from './navigation.config';
     <header class="soft-ui-mobile-header relative z-[45] flex h-14 w-full shrink-0 items-center gap-2 border-b border-white/70 bg-white/90 px-3 shadow-navbar backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/95 md:hidden">
       <button
         type="button"
-        (click)="goToDashboard()"
+        (click)="goHome()"
         class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-soft text-white shadow-soft-md"
-        aria-label="Về Trang Chủ"
-        title="Về Trang Chủ">
+        [attr.aria-label]="brand().homeLabel"
+        [title]="brand().homeLabel">
         <i class="fa-solid fa-flask-vial text-xs" aria-hidden="true"></i>
       </button>
       <div class="min-w-0 flex-1">
-        <div class="truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">LIMS NAFIQPM6</div>
+        <div class="truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">{{ brand().name }} NAFIQPM6</div>
         <div class="truncate text-sm font-bold text-slate-800 dark:text-slate-100">{{ pageTitle() }}</div>
       </div>
       <button
@@ -266,16 +267,20 @@ import { ROUTE_TITLES } from './navigation.config';
               [ngModel]="searchQuery()"
               (ngModelChange)="onSearchInput($event)"
               (keydown)="onPaletteKeydown($event)"
-              placeholder="Tìm chức năng, SOP, hóa chất, chuẩn hoặc mã truy xuất..."
+              [placeholder]="brand().searchPlaceholder"
               class="min-w-0 flex-1 bg-transparent text-base sm:text-sm font-medium text-slate-700 dark:text-slate-200 placeholder:text-slate-400 outline-none">
             <kbd class="text-[10px] font-bold text-slate-400 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded-md border border-slate-200 dark:border-slate-700">ESC</kbd>
           </div>
 
           <div class="shrink-0 px-4 pt-3 flex flex-wrap items-center justify-between gap-2">
             <p class="text-xs text-slate-400 dark:text-slate-500">
-              Hỗ trợ tiếng Việt không dấu, mã truy xuất, SOP, hóa chất và chất chuẩn. Nhấn Enter để mở.
+              @if (auth.isStandardsAccount()) {
+                Hỗ trợ tiếng Việt không dấu, mã nội bộ, số lô và mã truy xuất. Nhấn Enter để mở.
+              } @else {
+                Hỗ trợ tiếng Việt không dấu, mã truy xuất, SOP, hóa chất và chất chuẩn. Nhấn Enter để mở.
+              }
             </p>
-            @if (unifiedSearch.canAccessRoute('standards')) {
+            @if (unifiedSearch.canAccessRoute('standards') && !auth.isStandardsAccount()) {
               <div class="inline-flex items-center rounded-lg bg-slate-100 p-0.5 text-[11px] font-semibold dark:bg-slate-800" role="tablist" aria-label="Phạm vi tìm kiếm">
                 <button
                   type="button"
@@ -421,8 +426,10 @@ export class AppHeaderComponent implements OnInit, OnDestroy {
     return ROUTE_TITLES[segment] || 'LIMS Cloud';
   });
 
-  goToDashboard() {
-    this.router.navigateByUrl('/dashboard');
+  readonly brand = computed(() => appBrandFor(this.auth.isStandardsAccount()));
+
+  goHome() {
+    this.router.navigateByUrl(this.brand().home);
   }
 
   openContextualHelp() {

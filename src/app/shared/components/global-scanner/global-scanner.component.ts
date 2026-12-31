@@ -2,6 +2,7 @@
 import { Component, inject, signal, ViewChild, ElementRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { AuthService } from '../../../core/services/auth.service';
 import { QrGlobalService } from '../../../core/services/qr-global.service';
 import { QrScannerComponent } from '../qr-scanner/qr-scanner.component';
 
@@ -41,7 +42,7 @@ import { QrScannerComponent } from '../qr-scanner/qr-scanner.component';
                              [(ngModel)]="manualCode" 
                              (keyup.enter)="onSubmitManual()"
                              class="flex-1 min-w-0 min-h-[44px] bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-base sm:text-sm text-white font-mono font-bold outline-none focus:border-blue-500 transition placeholder-slate-600 uppercase"
-                             placeholder="INV-001...">
+                             [placeholder]="auth.isStandardsAccount() ? 'Mã nội bộ hoặc số lô...' : 'INV-001...'">
                       <button type="button" (click)="onSubmitManual()" aria-label="Tra cứu mã vừa nhập"
                               class="min-w-[44px] min-h-[44px] px-4 py-2.5 bg-blue-600 text-white rounded-xl font-bold hover:bg-blue-700 transition active:scale-95 shadow-lg shadow-blue-900/20">
                           <i class="fa-solid fa-arrow-right"></i>
@@ -59,6 +60,7 @@ import { QrScannerComponent } from '../qr-scanner/qr-scanner.component';
 })
 export class GlobalScannerComponent {
   qrService = inject(QrGlobalService);
+  readonly auth = inject(AuthService);
   manualCode = '';
 
   close() {

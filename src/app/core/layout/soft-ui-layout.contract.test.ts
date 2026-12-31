@@ -166,7 +166,7 @@ describe('Soft UI application layout contract', () => {
 
     assert.match(navigation, /class="fixed bottom-4 top-4/);
     assert.match(navigation, /<app-logo size="38px"/);
-    assert.match(navigation, /LIMS <span class="font-normal text-slate-400">NAFIQPM6<\/span>/);
+    assert.match(navigation, /\{\{ brand\(\)\.name \}\} <span class="font-normal text-slate-400">NAFIQPM6<\/span>/);
     assert.doesNotMatch(navigation, /fixed top-4 z-\[46\] h-14/);
 
     assert.match(header, /md:flex/);

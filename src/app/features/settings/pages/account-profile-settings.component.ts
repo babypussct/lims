@@ -15,7 +15,7 @@ import { getAvatarUrl } from '../../../shared/utils/utils';
       <div class="grid gap-6 xl:grid-cols-3">
         <section class="flex h-full flex-col rounded-2xl border-0 bg-white p-4 shadow-soft-xl dark:bg-slate-900">
           <h2 class="text-sm font-bold text-gray-700 dark:text-white">Cá nhân hóa</h2>
-          <p class="mt-1 text-xs leading-relaxed text-slate-400">Điều chỉnh cách tài khoản của bạn xuất hiện trong LIMS.</p>
+          <p class="mt-1 text-xs leading-relaxed text-slate-400">Điều chỉnh cách tài khoản của bạn xuất hiện trong hệ thống.</p>
 
           <div class="mt-5">
             <label for="account-avatar-style" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -101,7 +101,7 @@ import { getAvatarUrl } from '../../../shared/utils/utils';
             </div>
           } @else {
             <div class="mt-5 space-y-4">
-              @for (group of permissionGroups; track group.label) {
+              @for (group of grantedPermissionGroups(); track group.label) {
                 <div>
                   <div class="mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">{{ group.label }}</div>
                   <div class="flex flex-wrap gap-1.5">
@@ -138,10 +138,13 @@ export class AccountProfileSettingsComponent {
 
   readonly permissionGroups = [
     { label: 'Kho & vận hành', permissions: [PERMISSIONS.INVENTORY_VIEW, PERMISSIONS.INVENTORY_EDIT, PERMISSIONS.BATCH_RUN] },
-    { label: 'Chất chuẩn', permissions: [PERMISSIONS.STANDARD_VIEW, PERMISSIONS.STANDARD_AUDIT_VIEW, PERMISSIONS.STANDARD_EDIT, PERMISSIONS.STANDARD_APPROVE, PERMISSIONS.STANDARD_LOG_VIEW, PERMISSIONS.STANDARD_LOG_DELETE] },
+    { label: 'Chất chuẩn', permissions: [PERMISSIONS.STANDARD_VIEW, PERMISSIONS.STANDARD_REQUEST, PERMISSIONS.STANDARD_AUDIT_VIEW, PERMISSIONS.STANDARD_EDIT, PERMISSIONS.STANDARD_APPROVE, PERMISSIONS.STANDARD_LOG_VIEW, PERMISSIONS.STANDARD_LOG_DELETE] },
     { label: 'Tài liệu & báo cáo', permissions: [PERMISSIONS.RECIPE_VIEW, PERMISSIONS.RECIPE_EDIT, PERMISSIONS.SOP_VIEW, PERMISSIONS.SOP_EDIT, PERMISSIONS.SOP_APPROVE, PERMISSIONS.REPORT_VIEW] },
     { label: 'Quản trị', permissions: [PERMISSIONS.USER_MANAGE, PERMISSIONS.BYPASS_MAINTENANCE, PERMISSIONS.BACKUP_CREATE, PERMISSIONS.BACKUP_VERIFY, PERMISSIONS.BACKUP_RESTORE] },
   ];
+
+  readonly grantedPermissionGroups = computed(() =>
+    this.permissionGroups.filter(group => group.permissions.some(permission => this.auth.hasPermission(permission))));
 
   permissionLabel(permission: string): string {
     return PERMISSION_NAMES[permission] || permission;

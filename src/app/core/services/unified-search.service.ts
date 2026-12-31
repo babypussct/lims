@@ -139,7 +139,7 @@ export class UnifiedSearchService implements OnDestroy {
   readonly canExpandStandardsSearch = computed<boolean>(() => {
     this.stdService.cacheVersion();
     if (!this.canAccessRoute('standards')) return false;
-    if (this.searchScope() !== 'all') return false;
+    if (this.searchScope() !== 'all' || this.auth.isStandardsAccount()) return false;
     if (this.stdService.isOperationalStandardsCacheReady()) return false;
     const normalized = normalizeVietnameseSearchText(this.searchQuery());
     if (normalized.length < 2) return false;
@@ -338,7 +338,7 @@ export class UnifiedSearchService implements OnDestroy {
     const normalized = normalizeVietnameseSearchText(rawQuery);
     if (normalized.length < 2) return false;
 
-    if (this.searchScope() === 'standards') {
+    if (this.searchScope() === 'standards' || this.auth.isStandardsAccount()) {
       return true;
     }
 

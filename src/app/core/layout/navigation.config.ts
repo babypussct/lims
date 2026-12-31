@@ -230,3 +230,22 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
     ]
   }
 ];
+
+/** The standards pages as one menu, in working order, for an account that has nothing else. */
+const STANDARDS_ACCOUNT_NAVIGATION: NavigationGroup[] = [
+  {
+    id: 'storage',
+    title: 'Chất chuẩn',
+    icon: 'fa-vial-circle-check',
+    items: [
+      { id: 'standards', name: 'Chất Chuẩn Đối Chiếu', icon: ROUTE_ICONS['standards'], path: 'standards', activeMatch: ['/standards'], access: ROUTE_ACCESS['standards'] },
+      { id: 'standard-requests', name: 'Yêu Cầu Chất Chuẩn', icon: ROUTE_ICONS['standard-requests'], path: 'standard-requests', activeMatch: ['/standard-requests'], access: ROUTE_ACCESS['standard-requests'] },
+      { id: 'standard-stocktake', name: 'Kiểm Kê Chất Chuẩn', icon: ROUTE_ICONS['standard-stocktake'], path: 'standard-stocktake', activeMatch: ['/standard-stocktake'], access: ROUTE_ACCESS['standard-stocktake'] },
+      { id: 'standard-usage', name: 'Nhật ký dùng chuẩn', icon: ROUTE_ICONS['standard-usage'], path: 'standard-usage', activeMatch: ['/standard-usage'], access: ROUTE_ACCESS['standard-usage'] }
+    ]
+  }
+];
+
+export function navigationGroupsFor(isStandardsAccount: boolean | undefined): NavigationGroup[] {
+  return isStandardsAccount ? STANDARDS_ACCOUNT_NAVIGATION : NAVIGATION_GROUPS;
+}

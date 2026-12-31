@@ -3,19 +3,22 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { signal } from '@angular/core';
 import { QrGlobalService } from './qr-global.service';
+import { buildStandardQrPayload, readStandardQrId } from '../../shared/utils/standard-qr';
 
-function harness() {
+function harness(isStandardsAccount = false) {
   const service = Object.create(QrGlobalService.prototype) as QrGlobalService;
   const routes: any[] = [];
+  const toasts: string[] = [];
   Object.assign(service, {
     isScanning: signal(true),
     scannedGs1Data: signal(null),
     activeCaptureSession: null,
     nextCaptureSessionId: 1,
     router: { navigate: (...args: any[]) => routes.push(args) },
-    toast: { show: () => {} }
+    toast: { show: (message: string) => toasts.push(message) },
+    auth: { isStandardsAccount: () => isStandardsAccount }
   });
-  return { service, routes };
+  return { service, routes, toasts };
 }
 
 test('printed traceability links always open Traceability and retain case, including Firestore snapshot IDs', () => {
@@ -93,4 +96,32 @@ test('startScanForCapture handles stopScan cancel, session replacement, and disp
   service.stopScan();
   service.stopScan();
   assert.deepEqual(events, ['first:cancel', 'third:cancel']);
+});
+
+test('the QR on a printed standard label opens that vial for every account', () => {
+  const raw = buildStandardQrPayload('https://lab.test/', 'Std aB/1');
+  for (const account of [false, true]) {
+    const { service, routes } = harness(account); service.handleResult(raw);
+    assert.deepEqual(routes, [[['/standards', 'Std aB/1']]]);
+  }
+  assert.equal(readStandardQrId('https://lab.test/#/standard-requests/x'), null);
+  assert.equal(readStandardQrId('https://lab.test/#/standards'), null);
+});
+
+test('a standards-only account never lands on a laboratory page after a scan', () => {
+  const search = (value: string) => [['/standards'], { queryParams: { search: value } }];
+  const cases: [string, unknown[] | null][] = [
+    ['AA01', search('AA01')],
+    ['STD-2026-1', search('STD-2026-1')],
+    ['REQ-7', [['/traceability', 'REQ-7']]],
+    ['aBcDeFgHiJkLmNoPqRsT', [['/traceability', 'aBcDeFgHiJkLmNoPqRsT']]],
+    ['INV-001', null], ['SOP-3', null], ['RCP-1', null],
+    ['010400638133393110LOT77', search('LOT77')]
+  ];
+  for (const [raw, expected] of cases) {
+    const { service, routes, toasts } = harness(true); service.handleResult(raw);
+    assert.deepEqual(routes, expected ? [expected] : [], raw);
+    if (!expected) assert.match(toasts.at(-1) || '', /không phải mã chất chuẩn/);
+    assert.equal(service.scannedGs1Data(), null, raw);
+  }
 });

@@ -17,3 +17,14 @@ export async function createStandardQrDataUrl(
     errorCorrectionLevel: 'M',
   });
 }
+
+/** Standard ID from a printed standard label, or null for any other code. */
+export function readStandardQrId(rawValue: string): string | null {
+  const match = rawValue.trim().match(/#\/standards\/([^/?#\s]+)/i);
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+}

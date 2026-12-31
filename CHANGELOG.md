@@ -2,7 +2,29 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.30-b03
+## Phiên bản hiện tại: v26.12.31-b01
+
+### v26.12.31-b01
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Tài khoản Chỉ chất chuẩn có tên, menu, tìm kiếm, thông báo và hướng dẫn riêng, không còn mục nào của phòng thí nghiệm.
+
+#### ✨ Tính Năng Mới
+
+- Thêm bài hướng dẫn Dùng tài khoản Chỉ chất chuẩn.
+- Tài khoản Chỉ chất chuẩn quét mã sẽ mở đúng lọ chuẩn, tìm theo số lô, hoặc báo khi mã không phải của chất chuẩn.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Trang Hồ sơ hiện thêm quyền mượn chuẩn và chỉ liệt kê các nhóm quyền đang có.
+- Menu điện thoại ghi vai trò bằng tiếng Việt.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Quét QR trên nhãn chuẩn đã in nay mở đúng lọ chuẩn; trước đây mở nhầm Kho Hóa Chất.
+- Quét mã STD nay lọc đúng danh mục chất chuẩn theo mã vừa quét.
+- Nội dung ô tìm kiếm chất chuẩn của người trước không còn hiện khi đổi tài khoản trên cùng máy.
 
 ### v26.12.30-b03
 

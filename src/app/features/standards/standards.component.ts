@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, signal, computed, OnInit, O
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { StateService } from '../../core/services/state.service';
 import { StandardService } from './standard.service';
 import {
@@ -66,6 +66,8 @@ export class StandardsComponent implements OnInit, OnDestroy {
   confirmationService = inject(ConfirmationService);
   sanitizer: DomSanitizer = inject(DomSanitizer);
   router = inject(Router);
+  private route = inject(ActivatedRoute);
+  private routeSub?: { unsubscribe(): void };
   googleDriveService = inject(GoogleDriveService);
   printService = inject(PrintService);
   progressService = inject(ProgressService);
@@ -448,6 +450,12 @@ export class StandardsComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit() {
+      this.routeSub = this.route.queryParamMap.subscribe(params => {
+          const search = params.get('search')?.trim();
+          if (!search) return;
+          this.searchTerm.set(search);
+          this.displayLimit.set(50);
+      });
       this.isLoading.set(true);
       // Pre-load Google Drive SDK script in background so when user interacts, we don't block for network request
       if (!this.isAuditMode()) {
@@ -513,6 +521,7 @@ export class StandardsComponent implements OnInit, OnDestroy {
       this.exportOpenToken++;
       this.searchSubject.complete();
       if (this.snapshotUnsub) this.snapshotUnsub();
+      this.routeSub?.unsubscribe();
       this.mobileMediaQuery.removeEventListener('change', this.onMediaChange);
   }
 

@@ -43,6 +43,7 @@ import { ReloadSafetyService } from './core/services/reload-safety.service';
 import { SwUpdate, VersionReadyEvent } from '@angular/service-worker';
 import { filter } from 'rxjs/operators';
 import { environment } from '../environments/environment';
+import { appBrandFor } from './core/layout/app-brand';
 import { STANDARDS_ACCOUNT_HOME, isStandardsAccountUrl } from './core/auth/standards-account-routes';
 import { claimServiceWorkerRecoveryReload } from './core/utils/service-worker-recovery';
 
@@ -449,6 +450,10 @@ export class AppComponent implements OnDestroy {
       if (this.auth.isAuthReady() && this.auth.isStandardsAccount() && !isStandardsAccountUrl(this.currentUrl())) {
         void this.router.navigateByUrl(STANDARDS_ACCOUNT_HOME);
       }
+    });
+
+    effect(() => {
+      document.title = appBrandFor(this.auth.isStandardsAccount()).documentTitle;
     });
 
     // Changelog history is published lazily by a Manager after the first login

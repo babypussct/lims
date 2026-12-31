@@ -7,6 +7,7 @@ export interface HelpAccessContext {
   isAuthenticated: boolean;
   isAdmin: boolean;
   isStandardAuditMode: boolean;
+  isStandardsAccount?: boolean;
   hasPermission: (permission: string) => boolean;
 }
 
@@ -15,11 +16,13 @@ export function canViewHelpTarget(
     visibility: HelpVisibility;
     requiredPermissions?: readonly PermissionCode[];
     denyStandardAuditMode?: boolean;
+    standardsAccount?: unknown;
   },
   context: HelpAccessContext,
 ): boolean {
   if (target.visibility === 'public') return true;
   if (!context.isAuthenticated) return false;
+  if (context.isStandardsAccount && !target.standardsAccount) return false;
   if (target.visibility === 'authenticated') {
     if (target.denyStandardAuditMode && context.isStandardAuditMode && !context.isAdmin) {
       return false;
@@ -71,5 +74,8 @@ export function filterAccessibleCategories(
   const visibleArticles = filterAccessibleArticles(articles, context);
   return categories
     .filter((category) => canViewHelpCategory(category, context, visibleArticles))
+    .map((category) => context.isStandardsAccount && category.standardsAccount
+      ? { ...category, ...category.standardsAccount }
+      : category)
     .sort((a, b) => a.order - b.order);
 }

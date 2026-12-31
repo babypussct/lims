@@ -66,7 +66,7 @@ export const STORAGE_ADMIN_ARTICLE_BODIES: Readonly<Record<string, readonly Help
     {
       type: 'steps',
       items: [
-        'Vào Lưu trữ → Chất Chuẩn Đối Chiếu.',
+        'Trong menu, chọn Chất Chuẩn Đối Chiếu.',
         'Nhập tên chất chuẩn, số CAS hoặc số lô. Để tìm theo nhiều thông tin, đặt dấu + giữa các từ khóa.',
         'Chọn chất chuẩn cần xem, kiểm tra thông tin lô và hạn dùng. Nếu có giấy chứng nhận đính kèm, chọn liên kết để mở.',
       ],
@@ -105,9 +105,9 @@ export const STORAGE_ADMIN_ARTICLE_BODIES: Readonly<Record<string, readonly Help
     {
       type: 'steps',
       items: [
-        'Để mượn chất chuẩn, vào Lưu trữ → Yêu Cầu Chất Chuẩn. Tạo yêu cầu và theo dõi trạng thái tại đây.',
+        'Để mượn chất chuẩn, chọn Yêu Cầu Chất Chuẩn trong menu. Tạo yêu cầu và theo dõi trạng thái tại đây.',
         'Nếu phụ trách phê duyệt, mở yêu cầu đang chờ và kiểm tra thông tin trước khi xác nhận.',
-        'Để xem lịch sử sử dụng, vào Lưu trữ → Nhật ký dùng chuẩn. Mục này cần quyền xem nhật ký riêng.',
+        'Để xem lịch sử sử dụng, chọn Nhật ký dùng chuẩn trong menu. Mục này cần quyền xem nhật ký riêng.',
       ],
     },
     {
@@ -129,10 +129,51 @@ export const STORAGE_ADMIN_ARTICLE_BODIES: Readonly<Record<string, readonly Help
     {
       type: 'steps',
       items: [
-        'Vào Lưu trữ → Chất Chuẩn Đối Chiếu, bấm Kiểm kê. Đặt tên phiên và chọn vị trí cần kiểm.',
+        'Mở Chất Chuẩn Đối Chiếu, bấm Kiểm kê. Đặt tên phiên và chọn vị trí cần kiểm.',
         'Quét mã trên lọ hoặc tìm trong danh sách, rồi nhập lượng thực tế. Nhiều người có thể đếm cùng một phiên.',
         'Người có quyền Duyệt chất chuẩn xem các lọ lệch và duyệt. Hệ thống đổi tồn theo số thực tế và lưu biên bản để in hoặc xuất Excel.',
       ],
+    },
+  ],
+
+  'STD-003': [
+    {
+      type: 'paragraph',
+      text: 'Tài khoản Chỉ chất chuẩn mở thẳng danh mục chất chuẩn và không có các phần khác của LIMS. Quản trị viên chọn mức sử dụng cho từng người.',
+    },
+    {
+      type: 'heading',
+      id: 'bon-muc-su-dung',
+      text: 'Bốn mức sử dụng',
+      level: 2,
+    },
+    {
+      type: 'table',
+      headers: ['Mức', 'Việc làm được'],
+      rows: [
+        ['Tra cứu', 'Xem danh mục, hạn dùng và CoA.'],
+        ['Người dùng', 'Tra cứu, tạo yêu cầu mượn và báo trả.'],
+        ['Thủ kho', 'Nhập và sửa chuẩn, nhận trả, đếm kiểm kê, xem nhật ký. Không duyệt và không giao chuẩn.'],
+        ['Người duyệt', 'Duyệt và giao chuẩn, nhận trả, duyệt chênh lệch kiểm kê, xem nhật ký. Không duyệt yêu cầu của chính mình.'],
+      ],
+    },
+    {
+      type: 'heading',
+      id: 'tim-va-quet-ma',
+      text: 'Tìm và quét mã',
+      level: 2,
+    },
+    {
+      type: 'list',
+      items: [
+        'Nhấn Ctrl+K hoặc biểu tượng kính lúp, rồi nhập tên chuẩn, mã nội bộ hoặc số lô.',
+        'Quét mã QR trên nhãn để mở đúng lọ chuẩn. Trên điện thoại, nút Quét Mã nằm trong menu.',
+        'Trong màn hình quét, bạn cũng có thể nhập tay mã nội bộ hoặc số lô.',
+      ],
+    },
+    {
+      type: 'note',
+      text: 'Nếu cần làm thêm việc khác, hãy nhờ quản trị viên đổi mức sử dụng.',
     },
   ],
 

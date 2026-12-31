@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import {
   levelForNotificationType,
   isDuplicateNotificationEvent,
+  isStandardsAccountNotification,
   resolveMetadataSyncToast,
   selectActivityNotificationProjectionMode,
   selectForegroundSurface
@@ -75,5 +76,16 @@ describe('notification routing policy', () => {
       message: 'Import chuẩn: 44 mới, 1 cập nhật',
       dedupeKey: 'standards-import-200'
     });
+  });
+
+  it('keeps laboratory notices out of a standards-only inbox', () => {
+    const shown = (type: Parameters<typeof isStandardsAccountNotification>[0]['type'], actionUrl?: string) =>
+      isStandardsAccountNotification({ type, actionUrl });
+    assert.equal(shown('BORROW_REQUEST', '/standards/a'), true);
+    assert.equal(shown('STOCK_LOW_ALERT', '/standards/a'), true);
+    assert.equal(shown('REQUEST_REJECTED'), true);
+    assert.equal(shown('STOCK_LOW_ALERT', '/inventory?search=x'), false);
+    assert.equal(shown('RESULT_PUBLISHED', '/results/r'), false);
+    assert.equal(shown('DUTY_ASSIGNMENT_CHANGED'), false);
   });
 });

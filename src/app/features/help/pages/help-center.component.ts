@@ -15,7 +15,7 @@ import type { HelpCategoryAccent } from '../models/help-category.model';
   template: `
     <app-help-shell
       pageTitle="Trung tâm hướng dẫn sử dụng"
-      pageSubtitle="Tìm hướng dẫn sử dụng LIMS NAFIQPM6 theo công việc của bạn.">
+      pageSubtitle="Tìm hướng dẫn sử dụng theo công việc của bạn.">
       <!-- Hero Search Panel with Nano Banana Soft UI Illustration -->
       <section class="soft-ui-panel overflow-hidden rounded-2xl border border-[var(--soft-ui-border)] bg-[var(--soft-ui-panel)] p-5 sm:p-7">
         <div class="grid grid-cols-1 items-center gap-6 lg:grid-cols-12">
@@ -26,7 +26,7 @@ import type { HelpCategoryAccent } from '../models/help-category.model';
             </div>
 
             <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-800 dark:text-slate-100">
-              Bạn cần hỗ trợ gì khi sử dụng LIMS?
+              Bạn cần hỗ trợ gì?
             </h1>
 
             <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400">

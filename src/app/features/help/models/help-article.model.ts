@@ -27,6 +27,8 @@ export interface HelpArticleMeta {
   visibility: HelpVisibility;
   requiredPermissions?: readonly PermissionCode[];
   denyStandardAuditMode?: boolean;
+  /** Also shown to a standards-only account. Unmarked signed-in articles stay hidden from it. */
+  standardsAccount?: boolean;
   keywords: readonly string[];
   aliases?: readonly string[];
   relatedArticleIds?: readonly string[];

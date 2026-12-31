@@ -320,6 +320,7 @@ export class StandardCacheService {
 
   // ─── Cleanup khi logout ──────────────────────────────────────────────────────
   private _cleanupOnLogout(): void {
+    this.listState = { searchTerm: '', sortOption: 'received_desc', viewMode: '' };
     this.deltaSync.destroySingleton(this._deltaCacheKey);
     this._memStandards = null;
     this.completeCatalogueScope = null;

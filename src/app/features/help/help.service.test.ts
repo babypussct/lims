@@ -168,6 +168,17 @@ describe('Help Center content integrity, RBAC filtering, Vietnamese search, and 
     assert.ok(auditIds.has('STD-001'), 'Audit mode can view standards lookup guide');
     assert.ok(!auditIds.has('STD-002'), 'Audit mode must hide standard requests/usage guide');
 
+    // Standards-only account: standards guides and its own account pages, nothing about the laboratory
+    const portalCtx = { ...staffContext([PERMISSIONS.STANDARD_VIEW, PERMISSIONS.STANDARD_REQUEST]), isStandardsAccount: true };
+    const portalArticles = filterAccessibleArticles(HELP_ARTICLE_INDEX, portalCtx);
+    assert.deepEqual(
+      portalArticles.filter((a) => a.visibility !== 'public').map((a) => a.id).sort(),
+      ['HOME-005', 'HOME-006', 'HOME-007', 'STD-001', 'STD-002', 'STD-003'],
+    );
+    const portalCategories = filterAccessibleCategories(HELP_CATEGORIES, HELP_ARTICLE_INDEX, portalCtx);
+    assert.ok(!portalCategories.some((c) => ['lab-operations', 'reporting-admin'].includes(c.id)));
+    assert.equal(portalCategories.find((c) => c.id === 'storage-standards')?.title, 'Chất chuẩn đối chiếu');
+
     // Manager sees all published guides
     const adminArticles = filterAccessibleArticles(HELP_ARTICLE_INDEX, ADMIN_CONTEXT);
     assert.equal(adminArticles.length, HELP_ARTICLE_INDEX.length);

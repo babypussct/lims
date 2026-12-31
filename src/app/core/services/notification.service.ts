@@ -8,6 +8,7 @@ import {
 } from 'firebase/firestore';
 import { AppNotification, NotificationLevel } from '../models/notification.model';
 import { FirestoreReadMonitor } from './firestore-read-monitor.service';
+import { isStandardsAccountNotification } from './notification-policy';
 import { syncAppBadge } from './notification-badge';
 
 // The backend cron is the authoritative cleanup. The client keeps the same
@@ -155,7 +156,8 @@ export class NotificationService {
 
             const now = Date.now();
             const staleItems = rawItems.filter(n => n.id && this.isExpired(n.createdAt, now));
-            const items = rawItems.filter(n => !this.isExpired(n.createdAt, now));
+            const items = rawItems.filter(n => !this.isExpired(n.createdAt, now)
+                && (!this.auth.isStandardsAccount() || isStandardsAccountNotification(n)));
 
             // Sort newest first
             items.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
