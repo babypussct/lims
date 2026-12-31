@@ -23,7 +23,10 @@ import {
   setDoc,
   updateDoc,
   writeBatch,
-  where
+  where,
+  runTransaction,
+  type DocumentReference,
+  type Transaction
 } from 'firebase/firestore';
 import { Injector, runInInjectionContext } from '@angular/core';
 import { FirebaseService } from './firebase.service';
@@ -3379,6 +3382,60 @@ test('release and restore preserve ownership in both deterministic commit orders
     assert.equal(registry.status, 'ASSIGNED');
     assert.equal(registry.assignmentCount, releaseFirst ? 2 : 1);
   }
+});
+
+test('a release committed between the reads of a restore is retried, while a real registry mismatch is still refused', async () => {
+  const db = dbFor(users.manager);
+  const serviceFor = (overrides: object = {}) => Object.assign(Object.create(StandardCodeRegistryService.prototype), {
+    fb: { db, APP_ID },
+    auth: { canEditStandards: () => true, currentUser: () => users.manager },
+  }, overrides) as StandardCodeRegistryService;
+  const seedHidden = (id: string, code: string, registry: object) => env.withSecurityRulesDisabled(async context => {
+    const seed = context.firestore();
+    await setDoc(doc(seed, `artifacts/${APP_ID}/reference_standards/${id}`), {
+      id, name: id, internal_id: code, status: 'DELETED', _isDeleted: true,
+      lifecycle_status: 'ACTIVE', initial_amount: 10, current_amount: 10,
+      unit: 'mg', internal_id_assignment_sequence: 1, lastUpdated: Timestamp.now(),
+    });
+    await setDoc(doc(seed, `artifacts/${APP_ID}/standard_code_registry/${code}`), {
+      id: code, internal_id: code, assignmentCount: 1, lastUpdated: Timestamp.now(), ...registry,
+    });
+  });
+
+  await seedHidden('torn-ad28', 'AD28', { status: 'ASSIGNED', currentStandardId: 'torn-ad28' });
+  const registryPath = `artifacts/${APP_ID}/standard_code_registry/AD28`;
+  let attempts = 0;
+  const torn = serviceFor({
+    runInTransaction: (update: (transaction: Transaction) => Promise<unknown>) => runTransaction(db, transaction => {
+      attempts++;
+      return update(new Proxy(transaction, {
+        get(target, key) {
+          if (key === 'get') return async (ref: DocumentReference) => {
+            if (attempts === 1 && ref.path === registryPath) {
+              await serviceFor().releaseStandardCode('torn-ad28', 'Release between reads', {
+                source: 'RECALL', operationId: 'torn-release-ad28',
+                scannedCandidates: { expectedInternalId: 'AD28', standardIds: [] },
+              });
+            }
+            return target.get(ref);
+          };
+          const value = Reflect.get(target, key);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      }));
+    }),
+  });
+  await torn.restoreStandard('torn-ad28', 'torn-restore-ad28');
+  assert.equal(attempts, 2);
+  const standard = (await getDoc(doc(db, `artifacts/${APP_ID}/reference_standards/torn-ad28`))).data()!;
+  const registry = (await getDoc(doc(db, registryPath))).data()!;
+  assert.equal(standard.lifecycle_status, 'ACTIVE');
+  assert.equal(standard._isDeleted ?? false, false);
+  assert.deepEqual([registry.status, registry.currentStandardId, registry.assignmentCount], ['ASSIGNED', 'torn-ad28', 2]);
+
+  await seedHidden('mismatch-ad29', 'AD29', { status: 'AVAILABLE', currentStandardId: null });
+  await assert.rejects(serviceFor().restoreStandard('mismatch-ad29', 'mismatch-restore-ad29'), /cần đối soát/);
+  assert.equal((await getDoc(doc(db, `artifacts/${APP_ID}/reference_standards/mismatch-ad29`))).data()?.['_isDeleted'], true);
 });
 
 test('real normalization scan/apply issues and revokes certificates, and event queries return the newest window', async () => {

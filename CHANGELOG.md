@@ -2,7 +2,25 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.31-b01
+## Phiên bản hiện tại: v26.12.31-b02
+
+### v26.12.31-b02
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Khôi phục một lọ chuẩn đúng lúc người khác đang trả mã của lọ đó không còn báo lỗi nhầm.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Không có thay đổi trong nhóm này.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Khôi phục chất chuẩn tự đọc lại dữ liệu mới nhất khi có người vừa trả mã cùng lọ, thay vì báo cần đối soát.
 
 ### v26.12.31-b01
 

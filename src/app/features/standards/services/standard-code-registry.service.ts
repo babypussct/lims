@@ -119,6 +119,9 @@ export function buildStandardCodeEvent(options: StandardCodeEventWriteOptions): 
  * SDHET is a business marker and intentionally bypasses this exclusive ledger.
  * The registry document is a technical lock/ledger, not a second business ID.
  */
+/** The standard still holds its code but the registry names another owner. */
+class RegistryOwnerMismatchError extends Error {}
+
 @Injectable({ providedIn: 'root' })
 export class StandardCodeRegistryService {
   private fb = inject(FirebaseService);
@@ -804,7 +807,7 @@ export class StandardCodeRegistryService {
       const restoredStatus = Number(fresh.current_amount || 0) <= 0 ? 'DEPLETED' : 'AVAILABLE';
       const registryOwnsTarget = isSpecialInternalId(code) || (registry?.status === 'ASSIGNED' && registry.currentStandardId === standardId);
       if (hasUnreleasedCodeLifecycle(fresh)) {
-        if (!registryOwnsTarget) throw new Error(`Hồ sơ ${standardId} chưa trả mã nhưng sổ mã ${code} không còn trỏ đúng chủ; cần đối soát.`);
+        if (!registryOwnsTarget) throw new RegistryOwnerMismatchError(`Hồ sơ ${standardId} chưa trả mã nhưng sổ mã ${code} không còn trỏ đúng chủ; cần đối soát.`);
         transaction.update(standardRef, { _isDeleted: deleteField(), status: restoredStatus, lastUpdated: serverTimestamp() });
         if (registryRef) {
           transaction.set(registryRef, { lastUpdated: serverTimestamp() }, { merge: true });
@@ -870,10 +873,12 @@ export class StandardCodeRegistryService {
         return;
       } catch (error: unknown) {
         const code = (error as { code?: unknown })?.code;
-        if (attempt >= 2 || (code !== 'permission-denied' && code !== 7) || observedVersion === null) throw error;
+        const mayBeStale = code === 'permission-denied' || code === 7 || error instanceof RegistryOwnerMismatchError;
+        if (attempt >= 2 || !mayBeStale || observedVersion === null) throw error;
         // Rules can reject a stale restore before the backend reports the
-        // version conflict. Retry only with evidence of a changed server row;
-        // unchanged permission failures are never retried or bypassed.
+        // version conflict, and a release committed between the two reads makes
+        // the registry look wrong. Retry only with evidence of a changed server
+        // row; unchanged failures are never retried or bypassed.
         const fresh = await getDocFromServer(standardRef);
         if (version(fresh) === observedVersion) throw error;
       }
