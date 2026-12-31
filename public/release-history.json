@@ -1,5 +1,19 @@
 [
   {
+    "version": "v26.12.31-b03",
+    "date": "31/12/2026",
+    "title": "Cập nhật thư viện nền, đợt 1",
+    "highlights": [
+      "Cập nhật các bản vá nhỏ và bản vá bảo mật cho thư viện nền; cách sử dụng không thay đổi."
+    ],
+    "features": [],
+    "improvements": [
+      "Cập nhật thư viện hiển thị trang, biểu đồ, đọc PDF, quét QR và kết nối máy chủ lên bản vá mới nhất trong cùng đời."
+    ],
+    "fixes": [],
+    "releaseOrder": 26123100003
+  },
+  {
     "version": "v26.12.31-b02",
     "date": "31/12/2026",
     "title": "Khôi phục chất chuẩn ổn định hơn",

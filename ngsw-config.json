@@ -9,11 +9,11 @@
     "!/api/**"
   ],
   "appData": {
-    "version": "v26.12.31-b02",
-    "title": "Khôi phục chất chuẩn ổn định hơn",
+    "version": "v26.12.31-b03",
+    "title": "Cập nhật thư viện nền, đợt 1",
     "features": [
-      "Khôi phục một lọ chuẩn đúng lúc người khác đang trả mã của lọ đó không còn báo lỗi nhầm.",
-      "Khôi phục chất chuẩn tự đọc lại dữ liệu mới nhất khi có người vừa trả mã cùng lọ, thay vì báo cần đối soát."
+      "Cập nhật các bản vá nhỏ và bản vá bảo mật cho thư viện nền; cách sử dụng không thay đổi.",
+      "Cập nhật thư viện hiển thị trang, biểu đồ, đọc PDF, quét QR và kết nối máy chủ lên bản vá mới nhất trong cùng đời."
     ]
   },
   "assetGroups": [

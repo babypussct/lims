@@ -2,7 +2,25 @@
 
 Lịch sử phiên bản đầy đủ được hiển thị tại mục [/changelog trên ứng dụng](/changelog), với nội dung tập trung vào những thay đổi hữu ích cho công việc kiểm nghiệm.
 
-## Phiên bản hiện tại: v26.12.31-b02
+## Phiên bản hiện tại: v26.12.31-b03
+
+### v26.12.31-b03
+
+#### 🚀 Điểm Nổi Bật Bản Này
+
+- Cập nhật các bản vá nhỏ và bản vá bảo mật cho thư viện nền; cách sử dụng không thay đổi.
+
+#### ✨ Tính Năng Mới
+
+- Không có thay đổi trong nhóm này.
+
+#### ⚡ Cải Tiến & Tối Ưu
+
+- Cập nhật thư viện hiển thị trang, biểu đồ, đọc PDF, quét QR và kết nối máy chủ lên bản vá mới nhất trong cùng đời.
+
+#### 🐛 Sửa Lỗi Hệ Thống
+
+- Không có thay đổi trong nhóm này.
 
 ### v26.12.31-b02
 
